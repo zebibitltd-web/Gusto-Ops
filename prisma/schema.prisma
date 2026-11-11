@@ -1,0 +1,707 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model Farm {
+  id             String            @id @default(cuid())
+  name           String
+  location       String?
+  timezone       String            @default("Africa/Lagos")
+  createdAt      DateTime          @default(now())
+  sites          Site[]
+  users          User[]
+  buyers         Buyer[]
+  feedProducts   FeedProduct[]
+  configs        Config[]
+  notices        Notice[]
+  messageTemplates MessageTemplate[]
+  vendors        Vendor[]
+}
+
+model Site {
+  id            String          @id @default(cuid())
+  farmId        String
+  farm          Farm            @relation(fields: [farmId], references: [id])
+  code          String
+  name          String
+  address       String?
+  active        Boolean         @default(true)
+  createdAt     DateTime        @default(now())
+  ponds         Pond[]
+  users         User[]
+  siteAccess    SiteAccess[]
+  vendors       Vendor[]
+  inputs        InputReceipt[]
+  tasks         Task[]
+  taskTemplates TaskTemplate[]
+  @@unique([farmId, code])
+  @@index([farmId, active])
+}
+
+model SiteAccess {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  siteId String
+  site   Site   @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  @@unique([userId, siteId])
+}
+
+model Pond {
+  id            String         @id @default(cuid())
+  siteId        String
+  site          Site           @relation(fields: [siteId], references: [id])
+  code          String
+  lengthFt      Float
+  widthFt       Float
+  depthFt       Float
+  surfaceM2     Float
+  volumeM3      Float
+  batches       Batch[]
+  taskTemplates TaskTemplate[]
+  tasks         Task[]
+  @@unique([siteId, code])
+}
+
+enum Role {
+  OWNER
+  MANAGER
+  FARM_HAND
+}
+
+model User {
+  id             String        @id @default(cuid())
+  farmId         String
+  farm           Farm          @relation(fields: [farmId], references: [id])
+  siteId         String
+  site           Site          @relation(fields: [siteId], references: [id])
+  name           String
+  phone          String        @unique
+  role           Role
+  pinHash        String
+  mustChangePin  Boolean       @default(true)
+  whatsappPhone  String?
+  whatsappOptIn  Boolean       @default(true)
+  active         Boolean       @default(true)
+  createdAt      DateTime      @default(now())
+  logs           DailyLog[]
+  checks         GrowthCheck[]
+  harvests       HarvestEvent[]
+  payments       Payment[]
+  messages       WhatsAppMessage[]
+  siteAccess     SiteAccess[]
+  assignedTasks  Task[]        @relation("TaskAssignee")
+  completedTasks Task[]        @relation("TaskCompleter")
+  tasksCreated   Task[]        @relation("TaskCreator")
+}
+
+enum BatchStatus {
+  ACTIVE
+  HARVESTING
+  CLOSED
+  ARCHIVED
+}
+
+model Batch {
+  id                 String           @id @default(cuid())
+  pondId             String
+  pond               Pond             @relation(fields: [pondId], references: [id])
+  stockingDate       DateTime
+  fingerlingsStocked Int
+  avgStartWeightG    Float
+  feedBrand          String
+  proteinPct         Float
+  status             BatchStatus      @default(ACTIVE)
+  closedAt           DateTime?
+  parentBatchId      String?
+  parentBatch        Batch?           @relation("BatchLineage", fields: [parentBatchId], references: [id])
+  children           Batch[]          @relation("BatchLineage")
+  createdAt          DateTime         @default(now())
+  logs               DailyLog[]
+  checks             GrowthCheck[]
+  harvests           HarvestEvent[]
+  costs              CostRecord[]
+  sales              Sale[]
+  alerts             Alert[]
+  closeOut           BatchCloseOut?
+  inputReceipts      InputReceipt[]
+  tasks              Task[]
+  onboarding         BatchOnboarding?
+  transfersOut       BatchTransfer[]  @relation("TransfersOut")
+  transfersIn        BatchTransfer[]  @relation("TransfersIn")
+  @@index([pondId, status])
+}
+
+model BatchOnboarding {
+  id                String   @id @default(cuid())
+  batchId           String   @unique
+  batch             Batch    @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  onboardedAt       DateTime @default(now())
+  actualDayNumber   Int
+  actualMeanWeightG Float
+  actualSurvivors   Int
+  priorFeedKg       Float    @default(0)
+  priorDeaths       Int      @default(0)
+  priorRevenue      Float    @default(0)
+  notes             String?
+  onboardedById     String
+}
+
+model BatchTransfer {
+  id            String   @id @default(cuid())
+  fromBatchId   String
+  fromBatch     Batch    @relation("TransfersOut", fields: [fromBatchId], references: [id])
+  toBatchId     String
+  toBatch       Batch    @relation("TransfersIn", fields: [toBatchId], references: [id])
+  transferDate  DateTime
+  fishCount     Int
+  totalWeightKg Float
+  avgWeightG    Float
+  reason        String?
+  recordedById  String
+  createdAt     DateTime @default(now())
+  @@index([fromBatchId])
+  @@index([toBatchId])
+}
+
+enum Meal {
+  AM
+  PM
+}
+
+model DailyLog {
+  id            String    @id @default(cuid())
+  batchId       String
+  batch         Batch     @relation(fields: [batchId], references: [id])
+  date          DateTime  @db.Date
+  meal          Meal
+  pelletSizeMm  Float
+  feedTargetKg  Float
+  feedActualKg  Float?
+  flowHp        Float?
+  ph            Float?
+  tanMgL        Float?
+  doMgL         Float?
+  waterTempC    Float?
+  deaths        Int       @default(0)
+  notes         String?
+  photoUrl      String?
+  enteredById   String
+  enteredBy     User      @relation(fields: [enteredById], references: [id])
+  enteredAt     DateTime  @default(now())
+  syncedAt      DateTime?
+  @@unique([batchId, date, meal])
+  @@index([batchId, date])
+}
+
+model GrowthCheck {
+  id                String   @id @default(cuid())
+  batchId           String
+  batch             Batch    @relation(fields: [batchId], references: [id])
+  dayNumber         Int
+  sampleSize        Int      @default(20)
+  meanWeightG       Float
+  sdG               Float?
+  individualWeights Json?
+  deathsToDate      Int
+  checkedById       String
+  checkedBy         User     @relation(fields: [checkedById], references: [id])
+  checkedAt         DateTime @default(now())
+  @@unique([batchId, dayNumber])
+}
+
+enum HarvestType {
+  PARTIAL
+  FINAL
+}
+
+model HarvestEvent {
+  id                    String         @id @default(cuid())
+  clientId              String?        @unique
+  batchId               String
+  batch                 Batch          @relation(fields: [batchId], references: [id])
+  date                  DateTime
+  type                  HarvestType
+  method                String?
+  fishCount             Int
+  liveWeightKg          Float
+  deliveredWeightKg     Float?
+  avgWeightG            Float
+  harvestMortalityCount Int            @default(0)
+  cullWeightKg          Float          @default(0)
+  notes                 String?
+  photoUrl              String?
+  enteredById           String
+  enteredBy             User           @relation(fields: [enteredById], references: [id])
+  approvedById          String?
+  approvedAt            DateTime?
+  lines                 HarvestLine[]
+  sales                 Sale[]
+  costs                 HarvestCost[]
+  createdAt             DateTime       @default(now())
+  @@index([batchId, date])
+}
+
+model HarvestLine {
+  id        String       @id @default(cuid())
+  harvestId String
+  harvest   HarvestEvent @relation(fields: [harvestId], references: [id], onDelete: Cascade)
+  gradeCode String
+  count     Int
+  weightKg  Float
+  unitPrice Float
+  lineTotal Float
+}
+
+model HarvestCost {
+  id        String       @id @default(cuid())
+  harvestId String
+  harvest   HarvestEvent @relation(fields: [harvestId], references: [id], onDelete: Cascade)
+  category  String
+  amount    Float
+  note      String?
+}
+
+model Buyer {
+  id          String @id @default(cuid())
+  farmId      String
+  farm        Farm   @relation(fields: [farmId], references: [id])
+  name        String
+  phone       String?
+  type        String
+  creditLimit Float  @default(0)
+  sales       Sale[]
+}
+
+enum SaleStatus {
+  UNPAID
+  PARTIAL
+  PAID
+  OVERDUE
+}
+
+model Sale {
+  id               String        @id @default(cuid())
+  clientId         String?       @unique
+  batchId          String
+  batch            Batch         @relation(fields: [batchId], references: [id])
+  harvestId        String?
+  harvest          HarvestEvent? @relation(fields: [harvestId], references: [id])
+  buyerId          String
+  buyer            Buyer         @relation(fields: [buyerId], references: [id])
+  invoiceNo        String        @unique
+  date             DateTime
+  totalAmount      Float
+  paidAmount       Float         @default(0)
+  paymentTermsDays Int           @default(0)
+  status           SaleStatus    @default(UNPAID)
+  dueDate          DateTime
+  lines            SaleLine[]
+  payments         Payment[]
+  createdAt        DateTime      @default(now())
+}
+
+model SaleLine {
+  id        String @id @default(cuid())
+  saleId    String
+  sale      Sale   @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  gradeCode String
+  weightKg  Float
+  unitPrice Float
+  lineTotal Float
+}
+
+model Payment {
+  id           String   @id @default(cuid())
+  clientId     String?  @unique
+  saleId       String
+  sale         Sale     @relation(fields: [saleId], references: [id])
+  date         DateTime
+  amount       Float
+  method       String
+  reference    String?
+  recordedById String
+  recordedBy   User     @relation(fields: [recordedById], references: [id])
+  createdAt    DateTime @default(now())
+}
+
+model CostRecord {
+  id        String   @id @default(cuid())
+  batchId   String
+  batch     Batch    @relation(fields: [batchId], references: [id])
+  category  String
+  amount    Float
+  note      String?
+  date      DateTime
+  createdAt DateTime @default(now())
+}
+
+model FeedProduct {
+  id         String @id @default(cuid())
+  farmId     String
+  farm       Farm   @relation(fields: [farmId], references: [id])
+  name       String
+  proteinPct Float
+  kgPerBag   Float
+  costPerKg  Float
+  stockKg    Float  @default(0)
+  pelletSizeMm   Float?
+  inputReceipts  InputReceipt[]
+}
+
+enum VendorType {
+  FINGERLING_SUPPLIER
+  FEED_SUPPLIER
+  MEDICATION
+  CHEMICALS
+  EQUIPMENT
+  TRANSPORT
+  ICE_PACKAGING
+  OTHER
+}
+
+model Vendor {
+  id        String         @id @default(cuid())
+  farmId    String
+  farm      Farm           @relation(fields: [farmId], references: [id])
+  siteId    String?
+  site      Site?          @relation(fields: [siteId], references: [id])
+  name      String
+  type      VendorType
+  phone     String?
+  email     String?
+  address   String?
+  notes     String?
+  active    Boolean        @default(true)
+  createdAt DateTime       @default(now())
+  inputs    InputReceipt[]
+  @@index([farmId, type])
+  @@index([siteId])
+}
+
+enum InputItemType {
+  FINGERLINGS
+  FEED
+  MEDICATION
+  CHEMICALS
+  EQUIPMENT
+  PACKAGING
+  ICE
+  TRANSPORT
+  OTHER
+}
+
+enum InputPaymentStatus {
+  UNPAID
+  PARTIAL
+  PAID
+}
+
+model InputReceipt {
+  id            String             @id @default(cuid())
+  clientId      String?            @unique
+  siteId        String
+  site          Site               @relation(fields: [siteId], references: [id])
+  vendorId      String
+  vendor        Vendor             @relation(fields: [vendorId], references: [id])
+  batchId       String?
+  batch         Batch?             @relation(fields: [batchId], references: [id])
+  itemType      InputItemType
+  itemName      String
+  quantity      Float
+  unit          String
+  unitPrice     Float
+  totalAmount   Float
+  deliveryDate  DateTime
+  receiptNo     String?
+  paymentStatus InputPaymentStatus @default(UNPAID)
+  paidAmount    Float              @default(0)
+  notes         String?
+  photoUrl      String?
+  recordedById  String
+  recordedAt    DateTime           @default(now())
+  isBackfill    Boolean            @default(false)
+  backfilledAt  DateTime?
+  source        String             @default("receipt")
+  dueDate       DateTime?
+  feedProductId String?
+  feedProduct   FeedProduct? @relation(fields: [feedProductId], references: [id])
+  payments      InputPayment[]
+  @@index([siteId, deliveryDate])
+  @@index([batchId])
+  @@index([vendorId])
+}
+
+model InputPayment {
+  id           String       @id @default(cuid())
+  inputId      String
+  input        InputReceipt @relation(fields: [inputId], references: [id], onDelete: Cascade)
+  date         DateTime
+  amount       Float
+  method       String
+  reference    String?
+  recordedById String
+  createdAt    DateTime     @default(now())
+  @@index([inputId])
+}
+
+enum TaskType {
+  WEIGH
+  POND_CLEANING
+  SORTING
+  MEDICATION
+  WATER_TEST
+  FEED_DELIVERY
+  EQUIPMENT_MAINTENANCE
+  HARVEST_PREP
+  CUSTOM
+}
+
+enum TaskStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  SKIPPED
+  OVERDUE
+}
+
+enum RecurrenceRule {
+  ONCE
+  EVERY_N_DAYS
+  WEEKLY
+  MONTHLY
+  BATCH_ANCHORED
+}
+
+model TaskTemplate {
+  id            String         @id @default(cuid())
+  siteId        String
+  site          Site           @relation(fields: [siteId], references: [id])
+  pondId        String?
+  pond          Pond?          @relation(fields: [pondId], references: [id])
+  title         String
+  description   String?
+  type          TaskType
+  recurrence    RecurrenceRule
+  intervalDays  Int?
+  dayOfWeek     Int?
+  dayOfMonth    Int?
+  anchorDays    Int[]          @default([])
+  leadTimeHours Int            @default(24)
+  active        Boolean        @default(true)
+  createdAt     DateTime       @default(now())
+  tasks         Task[]
+  @@index([siteId, active])
+}
+
+model Task {
+  id             String        @id @default(cuid())
+  templateId     String?
+  template       TaskTemplate? @relation(fields: [templateId], references: [id])
+  siteId         String
+  site           Site          @relation(fields: [siteId], references: [id])
+  pondId         String?
+  pond           Pond?         @relation(fields: [pondId], references: [id])
+  batchId        String?
+  batch          Batch?        @relation(fields: [batchId], references: [id])
+  title          String
+  description    String?
+  type           TaskType
+  dueAt          DateTime
+  assignedToId   String?
+  assignedTo     User?         @relation("TaskAssignee", fields: [assignedToId], references: [id])
+  status         TaskStatus    @default(PENDING)
+  completedAt    DateTime?
+  completedById  String?
+  completedBy    User?         @relation("TaskCompleter", fields: [completedById], references: [id])
+  notes          String?
+  photoUrl       String?
+  reminderSentAt DateTime?
+  createdAt      DateTime      @default(now())
+  createdById    String?
+  createdBy      User?         @relation("TaskCreator", fields: [createdById], references: [id])
+  updatedAt      DateTime      @updatedAt @default(now())
+  @@unique([templateId, dueAt])
+  @@index([siteId, status, dueAt])
+  @@index([assignedToId, status])
+  @@index([batchId, dueAt])
+}
+
+enum AlertType {
+  PH_FLOW_INADEQUATE
+  TAN_HIGH
+  DO_LOW
+  MORTALITY_SPIKE
+  MISSED_LOG
+  OVERDUE_RECEIVABLE
+  BIOMASS_GAP
+  GROWTH_LAG
+  LOW_FEED_STOCK
+  HARVEST_PRICE_DEVIATION
+}
+
+enum Severity {
+  INFO
+  WARNING
+  CRITICAL
+}
+
+model Alert {
+  id               String    @id @default(cuid())
+  batchId          String?
+  batch            Batch?    @relation(fields: [batchId], references: [id])
+  type             AlertType
+  severity         Severity
+  message          String
+  thresholdValue   Float?
+  actualValue      Float?
+  acknowledgedById String?
+  acknowledgedAt   DateTime?
+  createdAt        DateTime  @default(now())
+}
+
+model BatchCloseOut {
+  id                  String   @id @default(cuid())
+  batchId             String   @unique
+  batch               Batch    @relation(fields: [batchId], references: [id])
+  closeDate           DateTime
+  totalHarvestedKg    Float
+  totalRevenue        Float
+  totalCost           Float
+  finalFcr            Float
+  finalSurvivalPct    Float
+  costPerKg           Float
+  breakEvenPrice      Float
+  reconciliationGapKg Float
+  closedById          String
+  approvedById        String?
+  approvedAt          DateTime?
+  createdAt           DateTime @default(now())
+}
+
+model Config {
+  id        String @id @default(cuid())
+  farmId    String
+  farm      Farm   @relation(fields: [farmId], references: [id])
+  key       String
+  valueJson Json
+  @@unique([farmId, key])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  entity     String
+  entityId   String
+  action     String
+  beforeJson Json?
+  afterJson  Json?
+  userId     String?
+  ip         String?
+  createdAt  DateTime @default(now())
+  @@index([entity, entityId])
+}
+
+enum WhatsAppDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum WhatsAppStatus {
+  QUEUED
+  SENT
+  DELIVERED
+  READ
+  FAILED
+}
+
+model WhatsAppMessage {
+  id           String            @id @default(cuid())
+  userId       String?
+  user         User?             @relation(fields: [userId], references: [id])
+  direction    WhatsAppDirection @default(OUTBOUND)
+  toPhone      String
+  kind         String
+  templateName String?
+  body         String
+  payload      Json?
+  status       WhatsAppStatus    @default(QUEUED)
+  attempts     Int               @default(0)
+  lastError    String?
+  providerId   String?
+  batchId      String?
+  alertId      String?
+  sentAt       DateTime?
+  createdAt    DateTime          @default(now())
+  nextRetryAt  DateTime          @default(now())
+  @@index([status, nextRetryAt])
+  @@index([toPhone, createdAt])
+}
+
+model CronRun {
+  id        String   @id @default(cuid())
+  job       String
+  dateKey   String
+  createdAt DateTime @default(now())
+  @@unique([job, dateKey])
+}
+
+model AlertDelivery {
+  id        String         @id @default(cuid())
+  alertId   String
+  channel   String
+  recipient String
+  status    WhatsAppStatus
+  createdAt DateTime       @default(now())
+  @@unique([alertId, channel, recipient])
+}
+
+enum NoticeType {
+  DASHBOARD_BANNER
+  LOGIN_NOTICE
+  SALES_NOTICE
+  INVOICE_FOOTER
+  BUYER_WHATSAPP
+}
+
+enum Audience {
+  ALL
+  MANAGER
+  FARM_HAND
+  OWNER
+  BUYER
+}
+
+model Notice {
+  id          String     @id @default(cuid())
+  farmId      String
+  farm        Farm       @relation(fields: [farmId], references: [id])
+  type        NoticeType
+  title       String
+  body        String
+  audience    Audience   @default(ALL)
+  active      Boolean    @default(true)
+  startsAt    DateTime?
+  endsAt      DateTime?
+  createdAt   DateTime   @default(now())
+  createdById String
+  @@index([farmId, type, active])
+}
+
+model MessageTemplate {
+  id        String   @id @default(cuid())
+  farmId    String
+  farm      Farm     @relation(fields: [farmId], references: [id])
+  key       String
+  channel   String   @default("whatsapp")
+  body      String
+  enabled   Boolean  @default(true)
+  approved  Boolean  @default(false)
+  updatedAt DateTime @updatedAt
+  @@unique([farmId, key, channel])
+}

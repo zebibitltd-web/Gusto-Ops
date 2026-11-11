@@ -1,0 +1,83 @@
+import { prisma } from '@/lib/prisma';
+import { audit } from '@/lib/audit';
+import { fcr } from '@/lib/automation/metrics';
+
+export async function computeCloseOut(batchId: string, userId: string, siteIds: string[]) {
+  const b = await prisma.batch.findUnique({
+    where: { id: batchId },
+    include: {
+      pond: true,
+      logs: true,
+      checks: { orderBy: { dayNumber: 'desc' }, take: 1 },
+      harvests: { include: { lines: true, costs: true } },
+      sales: true,
+      costs: true,
+      onboarding: true,
+      inputReceipts: true,
+    },
+  });
+  if (!b) throw Object.assign(new Error('Batch not found'), { status: 404 });
+  if (!siteIds.includes(b.pond.siteId)) throw Object.assign(new Error('Forbidden'), { status: 403 });
+
+  const systemFeedKg = b.logs.reduce((a, l) => a + (l.feedActualKg ?? 0), 0);
+  const backfilledFeedKg = b.inputReceipts
+    .filter(i => i.itemType === 'FEED' && i.isBackfill && i.unit === 'kg')
+    .reduce((a, i) => a + i.quantity, 0);
+  const priorFeedKg = backfilledFeedKg > 0 ? backfilledFeedKg : (b.onboarding?.priorFeedKg ?? 0);
+  const totalFeed = systemFeedKg + priorFeedKg;
+
+  const inputCost = b.inputReceipts.reduce((a, i) => a + i.totalAmount, 0);
+  const miscCost = b.costs.reduce((a, c) => a + c.amount, 0);
+  const harvestCost = b.harvests.reduce(
+    (a, h) => a + h.costs.reduce((x, c) => x + c.amount, 0),
+    0,
+  );
+  const cost = inputCost + miscCost + harvestCost;
+
+  const harvestedKg = b.harvests.reduce((a, h) => a + h.liveWeightKg, 0);
+  const harvestDeaths = b.harvests.reduce((a, h) => a + h.harvestMortalityCount, 0);
+  const dailyDeaths = b.logs.reduce((a, l) => a + l.deaths, 0);
+  const priorDeaths = b.onboarding?.priorDeaths ?? 0;
+  const survivors = Math.max(
+    b.fingerlingsStocked - (dailyDeaths + harvestDeaths + priorDeaths),
+    0,
+  );
+  const mean = b.checks[0]?.meanWeightG ?? b.onboarding?.actualMeanWeightG ?? b.avgStartWeightG;
+
+  const mortalityBiomass = (harvestDeaths * mean) / 1000;
+  const initialBiomass = (b.fingerlingsStocked * b.avgStartWeightG) / 1000;
+  const gain = harvestedKg + mortalityBiomass - initialBiomass;
+  const finalFcr = gain > 0 ? fcr(totalFeed, gain) : 0;
+  const revenue = b.sales.reduce((a, s) => a + s.totalAmount, 0) + (b.onboarding?.priorRevenue ?? 0);
+  const expectedKg = (survivors * mean) / 1000;
+  const gapKg = expectedKg - harvestedKg;
+
+  return prisma.$transaction(async (tx) => {
+    const co = await tx.batchCloseOut.upsert({
+      where: { batchId },
+      create: {
+        batchId,
+        closeDate: new Date(),
+        totalHarvestedKg: harvestedKg,
+        totalRevenue: revenue,
+        totalCost: cost,
+        finalFcr,
+        finalSurvivalPct: (survivors / b.fingerlingsStocked) * 100,
+        costPerKg: harvestedKg > 0 ? cost / harvestedKg : 0,
+        breakEvenPrice: harvestedKg > 0 ? cost / harvestedKg : 0,
+        reconciliationGapKg: gapKg,
+        closedById: userId,
+      },
+      update: {
+        totalHarvestedKg: harvestedKg,
+        totalRevenue: revenue,
+        totalCost: cost,
+        finalFcr,
+        finalSurvivalPct: (survivors / b.fingerlingsStocked) * 100,
+        reconciliationGapKg: gapKg,
+      },
+    });
+    await audit('BatchCloseOut', batchId, 'upsert', userId, null, co, undefined, tx);
+    return co;
+  });
+}

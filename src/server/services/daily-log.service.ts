@@ -1,0 +1,64 @@
+import { prisma } from '@/lib/prisma';
+import { audit } from '@/lib/audit';
+import { plannedFeedForDay, recommendedFeedKg } from '@/lib/automation/feed';
+import { evaluateWater } from '@/lib/automation/alerts';
+import { getBatchBaseline } from '@/lib/automation/baseline';
+import { raiseAlerts } from './alerts.service';
+
+export interface LogInput {
+  batchId: string; date: string; meal: 'AM' | 'PM';
+  feedActualKg: number; ph?: number; tanMgL?: number; doMgL?: number; flowHp?: number;
+  deaths: number; notes?: string; photoUrl?: string;
+}
+
+export async function submitLog(input: LogInput, userId: string, siteIds: string[]) {
+  const batch = await prisma.batch.findUnique({
+    where: { id: input.batchId }, include: { pond: true },
+  });
+  if (!batch) throw Object.assign(new Error('Batch not found'), { status: 404 });
+  if (!siteIds.includes(batch.pond.siteId)) throw Object.assign(new Error('Forbidden'), { status: 403 });
+
+  const baseline = await getBatchBaseline(input.batchId);
+  if (!baseline) throw Object.assign(new Error('Batch not found'), { status: 404 });
+  if (!baseline.hasBaseline && baseline.dayNumber > 7) {
+    throw Object.assign(
+      new Error(`Batch stocked ${baseline.dayNumber} days ago has no baseline. Complete onboarding first.`),
+      { status: 428 },
+    );
+  }
+
+  const day = baseline.dayNumber;
+  const plan = plannedFeedForDay(day);
+  const feedTarget = input.meal === 'AM' ? plan.amKg : plan.pmKg;
+  const survivorsAfterToday = Math.max(baseline.survivors - input.deaths, 0);
+
+  const log = await prisma.dailyLog.upsert({
+    where: { batchId_date_meal: { batchId: input.batchId, date: new Date(input.date), meal: input.meal } },
+    create: {
+      batchId: input.batchId, date: new Date(input.date), meal: input.meal,
+      pelletSizeMm: plan.pelletMm, feedTargetKg: feedTarget, feedActualKg: input.feedActualKg,
+      ph: input.ph ?? null, tanMgL: input.tanMgL ?? null, doMgL: input.doMgL ?? null,
+      flowHp: input.flowHp ?? null, deaths: input.deaths, notes: input.notes ?? null,
+      photoUrl: input.photoUrl ?? null, enteredById: userId, syncedAt: new Date(),
+    },
+    update: {
+      feedActualKg: input.feedActualKg, ph: input.ph ?? null, tanMgL: input.tanMgL ?? null,
+      doMgL: input.doMgL ?? null, flowHp: input.flowHp ?? null, deaths: input.deaths,
+      notes: input.notes ?? null, photoUrl: input.photoUrl ?? null, syncedAt: new Date(),
+    },
+  });
+
+  const drafts = evaluateWater(
+    { ph: input.ph, tanMgL: input.tanMgL, doMgL: input.doMgL },
+    day, input.deaths, survivorsAfterToday,
+  );
+  await raiseAlerts(input.batchId, drafts, { pondCode: batch.pond.code });
+  await audit('DailyLog', log.id, 'upsert', userId, null, log);
+
+  return {
+    id: log.id, alerts: drafts.length,
+    recommendedKg: recommendedFeedKg({ survivors: survivorsAfterToday, meanWeightG: baseline.meanWeightG, day }).kg,
+    baselineStale: baseline.daysSinceBaseline > 21,
+    daysSinceBaseline: baseline.daysSinceBaseline,
+  };
+}

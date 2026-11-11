@@ -1,0 +1,250 @@
+import { prisma } from '@/lib/prisma';
+import { daysBetween } from '@/lib/utils/date';
+import { DEFAULT_PHASES } from '@/lib/automation/feed';
+
+export type Confidence = 'INSUFFICIENT' | 'LOW' | 'MEDIUM' | 'HIGH';
+export interface Range3 { point: number; low: number; high: number; }
+
+export interface Projection {
+  confidence: Confidence;
+  inputs: {
+    checksUsed: number; logsUsed: number; daysSinceLastCheck: number;
+    currentDay: number; currentWeightG: number; currentSurvivors: number;
+    currentBiomassKg: number; currentFcr: number | null;
+    currentFeedStockKg: number | null; recentMortalityRate: number;
+  };
+  harvest: {
+    targetWeightG: number; projectedDate: Date; daysFromNow: number;
+    weightAtHarvest: Range3; finalSurvivalPct: Range3; finalFcr: Range3;
+    finalBiomassKg: Range3; onTrackVsPlan: number;
+  } | null;
+  feed: {
+    kgRequiredToHarvest: Range3; daysOfStockRemaining: number | null;
+    reorderBy: Date | null; currentStockKg: number | null;
+  } | null;
+  finance: {
+    projectedTotalCost: number | null; projectedCostPerKg: number | null;
+    projectedRevenue: number | null; projectedProfit: number | null;
+    priceUsedPerKg: number | null; totalCostSoFar: number | null;
+  } | null;
+  warnings: string[];
+}
+
+interface CheckPoint { day: number; weight: number; }
+
+function targetWeightForDay(day: number): number {
+  const p = DEFAULT_PHASES.find(p => day >= p.startDay && day <= p.endDay)
+    ?? DEFAULT_PHASES[DEFAULT_PHASES.length - 1];
+  const t = Math.max(0, Math.min(1, (day - p.startDay) / Math.max(p.endDay - p.startDay, 1)));
+  return p.startWeightG + t * (p.endWeightG - p.startWeightG);
+}
+
+function fitSgrModel(points: CheckPoint[]): ((w: number) => number) | null {
+  if (points.length < 3) return null;
+  const xs: number[] = []; const ys: number[] = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i]; const b = points[i + 1];
+    const days = b.day - a.day;
+    if (days <= 0 || a.weight <= 0 || b.weight <= 0) continue;
+    xs.push(Math.log(Math.sqrt(a.weight * b.weight)));
+    ys.push((100 * Math.log(b.weight / a.weight)) / days);
+  }
+  if (xs.length < 2) return null;
+  const n = xs.length;
+  const sx = xs.reduce((a, v) => a + v, 0); const sy = ys.reduce((a, v) => a + v, 0);
+  const sxx = xs.reduce((a, v) => a + v * v, 0); const sxy = xs.reduce((a, v, i) => a + v * ys[i], 0);
+  const denom = n * sxx - sx * sx;
+  if (Math.abs(denom) < 1e-9) return null;
+  const slope = (n * sxy - sx * sy) / denom;
+  const intercept = (sy - slope * sx) / n;
+  return (w: number) => Math.max(0.05, intercept + slope * Math.log(Math.max(w, 1)));
+}
+
+function projectHarvestDay(startDay: number, startWeight: number, targetWeight: number, sgrFn: (w: number) => number, maxDays: number): number | null {
+  let w = startWeight;
+  for (let d = 0; d < maxDays; d++) {
+    if (w >= targetWeight) return startDay + d;
+    w = w * Math.exp(sgrFn(w) / 100);
+  }
+  return w >= targetWeight ? startDay + maxDays : null;
+}
+
+export async function getProjection(batchId: string, targetWeightG = 959): Promise<Projection> {
+  const batch = await prisma.batch.findUnique({
+    where: { id: batchId },
+    include: {
+      pond: true, logs: { orderBy: { date: 'asc' } },
+      checks: { orderBy: { dayNumber: 'asc' } }, onboarding: true,
+      inputReceipts: { where: { itemType: 'FEED', isBackfill: true, unit: 'kg' } },
+      sales: { orderBy: { date: 'desc' }, take: 5, include: { lines: true } },
+      costs: true, harvests: { include: { costs: true } },
+    },
+  });
+  if (!batch) throw new Error('Batch not found');
+
+  const currentDay = Math.max(1, daysBetween(batch.stockingDate, new Date()) + 1);
+  const priorFeedKg = batch.inputReceipts.reduce((a, r) => a + r.quantity, 0)
+    || batch.onboarding?.priorFeedKg || 0;
+
+  const points: CheckPoint[] = [];
+  if (batch.onboarding) points.push({ day: batch.onboarding.actualDayNumber, weight: batch.onboarding.actualMeanWeightG });
+  for (const c of batch.checks) points.push({ day: c.dayNumber, weight: c.meanWeightG });
+  points.sort((a, b) => a.day - b.day);
+  const uniquePoints = points.filter((p, i, arr) => i === 0 || p.day !== arr[i - 1].day);
+
+  const latest = uniquePoints[uniquePoints.length - 1];
+  const currentWeightG = latest?.weight ?? batch.avgStartWeightG;
+  const daysSinceLastCheck = latest ? currentDay - latest.day : currentDay;
+
+  const priorDeaths = batch.onboarding?.priorDeaths ?? 0;
+  const dailyDeaths = batch.logs.reduce((a, l) => a + l.deaths, 0);
+  const harvestDeaths = batch.harvests.reduce((a, h) => a + h.harvestMortalityCount, 0);
+  const currentSurvivors = Math.max(batch.fingerlingsStocked - (priorDeaths + dailyDeaths + harvestDeaths), 0);
+  const currentBiomassKg = (currentSurvivors * currentWeightG) / 1000;
+
+  const fourteenDaysAgo = new Date(Date.now() - 14 * 86_400_000);
+  const recentLogs = batch.logs.filter(l => l.date >= fourteenDaysAgo);
+  const recentDeaths = recentLogs.reduce((a, l) => a + l.deaths, 0);
+  const recentDays = Math.max(new Set(recentLogs.map(l => l.date.toISOString().slice(0, 10))).size, 1);
+  const recentMortalityRate = currentSurvivors > 0 ? recentDeaths / recentDays / currentSurvivors : 0;
+
+  const initialBiomassKg = (batch.fingerlingsStocked * batch.avgStartWeightG) / 1000;
+  const systemFeedKg = batch.logs.reduce((a, l) => a + (l.feedActualKg ?? 0), 0);
+  const currentFeedKg = priorFeedKg + systemFeedKg;
+  const currentGainKg = currentBiomassKg - initialBiomassKg;
+  const currentFcr = currentGainKg > 0 ? currentFeedKg / currentGainKg : null;
+
+  const lastCheckRecent = daysSinceLastCheck <= 10;
+  const hasSpike = batch.logs.some(l => l.date >= new Date(Date.now() - 7 * 86_400_000)
+    && l.deaths > Math.max(currentSurvivors * 0.01, 5));
+
+  let confidence: Confidence = 'INSUFFICIENT';
+  if (uniquePoints.length >= 4 && lastCheckRecent && batch.logs.length >= 20 && !hasSpike) confidence = 'HIGH';
+  else if (uniquePoints.length >= 3 && daysSinceLastCheck <= 14 && batch.logs.length >= 10) confidence = 'MEDIUM';
+  else if (uniquePoints.length >= 2 && daysSinceLastCheck <= 21 && batch.logs.length >= 5) confidence = 'LOW';
+
+  const rangeFactor = confidence === 'HIGH' ? 0.05 : confidence === 'MEDIUM' ? 0.10 : 0.25;
+  const warnings: string[] = [];
+  if (confidence === 'INSUFFICIENT') warnings.push('Need at least 2 growth checks to project reliably.');
+  if (daysSinceLastCheck > 14 && uniquePoints.length >= 2) warnings.push(`Last growth check ${daysSinceLastCheck}d ago — weigh again.`);
+  if (hasSpike) warnings.push('Mortality spike in last 7 days — confidence downgraded.');
+  if (currentFcr && currentFcr > 1.5) warnings.push(`Current FCR ${currentFcr.toFixed(2)} is above plan target 1.20.`);
+
+  let predictSgr: ((w: number) => number) | null = fitSgrModel(uniquePoints);
+  if (!predictSgr && uniquePoints.length >= 2) {
+    const a = uniquePoints[uniquePoints.length - 2];
+    const b = uniquePoints[uniquePoints.length - 1];
+    const days = b.day - a.day;
+    if (days > 0) {
+      const lastSgr = (100 * Math.log(b.weight / a.weight)) / days;
+      predictSgr = (w: number) => Math.max(0.05, lastSgr * Math.pow(b.weight / Math.max(w, 1), 0.15));
+    }
+  }
+
+  let harvest: Projection['harvest'] = null;
+  if (predictSgr && latest) {
+    const daysToTarget = projectHarvestDay(latest.day, latest.weight, targetWeightG, predictSgr, 200);
+    if (daysToTarget != null) {
+      const daysFromNow = Math.max(0, daysToTarget - currentDay);
+      let surv = currentSurvivors;
+      for (let d = 0; d < daysFromNow; d++) surv = surv * (1 - recentMortalityRate);
+      const projectedHarvestWeightG = Math.max(targetWeightG, currentWeightG);
+      const finalBiomassKg = (surv * projectedHarvestWeightG) / 1000;
+      const fcrBase = Math.max(1.15, currentFcr ?? 1.20);
+      const survivalPct = (surv / batch.fingerlingsStocked) * 100;
+
+      harvest = {
+        targetWeightG: projectedHarvestWeightG,
+        projectedDate: new Date(Date.now() + daysFromNow * 86_400_000),
+        daysFromNow,
+        weightAtHarvest: {
+          point: Math.round(projectedHarvestWeightG),
+          low: Math.round(projectedHarvestWeightG * (1 - rangeFactor)),
+          high: Math.round(projectedHarvestWeightG * (1 + rangeFactor)),
+        },
+        finalSurvivalPct: {
+          point: Math.round(survivalPct * 10) / 10,
+          low: Math.max(0, Math.round((survivalPct - 2) * 10) / 10),
+          high: Math.min(100, Math.round((survivalPct + 2) * 10) / 10),
+        },
+        finalFcr: {
+          point: Math.round(fcrBase * 100) / 100,
+          low: Math.round(fcrBase * (1 - rangeFactor) * 100) / 100,
+          high: Math.round(fcrBase * (1 + rangeFactor) * 100) / 100,
+        },
+        finalBiomassKg: {
+          point: Math.round(finalBiomassKg * 10) / 10,
+          low: Math.round(finalBiomassKg * (1 - rangeFactor) * 10) / 10,
+          high: Math.round(finalBiomassKg * (1 + rangeFactor) * 10) / 10,
+        },
+        onTrackVsPlan: Math.round(currentWeightG - targetWeightForDay(currentDay)),
+      };
+    }
+  }
+
+  const feedProduct = await prisma.feedProduct.findFirst({
+    where: { farm: { sites: { some: { ponds: { some: { id: batch.pondId } } } } } },
+  });
+  const currentStockKg = feedProduct?.stockKg ?? null;
+
+  let feed: Projection['feed'] = null;
+  if (harvest) {
+    const gainNeeded = Math.max(0, harvest.finalBiomassKg.point - currentBiomassKg);
+    const kgRequired = gainNeeded * harvest.finalFcr.point;
+    const sevenDaysAgo = new Date(Date.now() - 7 * 86_400_000);
+    const recentFeedLogs = batch.logs.filter(l => l.date >= sevenDaysAgo && l.feedActualKg != null);
+    const recentFeedDays = new Set(recentFeedLogs.map(l => l.date.toISOString().slice(0, 10))).size;
+    const dailyConsumption = recentFeedDays > 0
+      ? recentFeedLogs.reduce((a, l) => a + (l.feedActualKg ?? 0), 0) / recentFeedDays : null;
+
+    let daysOfStockRemaining: number | null = null;
+    let reorderBy: Date | null = null;
+    if (currentStockKg != null && dailyConsumption && dailyConsumption > 0) {
+      daysOfStockRemaining = Math.floor(currentStockKg / dailyConsumption);
+      reorderBy = new Date(Date.now() + Math.max(0, daysOfStockRemaining - 7) * 86_400_000);
+    }
+
+    feed = {
+      kgRequiredToHarvest: {
+        point: Math.round(kgRequired),
+        low: Math.round(gainNeeded * harvest.finalFcr.low),
+        high: Math.round(gainNeeded * harvest.finalFcr.high),
+      },
+      daysOfStockRemaining, reorderBy, currentStockKg,
+    };
+  }
+
+  let finance: Projection['finance'] = null;
+  if (harvest && feed) {
+    const inputAgg = await prisma.inputReceipt.aggregate({ where: { batchId }, _sum: { totalAmount: true } });
+    const miscCost = batch.costs.reduce((a, c) => a + c.amount, 0);
+    const harvestCost = batch.harvests.reduce((a, h) => a + h.costs.reduce((x, c) => x + c.amount, 0), 0);
+    const totalCostSoFar = (inputAgg._sum.totalAmount ?? 0) + miscCost + harvestCost;
+    const feedUnitPrice = feedProduct?.costPerKg ?? 0;
+    const projectedTotalCost = totalCostSoFar + feed.kgRequiredToHarvest.point * feedUnitPrice;
+    const lastSaleWithLines = batch.sales.find(s => s.lines.length > 0);
+    const priceUsedPerKg = lastSaleWithLines
+      ? lastSaleWithLines.lines.reduce((a, l) => a + l.weightKg * l.unitPrice, 0)
+        / Math.max(lastSaleWithLines.lines.reduce((a, l) => a + l.weightKg, 0), 1)
+      : null;
+    const projectedRevenue = priceUsedPerKg ? harvest.finalBiomassKg.point * priceUsedPerKg : null;
+
+    finance = {
+      totalCostSoFar, projectedTotalCost,
+      projectedCostPerKg: harvest.finalBiomassKg.point > 0 ? Math.round(projectedTotalCost / harvest.finalBiomassKg.point) : 0,
+      projectedRevenue,
+      projectedProfit: projectedRevenue != null ? Math.round(projectedRevenue - projectedTotalCost) : null,
+      priceUsedPerKg,
+    };
+  }
+
+  return {
+    confidence,
+    inputs: {
+      checksUsed: uniquePoints.length, logsUsed: batch.logs.length, daysSinceLastCheck,
+      currentDay, currentWeightG, currentSurvivors, currentBiomassKg, currentFcr,
+      currentFeedStockKg: currentStockKg, recentMortalityRate,
+    },
+    harvest, feed, finance, warnings,
+  };
+}

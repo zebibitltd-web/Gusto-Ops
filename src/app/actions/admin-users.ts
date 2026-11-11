@@ -1,0 +1,108 @@
+'use server';
+import { z } from 'zod';
+import bcrypt from 'bcryptjs';
+import { auth } from '@/auth';
+import { prisma } from '@/lib/prisma';
+import { audit } from '@/lib/audit';
+import { ok, err, type ActionResult } from '@/lib/types/action-result';
+import { revalidatePath } from 'next/cache';
+
+async function requireOwner(): Promise<
+  { error: 'unauthorized' | 'forbidden' } | { userId: string; farmId: string }
+> {
+  const session = await auth();
+  if (!session?.user) return { error: 'unauthorized' };
+  if (session.user.role !== 'OWNER') return { error: 'forbidden' };
+  return { userId: session.user.id, farmId: session.user.farmId };
+}
+
+const createSchema = z.object({
+  name: z.string().min(1).max(120),
+  phone: z.string().min(6).max(20),
+  role: z.enum(['OWNER', 'MANAGER', 'FARM_HAND']),
+  pin: z.string().min(4).max(12),
+  siteId: z.string().min(1),
+  whatsappPhone: z.string().max(20).optional(),
+});
+
+export async function createUser(input: unknown): Promise<ActionResult<{ id: string }>> {
+  const g = await requireOwner();
+  if ('error' in g) return err(g.error, g.error === 'forbidden' ? 'Owner only' : 'Sign in');
+
+  const p = createSchema.safeParse(input);
+  if (!p.success) return err('validation', p.error.issues[0].message);
+
+  try {
+    const pinHash = await bcrypt.hash(p.data.pin, 10);
+    const user = await prisma.user.create({
+      data: {
+        farmId: g.farmId,
+        siteId: p.data.siteId,
+        name: p.data.name,
+        phone: p.data.phone,
+        role: p.data.role,
+        pinHash,
+        mustChangePin: true,
+        whatsappPhone: p.data.whatsappPhone ?? null,
+      },
+    });
+
+    if (p.data.role !== 'OWNER') {
+      await prisma.siteAccess.upsert({
+        where: { userId_siteId: { userId: user.id, siteId: p.data.siteId } },
+        update: {},
+        create: { userId: user.id, siteId: p.data.siteId },
+      });
+    }
+
+    await audit('User', user.id, 'create', g.userId, null, {
+      name: p.data.name, phone: p.data.phone, role: p.data.role,
+    });
+    revalidatePath('/admin/users');
+    return ok({ id: user.id });
+  } catch (e: any) {
+    if (e.code === 'P2002') return err('conflict', 'Phone number already exists');
+    return err('db_error', (e as Error).message);
+  }
+}
+
+export async function toggleUserActive(input: {
+  userId: string;
+  active: boolean;
+}): Promise<ActionResult<{ id: string }>> {
+  const g = await requireOwner();
+  if ('error' in g) return err(g.error, 'Owner only');
+  if (input.userId === g.userId && !input.active) {
+    return err('forbidden', 'Cannot deactivate your own account');
+  }
+  try {
+    await prisma.user.update({ where: { id: input.userId }, data: { active: input.active } });
+    await audit('User', input.userId, input.active ? 'activate' : 'deactivate', g.userId, null, null);
+    revalidatePath('/admin/users');
+    return ok({ id: input.userId });
+  } catch (e) {
+    return err('db_error', (e as Error).message);
+  }
+}
+
+export async function resetUserPin(input: {
+  userId: string;
+  newPin: string;
+}): Promise<ActionResult<{ id: string }>> {
+  const g = await requireOwner();
+  if ('error' in g) return err(g.error, 'Owner only');
+  const schema = z.object({ userId: z.string(), newPin: z.string().min(4).max(12) });
+  const p = schema.safeParse(input);
+  if (!p.success) return err('validation', p.error.issues[0].message);
+  try {
+    const pinHash = await bcrypt.hash(p.data.newPin, 10);
+    await prisma.user.update({
+      where: { id: p.data.userId },
+      data: { pinHash, mustChangePin: true },
+    });
+    await audit('User', p.data.userId, 'reset_pin', g.userId, null, null);
+    return ok({ id: p.data.userId });
+  } catch (e) {
+    return err('db_error', (e as Error).message);
+  }
+}

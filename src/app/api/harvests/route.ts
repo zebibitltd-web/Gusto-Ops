@@ -1,0 +1,43 @@
+import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { getSessionScope } from '@/lib/sites';
+import { recordHarvest } from '@/server/services/harvest.service';
+
+export const runtime = 'nodejs';
+
+const schema = z.object({
+  batchId: z.string(),
+  date: z.string(),
+  type: z.enum(['PARTIAL', 'FINAL']),
+  method: z.string().optional(),
+  fishCount: z.number().int().positive(),
+  liveWeightKg: z.number().positive(),
+  deliveredWeightKg: z.number().positive().optional(),
+  harvestMortalityCount: z.number().int().nonnegative().optional(),
+  cullWeightKg: z.number().nonnegative().optional(),
+  photoUrl: z.string().url().optional(),
+  lines: z.array(z.object({
+    gradeCode: z.string().min(1),
+    count: z.number().int().nonnegative(),
+    weightKg: z.number().positive(),
+    unitPrice: z.number().positive(),
+  })).min(1),
+});
+
+export async function POST(req: Request) {
+  const scope = await getSessionScope();
+  if (!scope) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+
+  const p = schema.safeParse(await req.json().catch(() => null));
+  if (!p.success) return NextResponse.json({ error: p.error.issues[0].message }, { status: 400 });
+
+  try {
+    const data = await recordHarvest(
+      { ...p.data, clientId: req.headers.get('Idempotency-Key') ?? undefined },
+      scope.userId, scope.siteIds,
+    );
+    return NextResponse.json(data);
+  } catch (e: any) {
+    return NextResponse.json({ error: e.message }, { status: e.status ?? 500 });
+  }
+}

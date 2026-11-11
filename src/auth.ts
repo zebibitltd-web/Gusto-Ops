@@ -1,0 +1,33 @@
+import NextAuth from 'next-auth';
+import Credentials from 'next-auth/providers/credentials';
+import bcrypt from 'bcryptjs';
+import { prisma } from '@/lib/prisma';
+import { rateLimit } from '@/lib/rate-limit';
+import { authConfig } from './auth.config';
+
+export const { handlers, auth, signIn, signOut } = NextAuth({
+  ...authConfig,
+  providers: [
+    Credentials({
+      credentials: { phone: {}, pin: {} },
+      async authorize(c: any) {
+        const phone = String(c?.phone ?? '').trim();
+        const pin = String(c?.pin ?? '');
+        if (!phone || !pin) return null;
+
+        const { ok } = rateLimit(`login:${phone}`, 5, 60_000);
+        if (!ok) return null;
+
+        const user = await prisma.user.findUnique({ where: { phone } });
+        if (!user || !user.active) return null;
+        if (!(await bcrypt.compare(pin, user.pinHash))) return null;
+
+        return {
+          id: user.id, name: user.name, role: user.role,
+          farmId: user.farmId, siteId: user.siteId,
+          mustChangePin: user.mustChangePin,
+        } as any;
+      },
+    }),
+  ],
+});

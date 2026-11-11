@@ -1,0 +1,62 @@
+'use server';
+import { z } from 'zod';
+import { auth } from '@/auth';
+import { prisma } from '@/lib/prisma';
+import { audit } from '@/lib/audit';
+import { ok, err, type ActionResult } from '@/lib/types/action-result';
+import { revalidatePath } from 'next/cache';
+
+async function requireOwner(): Promise<
+  { error: 'unauthorized' | 'forbidden' } | { userId: string; farmId: string }
+> {
+  const session = await auth();
+  if (!session?.user) return { error: 'unauthorized' };
+  if (session.user.role !== 'OWNER') return { error: 'forbidden' };
+  return { userId: session.user.id, farmId: session.user.farmId };
+}
+
+export async function createFeedProduct(input: unknown): Promise<ActionResult<{ id: string }>> {
+  const g = await requireOwner();
+  if ('error' in g) return err(g.error, 'Owner only');
+
+  const schema = z.object({
+    name: z.string().min(1).max(120),
+    proteinPct: z.number().min(0).max(100),
+    kgPerBag: z.number().positive(),
+    costPerKg: z.number().nonnegative(),
+    stockKg: z.number().nonnegative().default(0),
+  });
+  const p = schema.safeParse(input);
+  if (!p.success) return err('validation', p.error.issues[0].message);
+
+  try {
+    const f = await prisma.feedProduct.create({
+      data: { farmId: g.farmId, ...p.data },
+    });
+    await audit('FeedProduct', f.id, 'create', g.userId, null, f);
+    revalidatePath('/admin/feed-products');
+    revalidatePath('/inputs');
+    return ok({ id: f.id });
+  } catch (e: any) {
+    return err('db_error', (e as Error).message);
+  }
+}
+
+export async function adjustStock(input: { feedProductId: string; stockKg: number }): Promise<ActionResult<{ id: string }>> {
+  const g = await requireOwner();
+  if ('error' in g) return err(g.error, 'Owner only');
+  const schema = z.object({ feedProductId: z.string(), stockKg: z.number().nonnegative() });
+  const p = schema.safeParse(input);
+  if (!p.success) return err('validation', p.error.issues[0].message);
+  try {
+    await prisma.feedProduct.update({
+      where: { id: p.data.feedProductId },
+      data: { stockKg: p.data.stockKg },
+    });
+    await audit('FeedProduct', p.data.feedProductId, 'adjust_stock', g.userId, null, { stockKg: p.data.stockKg });
+    revalidatePath('/admin/feed-products');
+    return ok({ id: p.data.feedProductId });
+  } catch (e) {
+    return err('db_error', (e as Error).message);
+  }
+}
