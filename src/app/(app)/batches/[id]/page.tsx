@@ -55,6 +55,9 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
         <Link href={`/batches/${b.id}/log`} className="btn">Daily log</Link>
         <Link href={`/batches/${b.id}/growth`} className="btn-secondary">Growth check</Link>
         <Link href={`/batches/${b.id}/harvest`} className="btn-secondary">Record harvest</Link>
+        {b.status === 'ACTIVE' && (
+          <Link href={`/batches/${b.id}/transfer`} className="btn-secondary">Transfer fish</Link>
+        )}
         <Link href={`/batches/${b.id}/closeout`} className="btn-secondary">Close-out</Link>
       </div>
 

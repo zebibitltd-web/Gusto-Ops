@@ -114,6 +114,7 @@ model Batch {
   pond               Pond             @relation(fields: [pondId], references: [id])
   stockingDate       DateTime
   fingerlingsStocked Int
+  fishTransferredOut Int @default(0)
   avgStartWeightG    Float
   feedBrand          String
   proteinPct         Float

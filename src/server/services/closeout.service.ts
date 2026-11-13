@@ -38,10 +38,7 @@ export async function computeCloseOut(batchId: string, userId: string, siteIds: 
   const harvestDeaths = b.harvests.reduce((a, h) => a + h.harvestMortalityCount, 0);
   const dailyDeaths = b.logs.reduce((a, l) => a + l.deaths, 0);
   const priorDeaths = b.onboarding?.priorDeaths ?? 0;
-  const survivors = Math.max(
-    b.fingerlingsStocked - (dailyDeaths + harvestDeaths + priorDeaths),
-    0,
-  );
+  const survivors = Math.max(b.fingerlingsStocked - b.fishTransferredOut - (dailyDeaths + harvestDeaths + priorDeaths), 0);
   const mean = b.checks[0]?.meanWeightG ?? b.onboarding?.actualMeanWeightG ?? b.avgStartWeightG;
 
   const mortalityBiomass = (harvestDeaths * mean) / 1000;

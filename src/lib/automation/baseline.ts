@@ -26,7 +26,7 @@ export async function getBatchBaseline(batchId: string): Promise<Baseline | null
   if (b.checks[0]) {
     return {
       meanWeightG: b.checks[0].meanWeightG,
-      survivors: Math.max(b.fingerlingsStocked - b.checks[0].deathsToDate, 0),
+      survivors: Math.max(b.fingerlingsStocked - b.fishTransferredOut - b.checks[0].deathsToDate, 0),
       dayNumber,
       source: 'growth_check',
       hasBaseline: true,
@@ -36,7 +36,7 @@ export async function getBatchBaseline(batchId: string): Promise<Baseline | null
   if (b.onboarding) {
     return {
       meanWeightG: b.onboarding.actualMeanWeightG,
-      survivors: b.onboarding.actualSurvivors,
+      survivors: Math.max(b.onboarding.actualSurvivors - b.fishTransferredOut, 0),
       dayNumber,
       source: 'onboarding',
       hasBaseline: true,
@@ -47,7 +47,7 @@ export async function getBatchBaseline(batchId: string): Promise<Baseline | null
   const priorDeaths = b.logs.reduce((a, l) => a + l.deaths, 0);
   return {
     meanWeightG: b.avgStartWeightG,
-    survivors: Math.max(b.fingerlingsStocked - priorDeaths, 0),
+    survivors: Math.max(b.fingerlingsStocked - b.fishTransferredOut - priorDeaths, 0),
     dayNumber,
     source: 'start_weight',
     hasBaseline: false,
