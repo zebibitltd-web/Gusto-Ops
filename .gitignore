@@ -11,3 +11,9 @@ next-env.d.ts
 
 .vercel
 .env*
+
+# Local-only files
+apply-phase1.sh
+gusto-src.zip
+.env.production.local
+tsconfig.tsbuildinfo

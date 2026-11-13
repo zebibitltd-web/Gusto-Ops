@@ -40,14 +40,16 @@ export async function recordHarvest(input: HarvestInput, userId: string, siteIds
           lines: { create: input.lines.map(l => ({ ...l, lineTotal: l.weightKg * l.unitPrice })) },
         },
       });
-      await tx.batch.update({
-        where: { id: input.batchId },
-        data: {
-          status: input.type === 'FINAL' ? 'CLOSED' : 'HARVESTING',
-          closedAt: input.type === 'FINAL' ? new Date() : null,
-        },
-      });
-      // CRITICAL: pass tx to avoid deadlock
+
+      // Harvest never closes a batch — only transitions ACTIVE → HARVESTING.
+      // CLOSED happens exclusively via computeCloseOut (see closeout.service.ts).
+      if (batch.status === 'ACTIVE') {
+        await tx.batch.update({
+          where: { id: input.batchId },
+          data: { status: 'HARVESTING' },
+        });
+      }
+
       await audit('HarvestEvent', h.id, 'create', userId, null, h, undefined, tx);
       return h;
     });

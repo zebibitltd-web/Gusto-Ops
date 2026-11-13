@@ -1,7 +1,9 @@
-import { prisma } from '@/lib/prisma';
 import { getSessionScope } from '@/lib/sites';
+import { prisma } from '@/lib/prisma';
 import { AlertsList } from '@/app/components/AlertsList';
 import { redirect } from 'next/navigation';
+
+export const dynamic = 'force-dynamic';
 
 export default async function AlertsPage() {
   const scope = await getSessionScope();
@@ -9,8 +11,11 @@ export default async function AlertsPage() {
 
   const alerts = await prisma.alert.findMany({
     where: {
-      batch: { pond: { site: { id: { in: scope.siteIds } } } },
       acknowledgedAt: null,
+      OR: [
+        { batch: { pond: { site: { id: { in: scope.siteIds } } } } },
+        { batchId: null, type: 'OVERDUE_RECEIVABLE' },
+      ],
     },
     orderBy: { createdAt: 'desc' },
     take: 100,
@@ -21,10 +26,14 @@ export default async function AlertsPage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Alerts</h1>
-          <p className="page-subtitle">{alerts.length} open alert{alerts.length !== 1 ? 's' : ''}</p>
+          <p className="page-subtitle">
+            {alerts.length} open alert{alerts.length !== 1 ? 's' : ''}
+          </p>
         </div>
       </div>
-      <div className="card p-5"><AlertsList alerts={alerts} /></div>
+      <div className="card p-5">
+        <AlertsList alerts={alerts} allowAcknowledge />
+      </div>
     </div>
   );
 }

@@ -15,11 +15,20 @@ export function useOnlineMutation<TResult>(endpoint: string) {
     if (typeof window === 'undefined') return;
     setOnline(navigator.onLine);
     refreshPending();
-    const on = () => { setOnline(true); flush().then(refreshPending); };
+
+    const tick = () => {
+      if (navigator.onLine) flush().then(refreshPending).catch(() => {});
+    };
+    tick();
+    const iv = setInterval(tick, 30_000);
+
+    const on = () => { setOnline(true); tick(); };
     const off = () => setOnline(false);
     window.addEventListener('online', on);
     window.addEventListener('offline', off);
+
     return () => {
+      clearInterval(iv);
       window.removeEventListener('online', on);
       window.removeEventListener('offline', off);
     };
@@ -43,10 +52,33 @@ export function useOnlineMutation<TResult>(endpoint: string) {
           headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idemKey },
           body: JSON.stringify(bodyToSend),
         });
+
+        if (res.status === 401) {
+          if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
+            window.location.href = '/login';
+          }
+          return { queued: false, error: 'session_expired' };
+        }
+
         if (res.ok) return { queued: false, data: (await res.json()) as TResult };
         return { queued: false, error: `HTTP ${res.status}` };
       } catch {
-        await enqueueWithKey(endpoint, body, idemKey, photo);
+        // Network hiccup — try to upload photo, then queue with URL if possible
+        if (photo) {
+          try {
+            const url = await uploadToCloudinary(photo.blob);
+            const bodyWithPhoto: Record<string, unknown> = {
+              ...(body as Record<string, unknown>),
+              [photo.fieldName]: url,
+            };
+            await enqueueWithKey(endpoint, bodyWithPhoto, idemKey);
+          } catch {
+            // Upload failed too — queue with blob, will retry on flush
+            await enqueueWithKey(endpoint, body, idemKey, photo);
+          }
+        } else {
+          await enqueueWithKey(endpoint, body, idemKey);
+        }
         await refreshPending();
         return { queued: true };
       }

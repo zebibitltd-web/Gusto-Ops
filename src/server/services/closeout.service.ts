@@ -18,6 +18,7 @@ export async function computeCloseOut(batchId: string, userId: string, siteIds: 
   });
   if (!b) throw Object.assign(new Error('Batch not found'), { status: 404 });
   if (!siteIds.includes(b.pond.siteId)) throw Object.assign(new Error('Forbidden'), { status: 403 });
+  if (b.status === 'CLOSED') throw Object.assign(new Error('Batch already closed'), { status: 409 });
 
   const systemFeedKg = b.logs.reduce((a, l) => a + (l.feedActualKg ?? 0), 0);
   const backfilledFeedKg = b.inputReceipts
@@ -74,6 +75,12 @@ export async function computeCloseOut(batchId: string, userId: string, siteIds: 
         reconciliationGapKg: gapKg,
       },
     });
+
+    await tx.batch.update({
+      where: { id: batchId },
+      data: { status: 'CLOSED', closedAt: co.closeDate },
+    });
+
     await audit('BatchCloseOut', batchId, 'upsert', userId, null, co, undefined, tx);
     return co;
   });
