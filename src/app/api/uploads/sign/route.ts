@@ -9,7 +9,7 @@ export async function POST() {
   const scope = await getSessionScope();
   if (!scope) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
 
-  const { ok, remaining } = rateLimit(`sign:${scope.userId}`, 20, 60_000);
+  const { ok, remaining } = await rateLimit(`sign:${scope.userId}`, 20, 60_000);
   if (!ok) return NextResponse.json({ error: 'too many requests' }, { status: 429 });
 
   return NextResponse.json(signUpload('gusto'), {

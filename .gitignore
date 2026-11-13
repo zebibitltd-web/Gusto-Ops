@@ -17,3 +17,4 @@ apply-phase1.sh
 gusto-src.zip
 .env.production.local
 tsconfig.tsbuildinfo
+apply-phase2.sh

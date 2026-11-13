@@ -7,7 +7,13 @@ import { generateUpcomingTasks, sendTaskReminders, markOverdueTasks } from '@/se
 export const runtime = 'nodejs';
 
 export async function GET(req: Request) {
-  if (req.headers.get('authorization') !== `Bearer ${process.env.CRON_SECRET}`) {
+  const expected = process.env.CRON_SECRET;
+  if (!expected || expected.length < 16) {
+    console.error('[cron] CRON_SECRET not configured or too short');
+    return NextResponse.json({ error: 'misconfigured' }, { status: 500 });
+  }
+  const auth = req.headers.get('authorization') ?? '';
+  if (auth !== `Bearer ${expected}`) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   }
 
@@ -25,8 +31,11 @@ export async function GET(req: Request) {
 
   if (hour >= 10 && hour < 19) {
     const key = `${dateKey}:AM`;
-    const already = await prisma.cronRun.findUnique({ where: { job_dateKey: { job: 'missed_am', dateKey: key } } }).catch(() => null);
-    if (!already) {
+    const claimed = await prisma.cronRun
+      .create({ data: { job: 'missed_am', dateKey: key } })
+      .then(() => true)
+      .catch((e: any) => e.code !== 'P2002');
+    if (claimed) {
       const active = await prisma.batch.findMany({ where: { status: 'ACTIVE' } });
       for (const b of active) {
         const log = await prisma.dailyLog.findFirst({ where: { batchId: b.id, date: today, meal: 'AM' } });
@@ -34,15 +43,17 @@ export async function GET(req: Request) {
           data: { batchId: b.id, type: 'MISSED_LOG', severity: 'WARNING', message: 'AM log not submitted by 10:00 WAT' },
         });
       }
-      await prisma.cronRun.create({ data: { job: 'missed_am', dateKey: key } }).catch(() => {});
       results.amChecked = active.length;
     }
   }
 
   if (hour >= 19 || hour < 6) {
     const key = `${dateKey}:PM`;
-    const already = await prisma.cronRun.findUnique({ where: { job_dateKey: { job: 'missed_pm', dateKey: key } } }).catch(() => null);
-    if (!already) {
+    const claimed = await prisma.cronRun
+      .create({ data: { job: 'missed_pm', dateKey: key } })
+      .then(() => true)
+      .catch((e: any) => e.code !== 'P2002');
+    if (claimed) {
       const active = await prisma.batch.findMany({ where: { status: 'ACTIVE' } });
       for (const b of active) {
         const log = await prisma.dailyLog.findFirst({ where: { batchId: b.id, date: today, meal: 'PM' } });
@@ -57,7 +68,6 @@ export async function GET(req: Request) {
         await prisma.sale.update({ where: { id: s.id }, data: { status: 'OVERDUE' } });
         await prisma.alert.create({ data: { type: 'OVERDUE_RECEIVABLE', severity: 'WARNING', message: `Invoice ${s.invoiceNo} overdue` } });
       }
-      await prisma.cronRun.create({ data: { job: 'missed_pm', dateKey: key } }).catch(() => {});
       results.pmChecked = active.length;
       results.overdue = overdue.length;
     }

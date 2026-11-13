@@ -45,7 +45,7 @@ export async function createBuyer(input: unknown): Promise<ActionResult<{ id: st
     revalidatePath('/sales/new');
     return ok({ id: buyer.id });
   } catch (e: any) {
-    return err('db_error', (e as Error).message);
+    return err('db_error', 'Internal error');
   }
 }
 
@@ -62,7 +62,7 @@ export async function updateBuyerCredit(input: {
 
   try {
     await prisma.buyer.update({
-      where: { id: p.data.buyerId },
+      where: { id: p.data.buyerId, farmId: g.farmId },
       data: { creditLimit: p.data.creditLimit },
     });
     await audit('Buyer', p.data.buyerId, 'update_credit', g.userId, null, {
@@ -71,6 +71,7 @@ export async function updateBuyerCredit(input: {
     revalidatePath('/buyers');
     return ok({ id: p.data.buyerId });
   } catch (e: any) {
-    return err('db_error', (e as Error).message);
+    if (e.code === 'P2025') return err('not_found', 'Buyer not found');
+    return err('db_error', 'Internal error');
   }
 }

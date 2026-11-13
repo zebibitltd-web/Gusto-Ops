@@ -47,7 +47,7 @@ export async function createVendor(input: unknown): Promise<ActionResult<{ id: s
     revalidatePath('/inputs');
     return ok({ id: vendor.id });
   } catch (e: any) {
-    return err('db_error', (e as Error).message);
+    return err('db_error', 'Internal error');
   }
 }
 
@@ -58,12 +58,16 @@ export async function toggleVendorActive(input: {
   const g = await requireOwner();
   if ('error' in g) return err(g.error, 'Owner only');
   try {
-    await prisma.vendor.update({ where: { id: input.vendorId }, data: { active: input.active } });
+    await prisma.vendor.update({
+      where: { id: input.vendorId, farmId: g.farmId },
+      data: { active: input.active },
+    });
     await audit('Vendor', input.vendorId, input.active ? 'activate' : 'deactivate', g.userId, null, null);
     revalidatePath('/admin/vendors');
     revalidatePath('/inputs');
     return ok({ id: input.vendorId });
-  } catch (e) {
-    return err('db_error', (e as Error).message);
+  } catch (e: any) {
+    if (e.code === 'P2025') return err('not_found', 'Vendor not found');
+    return err('db_error', 'Internal error');
   }
 }

@@ -37,7 +37,7 @@ export async function upsertNotice(input: unknown): Promise<ActionResult<{ id: s
   try {
     const notice = d.id
       ? await prisma.notice.update({
-          where: { id: d.id },
+          where: { id: d.id, farmId: g.farmId },
           data: {
             type: d.type, title: d.title, body: d.body, audience: d.audience, active: d.active,
             startsAt: d.startsAt ? new Date(d.startsAt) : null,
@@ -59,8 +59,9 @@ export async function upsertNotice(input: unknown): Promise<ActionResult<{ id: s
     revalidatePath('/dashboard');
     revalidatePath('/login');
     return ok({ id: notice.id });
-  } catch (e) {
-    return err('db_error', (e as Error).message);
+  } catch (e: any) {
+    if (e.code === 'P2025') return err('not_found', 'Notice not found');
+    return err('db_error', 'Internal error');
   }
 }
 
@@ -68,13 +69,14 @@ export async function deleteNotice(id: string): Promise<ActionResult<{ id: strin
   const g = await requireOwner();
   if ('error' in g) return err(g.error, 'Owner only');
   try {
-    await prisma.notice.delete({ where: { id } });
+    await prisma.notice.delete({ where: { id, farmId: g.farmId } });
     await audit('Notice', id, 'delete', g.userId, null, null);
     revalidatePath('/admin/content');
     revalidatePath('/dashboard');
     revalidatePath('/login');
     return ok({ id });
-  } catch (e) {
-    return err('db_error', (e as Error).message);
+  } catch (e: any) {
+    if (e.code === 'P2025') return err('not_found', 'Notice not found');
+    return err('db_error', 'Internal error');
   }
 }
