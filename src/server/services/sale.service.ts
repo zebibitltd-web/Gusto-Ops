@@ -14,6 +14,16 @@ export async function createSale(input: SaleInput, userId: string, siteIds: stri
   if (!batch) throw Object.assign(new Error('Batch not found'), { status: 404 });
   if (!siteIds.includes(batch.pond.siteId)) throw Object.assign(new Error('Forbidden'), { status: 403 });
 
+  if (input.harvestId) {
+    const harvest = await prisma.harvestEvent.findUnique({
+      where: { id: input.harvestId },
+      select: { batchId: true },
+    });
+    if (!harvest || harvest.batchId !== input.batchId) {
+      throw Object.assign(new Error('Harvest does not belong to this batch'), { status: 400 });
+    }
+  }
+
   if (input.clientId) {
     const existing = await prisma.sale.findUnique({ where: { clientId: input.clientId } });
     if (existing) return existing;
@@ -61,38 +71,45 @@ export async function createSale(input: SaleInput, userId: string, siteIds: stri
 export async function recordPayment(
   input: { clientId?: string; saleId: string; date: string; amount: number; method: string; reference?: string },
   userId: string,
+  siteIds: string[],
 ) {
-  const sale = await prisma.sale.findUnique({ where: { id: input.saleId } });
-  if (!sale) throw Object.assign(new Error('Sale not found'), { status: 404 });
-  if (sale.paidAmount + input.amount > sale.totalAmount + 0.01) {
-    throw Object.assign(new Error('Payment exceeds invoice balance'), { status: 400 });
-  }
+  return await prisma.$transaction(async (tx) => {
+    // Lock the sale row + get site for tenancy check
+    const rows = await tx.$queryRaw<Array<{
+      paidAmount: number; totalAmount: number; siteId: string;
+    }>>`
+      SELECT s."paidAmount", s."totalAmount", p."siteId"
+      FROM "Sale" s
+      JOIN "Batch" b ON b.id = s."batchId"
+      JOIN "Pond" p ON p.id = b."pondId"
+      WHERE s.id = ${input.saleId}
+      FOR UPDATE OF s
+    `;
+    const sale = rows[0];
+    if (!sale) throw Object.assign(new Error('Sale not found'), { status: 404 });
+    if (!siteIds.includes(sale.siteId)) {
+      throw Object.assign(new Error('Forbidden'), { status: 403 });
+    }
+    if (sale.paidAmount + input.amount > sale.totalAmount + 0.01) {
+      throw Object.assign(new Error('Payment exceeds invoice balance'), { status: 400 });
+    }
 
-  if (input.clientId) {
-    const existing = await prisma.payment.findUnique({ where: { clientId: input.clientId } });
-    if (existing) return existing;
-  }
-
-  try {
-    return await prisma.$transaction(async (tx) => {
-      const p = await tx.payment.create({
-        data: {
-          clientId: input.clientId ?? null, saleId: input.saleId,
-          date: new Date(input.date), amount: input.amount,
-          method: input.method, reference: input.reference, recordedById: userId,
-        },
-      });
-      const newPaid = sale.paidAmount + input.amount;
-      const status = newPaid >= sale.totalAmount - 0.01 ? 'PAID' : 'PARTIAL';
-      await tx.sale.update({ where: { id: input.saleId }, data: { paidAmount: newPaid, status } });
-      await audit('Payment', p.id, 'create', userId, null, p, undefined, tx);
-      return p;
-    });
-  } catch (e: any) {
-    if (e.code === 'P2002' && input.clientId) {
-      const existing = await prisma.payment.findUnique({ where: { clientId: input.clientId } });
+    if (input.clientId) {
+      const existing = await tx.payment.findUnique({ where: { clientId: input.clientId } });
       if (existing) return existing;
     }
-    throw e;
-  }
+
+    const p = await tx.payment.create({
+      data: {
+        clientId: input.clientId ?? null, saleId: input.saleId,
+        date: new Date(input.date), amount: input.amount,
+        method: input.method, reference: input.reference, recordedById: userId,
+      },
+    });
+    const newPaid = sale.paidAmount + input.amount;
+    const status = newPaid >= sale.totalAmount - 0.01 ? 'PAID' : 'PARTIAL';
+    await tx.sale.update({ where: { id: input.saleId }, data: { paidAmount: newPaid, status } });
+    await audit('Payment', p.id, 'create', userId, null, p, undefined, tx);
+    return p;
+  });
 }

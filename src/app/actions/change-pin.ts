@@ -3,6 +3,7 @@ import { z } from 'zod';
 import bcrypt from 'bcryptjs';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
+import { rateLimit } from '@/lib/rate-limit';
 import { audit } from '@/lib/audit';
 import { ok, err, type ActionResult } from '@/lib/types/action-result';
 
@@ -18,6 +19,10 @@ const schema = z
 export async function changePin(input: unknown): Promise<ActionResult<{ ok: true }>> {
   const session = await auth();
   if (!session?.user) return err('unauthorized', 'Sign in required');
+
+  // Rate limit to prevent brute-force of current PIN via stolen session
+  const { ok: rlOk } = await rateLimit(`chpin:${session.user.id}`, 5, 60_000);
+  if (!rlOk) return err('rate_limited', 'Too many attempts — try again in 60 seconds');
 
   const p = schema.safeParse(input);
   if (!p.success) return err('validation', p.error.issues[0].message, String(p.error.issues[0].path[0] ?? ''));

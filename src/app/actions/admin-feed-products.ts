@@ -25,6 +25,7 @@ export async function createFeedProduct(input: unknown): Promise<ActionResult<{ 
     kgPerBag: z.number().positive(),
     costPerKg: z.number().nonnegative(),
     stockKg: z.number().nonnegative().default(0),
+    pelletSizeMm: z.number().positive().optional(),
   });
   const p = schema.safeParse(input);
   if (!p.success) return err('validation', p.error.issues[0].message);
@@ -38,7 +39,7 @@ export async function createFeedProduct(input: unknown): Promise<ActionResult<{ 
     revalidatePath('/inputs');
     return ok({ id: f.id });
   } catch (e: any) {
-    return err('db_error', (e as Error).message);
+    return err('db_error', 'Internal error');
   }
 }
 
@@ -50,13 +51,14 @@ export async function adjustStock(input: { feedProductId: string; stockKg: numbe
   if (!p.success) return err('validation', p.error.issues[0].message);
   try {
     await prisma.feedProduct.update({
-      where: { id: p.data.feedProductId },
+      where: { id: p.data.feedProductId, farmId: g.farmId },
       data: { stockKg: p.data.stockKg },
     });
     await audit('FeedProduct', p.data.feedProductId, 'adjust_stock', g.userId, null, { stockKg: p.data.stockKg });
     revalidatePath('/admin/feed-products');
     return ok({ id: p.data.feedProductId });
-  } catch (e) {
-    return err('db_error', (e as Error).message);
+  } catch (e: any) {
+    if (e.code === 'P2025') return err('not_found', 'Feed product not found');
+    return err('db_error', 'Internal error');
   }
 }

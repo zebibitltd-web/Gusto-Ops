@@ -27,6 +27,7 @@ const schema = z.object({
 export async function POST(req: Request) {
   const scope = await getSessionScope();
   if (!scope) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  if (scope.role === 'FARM_HAND') return NextResponse.json({ error: 'forbidden' }, { status: 403 });
 
   const p = schema.safeParse(await req.json().catch(() => null));
   if (!p.success) return NextResponse.json({ error: p.error.issues[0].message }, { status: 400 });

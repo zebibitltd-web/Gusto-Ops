@@ -32,6 +32,10 @@ export async function createUser(input: unknown): Promise<ActionResult<{ id: str
   const p = createSchema.safeParse(input);
   if (!p.success) return err('validation', p.error.issues[0].message);
 
+  // Verify site belongs to this farm
+  const site = await prisma.site.findFirst({ where: { id: p.data.siteId, farmId: g.farmId } });
+  if (!site) return err('not_found', 'Site not found in your farm');
+
   try {
     const pinHash = await bcrypt.hash(p.data.pin, 10);
     const user = await prisma.user.create({
@@ -62,7 +66,7 @@ export async function createUser(input: unknown): Promise<ActionResult<{ id: str
     return ok({ id: user.id });
   } catch (e: any) {
     if (e.code === 'P2002') return err('conflict', 'Phone number already exists');
-    return err('db_error', (e as Error).message);
+    return err('db_error', 'Internal error');
   }
 }
 
@@ -76,12 +80,16 @@ export async function toggleUserActive(input: {
     return err('forbidden', 'Cannot deactivate your own account');
   }
   try {
-    await prisma.user.update({ where: { id: input.userId }, data: { active: input.active } });
+    await prisma.user.update({
+      where: { id: input.userId, farmId: g.farmId },
+      data: { active: input.active },
+    });
     await audit('User', input.userId, input.active ? 'activate' : 'deactivate', g.userId, null, null);
     revalidatePath('/admin/users');
     return ok({ id: input.userId });
-  } catch (e) {
-    return err('db_error', (e as Error).message);
+  } catch (e: any) {
+    if (e.code === 'P2025') return err('not_found', 'User not found');
+    return err('db_error', 'Internal error');
   }
 }
 
@@ -97,12 +105,13 @@ export async function resetUserPin(input: {
   try {
     const pinHash = await bcrypt.hash(p.data.newPin, 10);
     await prisma.user.update({
-      where: { id: p.data.userId },
+      where: { id: p.data.userId, farmId: g.farmId },
       data: { pinHash, mustChangePin: true },
     });
     await audit('User', p.data.userId, 'reset_pin', g.userId, null, null);
     return ok({ id: p.data.userId });
-  } catch (e) {
-    return err('db_error', (e as Error).message);
+  } catch (e: any) {
+    if (e.code === 'P2025') return err('not_found', 'User not found');
+    return err('db_error', 'Internal error');
   }
 }
