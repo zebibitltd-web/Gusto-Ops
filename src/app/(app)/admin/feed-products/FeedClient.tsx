@@ -1,91 +1,89 @@
 'use client';
 import { useState } from 'react';
+import { createFeedProduct, adjustStock, deleteFeedProduct, updateFeedProduct } from '@/app/actions/admin-feed-products';
 import { useRouter } from 'next/navigation';
-import { createFeedProduct, adjustStock } from '@/app/actions/admin-feed-products';
 
-interface FeedRow {
-  id: string; name: string; proteinPct: number;
-  kgPerBag: number; costPerKg: number; stockKg: number;
-}
-
-export function FeedClient({ feeds }: { feeds: FeedRow[] }) {
+export function FeedClient({ feeds }: { feeds: any[] }) {
   const router = useRouter();
-  const [show, setShow] = useState(feeds.length === 0);
-  const [form, setForm] = useState({ name: '', proteinPct: '45', kgPerBag: '15', costPerKg: '1200', stockKg: '0' });
-  const [msg, setMsg] = useState<string | null>(null);
+  const [form, setForm] = useState({ name: '', brand: 'New Hope', proteinPct: '45', pelletSizeMm: '3', kgPerBag: '15', costPerKg: '1200' });
   const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
 
-  async function save(e: React.FormEvent) {
+  async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true); setMsg(null);
+    setBusy(true); setMsg('');
     const res = await createFeedProduct({
-      name: form.name,
+      ...form,
       proteinPct: Number(form.proteinPct),
+      pelletSizeMm: Number(form.pelletSizeMm),
       kgPerBag: Number(form.kgPerBag),
       costPerKg: Number(form.costPerKg),
-      stockKg: Number(form.stockKg),
     });
     setBusy(false);
-    if (!res.ok) { setMsg(`Error: ${res.message}`); return; }
-    setMsg('Feed product created.');
-    setForm({ name: '', proteinPct: '45', kgPerBag: '15', costPerKg: '1200', stockKg: '0' });
-    router.refresh();
+    if (!res.ok) setMsg(res.message);
+    else { setForm({ name: '', brand: 'New Hope', proteinPct: '45', pelletSizeMm: '3', kgPerBag: '15', costPerKg: '1200' }); router.refresh(); }
   }
 
-  async function adjust(id: string, current: number) {
-    const input = prompt('New stock level in kg:', String(current));
-    if (input === null) return;
-    const n = Number(input);
-    if (isNaN(n) || n < 0) { alert('Invalid number'); return; }
-    const res = await adjustStock({ feedProductId: id, stockKg: n });
-    if (!res.ok) alert(`Error: ${res.message}`);
-    else router.refresh();
+  async function handleEdit(f: any) {
+    const name = prompt('Enter new Feed Name:', f.name); if (!name) return;
+    const brand = prompt('Enter new Brand:', f.brand); if (!brand) return;
+    const cost = prompt('Enter new Cost per kg (₦):', String(f.costPerKg)); if (!cost) return;
+    const res = await updateFeedProduct({ feedProductId: f.id, name, brand, proteinPct: f.proteinPct, pelletSizeMm: f.pelletSizeMm, kgPerBag: f.kgPerBag, costPerKg: Number(cost) });
+    if (res.ok) router.refresh(); else alert(res.message);
+  }
+
+  async function handleStock(id: string, currentStock: number) {
+    const val = prompt('Enter new physical stock (kg):', String(currentStock));
+    if (val === null) return;
+    const res = await adjustStock({ feedProductId: id, stockKg: Number(val) });
+    if (res.ok) router.refresh(); else alert(res.message);
+  }
+
+  async function handleDelete(id: string) {
+    if (!confirm('Are you sure? This only works if the feed has never been used.')) return;
+    const res = await deleteFeedProduct(id);
+    if (res.ok) router.refresh(); else alert(res.message);
   }
 
   return (
-    <div className="space-y-4">
-      {msg && (
-        <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800">{msg}</div>
-      )}
-
-      {show ? (
-        <form onSubmit={save} className="card p-6 space-y-3">
-          <h2 className="font-semibold text-slate-900">Add feed product</h2>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="col-span-2"><label className="label">Name</label><input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} className="input" required maxLength={120} placeholder="Blue Crown 3mm" /></div>
-            <div><label className="label">Protein %</label><input type="number" value={form.proteinPct} onChange={e => setForm({ ...form, proteinPct: e.target.value })} className="input" required min={0} max={100} /></div>
-            <div><label className="label">Kg per bag</label><input type="number" step="0.1" value={form.kgPerBag} onChange={e => setForm({ ...form, kgPerBag: e.target.value })} className="input" required min={1} /></div>
-            <div><label className="label">Cost per kg (₦)</label><input type="number" value={form.costPerKg} onChange={e => setForm({ ...form, costPerKg: e.target.value })} className="input" required min={0} /></div>
-            <div><label className="label">Initial stock (kg)</label><input type="number" value={form.stockKg} onChange={e => setForm({ ...form, stockKg: e.target.value })} className="input" min={0} /></div>
-          </div>
-          <div className="flex gap-2">
-            <button className="btn" disabled={busy}>{busy ? 'Creating…' : 'Create feed product'}</button>
-            {feeds.length > 0 && <button type="button" className="btn-ghost" onClick={() => setShow(false)}>Cancel</button>}
-          </div>
-        </form>
-      ) : (
-        <button className="btn" onClick={() => setShow(true)}>+ Add feed product</button>
-      )}
-
-      {feeds.length > 0 && (
-        <div className="grid gap-3 md:grid-cols-2">
-          {feeds.map(f => (
-            <div key={f.id} className="card p-5">
-              <div className="flex justify-between items-start">
-                <div>
-                  <div className="font-semibold text-slate-900">{f.name}</div>
-                  <div className="text-xs text-slate-500 mt-1">{f.proteinPct}% protein · {f.kgPerBag} kg/bag · ₦{f.costPerKg.toLocaleString()}/kg</div>
-                </div>
-                <div className="text-right">
-                  <div className="text-xs text-slate-500">Stock</div>
-                  <div className={`text-lg font-semibold ${f.stockKg < 50 ? 'text-rose-600' : 'text-slate-900'}`}>{f.stockKg.toFixed(0)} kg</div>
-                </div>
-              </div>
-              <button onClick={() => adjust(f.id, f.stockKg)} className="btn-ghost text-xs mt-3">Adjust stock</button>
-            </div>
-          ))}
+    <div className="space-y-6 max-w-5xl mx-auto animate-fade-in">
+      <form onSubmit={handleCreate} className="card p-5 space-y-3">
+        <h2 className="font-semibold text-slate-900">Add Feed Product</h2>
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+          <input required placeholder="Name (e.g. 3mm Grower)" value={form.name} onChange={e => setForm({...form, name: e.target.value})} className="input" />
+          <input required placeholder="Brand" value={form.brand} onChange={e => setForm({...form, brand: e.target.value})} className="input" />
+          <input required type="number" placeholder="Protein %" value={form.proteinPct} onChange={e => setForm({...form, proteinPct: e.target.value})} className="input" />
+          <input required type="number" step="0.1" placeholder="Pellet Size (mm)" value={form.pelletSizeMm} onChange={e => setForm({...form, pelletSizeMm: e.target.value})} className="input" />
+          <input required type="number" step="0.1" placeholder="Bag Size (kg)" value={form.kgPerBag} onChange={e => setForm({...form, kgPerBag: e.target.value})} className="input" />
+          <input required type="number" placeholder="Cost/kg (₦)" value={form.costPerKg} onChange={e => setForm({...form, costPerKg: e.target.value})} className="input" />
         </div>
-      )}
+        <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Add Feed'}</button>
+        {msg && <p className="text-sm text-rose-600">{msg}</p>}
+      </form>
+
+      <div className="card overflow-hidden p-0">
+        <table className="data-table">
+          <thead><tr><th>Brand & Name</th><th>Protein</th><th>Pellet</th><th>Bag</th><th>Cost/kg</th><th>Stock</th><th className="text-right">Actions</th></tr></thead>
+          <tbody>
+            {feeds.map(f => (
+              <tr key={f.id}>
+                <td className="font-medium text-slate-900">{f.brand} <span className="text-slate-500 font-normal">{f.name}</span></td>
+                <td>{f.proteinPct}%</td>
+                <td>{f.pelletSizeMm} mm</td>
+                <td>{f.kgPerBag} kg</td>
+                <td>₦{f.costPerKg.toLocaleString()}</td>
+                <td className={`font-bold ${f.stockKg < 50 ? 'text-rose-600' : 'text-emerald-600'}`}>{f.stockKg.toFixed(0)} kg</td>
+                <td className="text-right space-x-2 whitespace-nowrap">
+                  <button onClick={() => handleEdit(f)} className="text-xs text-sky-600 hover:underline">Edit</button>
+                  <button onClick={() => handleStock(f.id, f.stockKg)} className="text-xs text-amber-600 hover:underline">Set Stock</button>
+                  <button onClick={() => handleDelete(f.id)} className="text-xs text-rose-600 hover:underline">Delete</button>
+                </td>
+              </tr>
+            ))}
+            {feeds.length === 0 && <tr><td colSpan={7} className="text-center py-4 text-slate-500">No feed products yet.</td></tr>}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

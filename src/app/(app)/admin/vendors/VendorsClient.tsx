@@ -1,112 +1,73 @@
 'use client';
 import { useState } from 'react';
+import { createVendor, toggleVendorActive, deleteVendor, updateVendor } from '@/app/actions/admin-vendors';
 import { useRouter } from 'next/navigation';
-import { createVendor, toggleVendorActive } from '@/app/actions/admin-vendors';
 
-interface VendorRow {
-  id: string; name: string; type: string; phone: string | null;
-  email: string | null; address: string | null; active: boolean;
-}
-
-const TYPES = ['FINGERLING_SUPPLIER', 'FEED_SUPPLIER', 'MEDICATION', 'CHEMICALS', 'EQUIPMENT', 'TRANSPORT', 'ICE_PACKAGING', 'OTHER'] as const;
-
-export function VendorsClient({ vendors }: { vendors: VendorRow[] }) {
+export function VendorsClient({ vendors }: { vendors: any[] }) {
   const router = useRouter();
-  const [showForm, setShowForm] = useState(vendors.length === 0);
-  const [form, setForm] = useState({
-    name: '', type: 'FEED_SUPPLIER' as typeof TYPES[number],
-    phone: '', email: '', address: '', notes: '',
-  });
-  const [msg, setMsg] = useState<string | null>(null);
+  const [form, setForm] = useState({ name: '', type: 'FEED_SUPPLIER', phone: '' });
   const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
 
-  async function save(e: React.FormEvent) {
+  async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true); setMsg(null);
-    const res = await createVendor({
-      name: form.name, type: form.type,
-      phone: form.phone || undefined, email: form.email || undefined,
-      address: form.address || undefined, notes: form.notes || undefined,
-    });
+    setBusy(true); setMsg('');
+    const res = await createVendor(form);
     setBusy(false);
-    if (!res.ok) { setMsg(`Error: ${res.message}`); return; }
-    setMsg('Vendor created.');
-    setForm({ ...form, name: '', phone: '', email: '', address: '', notes: '' });
-    router.refresh();
+    if (!res.ok) setMsg(res.message);
+    else { setForm({ name: '', type: 'FEED_SUPPLIER', phone: '' }); router.refresh(); }
   }
 
-  async function toggle(id: string, active: boolean) {
-    await toggleVendorActive({ vendorId: id, active });
-    router.refresh();
+  async function handleEdit(v: any) {
+    const name = prompt('Enter new vendor name:', v.name); if (!name) return;
+    const phone = prompt('Enter new phone (or leave empty):', v.phone || '');
+    const res = await updateVendor({ vendorId: v.id, name, type: v.type, phone: phone || undefined });
+    if (res.ok) router.refresh(); else alert(res.message);
+  }
+
+  async function handleDelete(id: string) {
+    if (!confirm('Are you sure? This only works if the vendor has no purchase history.')) return;
+    const res = await deleteVendor(id);
+    if (res.ok) router.refresh(); else alert(res.message);
   }
 
   return (
-    <div className="space-y-4">
-      {msg && (
-        <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800">{msg}</div>
-      )}
+    <div className="space-y-6 max-w-4xl mx-auto animate-fade-in">
+      <form onSubmit={handleCreate} className="card p-5 space-y-3">
+        <h2 className="font-semibold text-slate-900">Add New Vendor</h2>
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+          <input required placeholder="Vendor Name" value={form.name} onChange={e => setForm({...form, name: e.target.value})} className="input" />
+          <select value={form.type} onChange={e => setForm({...form, type: e.target.value})} className="input">
+            <option value="FEED_SUPPLIER">Feed Supplier</option>
+            <option value="FINGERLING_SUPPLIER">Fingerling Supplier</option>
+            <option value="MEDICATION">Medication</option>
+            <option value="EQUIPMENT">Equipment</option>
+            <option value="OTHER">Other</option>
+          </select>
+          <input placeholder="Phone (optional)" value={form.phone} onChange={e => setForm({...form, phone: e.target.value})} className="input" />
+        </div>
+        <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Add Vendor'}</button>
+        {msg && <p className="text-sm text-rose-600">{msg}</p>}
+      </form>
 
-      {showForm ? (
-        <form onSubmit={save} className="card p-6 space-y-3">
-          <h2 className="font-semibold text-slate-900">Add vendor</h2>
-          <div className="grid grid-cols-2 gap-3">
-            <div><label className="label">Name</label>
-              <input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} className="input" required maxLength={120} />
-            </div>
-            <div><label className="label">Type</label>
-              <select value={form.type} onChange={e => setForm({ ...form, type: e.target.value as any })} className="input">
-                {TYPES.map(t => <option key={t} value={t}>{t.replace(/_/g, ' ')}</option>)}
-              </select>
-            </div>
-            <div><label className="label">Phone</label>
-              <input value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} className="input" maxLength={30} placeholder="+234..." />
-            </div>
-            <div><label className="label">Email</label>
-              <input value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} className="input" maxLength={120} />
-            </div>
-            <div className="col-span-2"><label className="label">Address</label>
-              <input value={form.address} onChange={e => setForm({ ...form, address: e.target.value })} className="input" maxLength={200} />
-            </div>
-            <div className="col-span-2"><label className="label">Notes</label>
-              <textarea value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} className="input" rows={2} maxLength={500} />
-            </div>
-          </div>
-          <div className="flex gap-2">
-            <button className="btn" disabled={busy}>{busy ? 'Creating…' : 'Add vendor'}</button>
-            {vendors.length > 0 && <button type="button" className="btn-ghost" onClick={() => setShowForm(false)}>Cancel</button>}
-          </div>
-        </form>
-      ) : (
-        <button className="btn" onClick={() => setShowForm(true)}>+ Add vendor</button>
-      )}
-
-      <div className="card overflow-x-auto p-0">
+      <div className="card overflow-hidden p-0">
         <table className="data-table">
-          <thead>
-            <tr>
-              <th>Name</th><th>Type</th><th>Phone</th>
-              <th>Email</th><th>Status</th><th>Actions</th>
-            </tr>
-          </thead>
+          <thead><tr><th>Name</th><th>Type</th><th>Phone</th><th>Status</th><th className="text-right">Actions</th></tr></thead>
           <tbody>
             {vendors.map(v => (
               <tr key={v.id}>
                 <td className="font-medium text-slate-900">{v.name}</td>
-                <td className="text-slate-600">{v.type.replace(/_/g, ' ')}</td>
-                <td className="text-slate-600">{v.phone ?? '—'}</td>
-                <td className="text-slate-600">{v.email ?? '—'}</td>
-                <td>
-                  <span className={`badge ${v.active ? 'badge-success' : 'badge-neutral'}`}>
-                    {v.active ? 'active' : 'inactive'}
-                  </span>
-                </td>
-                <td>
-                  <button className="btn-sm" onClick={() => toggle(v.id, !v.active)}>
-                    {v.active ? 'Deactivate' : 'Activate'}
-                  </button>
+                <td>{v.type.replace(/_/g, ' ')}</td>
+                <td>{v.phone || '—'}</td>
+                <td><span className={`badge ${v.active ? 'badge-success' : 'badge-danger'}`}>{v.active ? 'Active' : 'Inactive'}</span></td>
+                <td className="text-right space-x-2 whitespace-nowrap">
+                  <button onClick={() => handleEdit(v)} className="text-xs text-sky-600 hover:underline">Edit</button>
+                  <button onClick={() => toggleVendorActive({ vendorId: v.id, active: !v.active })} className="text-xs text-amber-600 hover:underline">{v.active ? 'Deactivate' : 'Activate'}</button>
+                  <button onClick={() => handleDelete(v.id)} className="text-xs text-rose-600 hover:underline">Delete</button>
                 </td>
               </tr>
             ))}
+            {vendors.length === 0 && <tr><td colSpan={5} className="text-center py-4 text-slate-500">No vendors yet.</td></tr>}
           </tbody>
         </table>
       </div>
