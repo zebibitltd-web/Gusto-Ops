@@ -9,18 +9,24 @@ export function UsersClient({ users, sites, currentUserId }: { users: any[], sit
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
 
+  const isOwnerRole = form.role === 'OWNER';
+
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true); setMsg('');
-    const res = await createUser(form);
+    const payload = { ...form, siteId: isOwnerRole ? null : form.siteId };
+    const res = await createUser(payload);
     setBusy(false);
     if (!res.ok) setMsg(res.message);
     else { setForm({ name: '', phone: '', role: 'FARM_HAND', pin: '', siteId: sites[0]?.id, whatsappPhone: '' }); router.refresh(); }
   }
 
-  async function handleEdit(userId: string, currentName: string, currentSiteId: string, currentWa: string) {
+  async function handleEdit(userId: string, currentName: string, currentSiteId: string | null, currentWa: string, role: string) {
     const name = prompt('Enter new name:', currentName); if (!name) return;
-    const siteId = prompt('Enter new Site ID:', currentSiteId); if (!siteId) return;
+    let siteId: string | null = null;
+    if (role !== 'OWNER') {
+      siteId = prompt('Enter new Site ID:', currentSiteId || ''); if (!siteId) return;
+    }
     const wa = prompt('Enter new WhatsApp number:', currentWa);
     const res = await updateUser({ userId, name, siteId, whatsappPhone: wa || undefined });
     if (res.ok) router.refresh(); else alert(res.message);
@@ -39,9 +45,22 @@ export function UsersClient({ users, sites, currentUserId }: { users: any[], sit
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
           <input required placeholder="Full Name" value={form.name} onChange={e => setForm({...form, name: e.target.value})} className="input" />
           <input required placeholder="Phone Number" value={form.phone} onChange={e => setForm({...form, phone: e.target.value})} className="input" />
-          <select value={form.role} onChange={e => setForm({...form, role: e.target.value as any})} className="input"><option value="OWNER">OWNER</option><option value="MANAGER">MANAGER</option><option value="FARM_HAND">FARM_HAND</option></select>
+          <select value={form.role} onChange={e => setForm({...form, role: e.target.value as any})} className="input">
+            <option value="OWNER">OWNER</option>
+            <option value="MANAGER">MANAGER</option>
+            <option value="FARM_HAND">FARM_HAND</option>
+          </select>
           <input required type="password" placeholder="Initial PIN" value={form.pin} onChange={e => setForm({...form, pin: e.target.value})} className="input" />
-          <select value={form.siteId} onChange={e => setForm({...form, siteId: e.target.value})} className="input">{sites.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+          
+          {/* Only show site selector if not Owner */}
+          {!isOwnerRole ? (
+            <select value={form.siteId} onChange={e => setForm({...form, siteId: e.target.value})} className="input" required>
+              {sites.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          ) : (
+            <input disabled value="Farm-Wide (No Site Required)" className="input bg-slate-50" />
+          )}
+
           <input placeholder="WhatsApp Number (optional)" value={form.whatsappPhone} onChange={e => setForm({...form, whatsappPhone: e.target.value})} className="input" />
         </div>
         <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Add User'}</button>
@@ -70,10 +89,10 @@ export function UsersClient({ users, sites, currentUserId }: { users: any[], sit
                       <option value="FARM_HAND">FARM_HAND</option>
                     </select>
                   </td>
-                  <td>{u.siteCode}</td>
+                  <td>{u.role === 'OWNER' ? <span className="text-slate-400 italic">Farm-Wide</span> : u.siteCode}</td>
                   <td><span className={`badge ${u.active ? 'badge-success' : 'badge-danger'}`}>{u.active ? 'Active' : 'Inactive'}</span></td>
                   <td className="text-right space-x-2 whitespace-nowrap">
-                    <button onClick={() => handleEdit(u.id, u.name, u.siteId, u.whatsappPhone)} className="text-xs text-sky-600 hover:underline">Edit</button>
+                    <button onClick={() => handleEdit(u.id, u.name, u.siteId, u.whatsappPhone, u.role)} className="text-xs text-sky-600 hover:underline">Edit</button>
                     {!isSelf && (
                       <>
                         <button onClick={() => toggleUserActive({ userId: u.id, active: !u.active })} className="text-xs text-amber-600 hover:underline">{u.active ? 'Deactivate' : 'Activate'}</button>

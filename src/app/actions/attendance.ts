@@ -8,11 +8,15 @@ import { revalidatePath } from 'next/cache';
 export async function checkIn(): Promise<ActionResult<{ id: string }>> {
   const scope = await getSessionScope();
   if (!scope) return err('unauthorized', 'Sign in');
+  
+  const targetSiteId = scope.siteId || scope.siteIds[0];
+  if (!targetSiteId) return err('no_site', 'No site assigned to your account.');
+
   const today = todayUTC();
   
   const log = await prisma.attendanceLog.upsert({
     where: { userId_date: { userId: scope.userId, date: today } },
-    create: { userId: scope.userId, siteId: scope.siteId, date: today, checkInAt: new Date(), recordedById: scope.userId },
+    create: { userId: scope.userId, siteId: targetSiteId, date: today, checkInAt: new Date(), recordedById: scope.userId },
     update: { checkInAt: new Date() },
   });
   

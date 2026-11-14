@@ -39,7 +39,7 @@ export default async function InputsPage() {
       <section className="card p-6">
         <h2 className="font-semibold text-slate-900 mb-4">Record input</h2>
         <InputReceiptForm
-          siteId={scope.siteId}
+          siteId={scope.siteId || scope.siteIds[0] || ''}
           vendors={vendors.map(v => ({ id: v.id, name: v.name, type: v.type }))}
           batches={batches.map(b => ({ id: b.id, label: `${b.pond.code} · Day ${daysBetween(b.stockingDate, new Date()) + 1}` }))}
           feedProducts={feedProducts.map(f => ({
