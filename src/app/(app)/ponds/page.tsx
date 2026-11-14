@@ -1,0 +1,30 @@
+import { getSessionScope } from '@/lib/sites';
+import { prisma } from '@/lib/prisma';
+import { redirect } from 'next/navigation';
+import { PondsClient } from './PondsClient';
+
+export const dynamic = 'force-dynamic';
+
+export default async function PondsPage() {
+  const scope = await getSessionScope();
+  if (!scope) redirect('/login');
+  if (scope.role === 'FARM_HAND') redirect('/dashboard');
+
+  const sites = await prisma.site.findMany({
+    where: { farmId: scope.farmId, active: true },
+    include: { ponds: { include: { batches: { where: { status: { in: ['ACTIVE', 'HARVESTING'] } }, take: 1 } } } },
+    orderBy: { code: 'asc' },
+  });
+
+  return (
+    <div className="space-y-6 max-w-5xl mx-auto animate-fade-in">
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">Ponds</h1>
+          <p className="page-subtitle">Manage physical infrastructure across your sites</p>
+        </div>
+      </div>
+      <PondsClient sites={sites} />
+    </div>
+  );
+}
