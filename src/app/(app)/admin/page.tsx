@@ -13,6 +13,7 @@ export default async function AdminDashboard() {
     { href: '/admin/buyers', title: 'Buyers', desc: 'Manage customers and credit limits' },
     { href: '/admin/feed-products', title: 'Feed Inventory', desc: 'Manage feed brands and stock' },
     { href: '/admin/content', title: 'Content', desc: 'Banners and templates' },
+    { href: '/admin/audit', title: 'Audit Log', desc: 'System-wide change history' },
     { href: '/team/performance', title: 'Team Performance', desc: 'Attendance and tasks' },
     { href: '/memos', title: 'Memos', desc: 'Internal notes' },
   ];

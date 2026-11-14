@@ -2,7 +2,7 @@ import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
 import { fcr } from '@/lib/automation/metrics';
 
-export async function computeCloseOut(batchId: string, userId: string, siteIds: string[]) {
+export async function computeCloseOut(batchId: string, userId: string, siteIds: string[], wastageKg: number = 0) {
   const b = await prisma.batch.findUnique({
     where: { id: batchId },
     include: {
@@ -28,6 +28,7 @@ export async function computeCloseOut(batchId: string, userId: string, siteIds: 
   const cost = inputCost + miscCost + harvestCost;
 
   const harvestedKg = b.harvests.reduce((a, h) => a + h.liveWeightKg, 0);
+
   const harvestDeaths = b.harvests.reduce((a, h) => a + h.harvestMortalityCount, 0);
   const dailyDeaths = b.logs.reduce((a, l) => a + l.deaths, 0);
   const priorDeaths = b.onboarding?.priorDeaths ?? 0;
@@ -39,8 +40,9 @@ export async function computeCloseOut(batchId: string, userId: string, siteIds: 
   const gain = harvestedKg + mortalityBiomass - initialBiomass;
   const finalFcr = gain > 0 ? fcr(totalFeed, gain) : 0;
   const revenue = b.sales.reduce((a, s) => a + s.totalAmount, 0) + (b.onboarding?.priorRevenue ?? 0);
+
   const expectedKg = (survivors * mean) / 1000;
-  const gapKg = expectedKg - harvestedKg;
+  const gapKg = expectedKg - (harvestedKg + wastageKg);
 
   return prisma.$transaction(async (tx) => {
     const co = await tx.batchCloseOut.upsert({
@@ -49,11 +51,11 @@ export async function computeCloseOut(batchId: string, userId: string, siteIds: 
         batchId, closeDate: new Date(), totalHarvestedKg: harvestedKg, totalRevenue: revenue,
         totalCost: cost, finalFcr, finalSurvivalPct: (survivors / b.fingerlingsStocked) * 100,
         costPerKg: harvestedKg > 0 ? cost / harvestedKg : 0, breakEvenPrice: harvestedKg > 0 ? cost / harvestedKg : 0,
-        reconciliationGapKg: gapKg, closedById: userId,
+        reconciliationGapKg: gapKg, closedById: userId, wastageKg,
       },
       update: {
         totalHarvestedKg: harvestedKg, totalRevenue: revenue, totalCost: cost, finalFcr,
-        finalSurvivalPct: (survivors / b.fingerlingsStocked) * 100, reconciliationGapKg: gapKg,
+        finalSurvivalPct: (survivors / b.fingerlingsStocked) * 100, reconciliationGapKg: gapKg, wastageKg,
       },
     });
 
@@ -62,7 +64,6 @@ export async function computeCloseOut(batchId: string, userId: string, siteIds: 
       data: { status: 'CLOSED', closedAt: co.closeDate },
     });
 
-    // FIX 5: Auto-skip any pending tasks for this batch
     await tx.task.updateMany({
       where: { batchId, status: { in: ['PENDING', 'OVERDUE', 'IN_PROGRESS'] } },
       data: { status: 'SKIPPED', notes: 'Batch closed out' },
