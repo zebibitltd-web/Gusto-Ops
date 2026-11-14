@@ -3,6 +3,7 @@ import { getSessionScope } from '@/lib/sites';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { daysBetween } from '@/lib/utils/date';
+import { DeleteBatchButton } from './DeleteBatchButton';
 
 export default async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -35,7 +36,8 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
             <span className={`ml-2 badge ${b.status === 'ACTIVE' ? 'badge-success' : b.status === 'HARVESTING' ? 'badge-warning' : 'badge-neutral'}`}>{b.status.toLowerCase()}</span>
           </p>
         </div>
-        <div className="flex gap-2 flex-wrap">
+        <div className="flex gap-2 flex-wrap items-center">
+        <DeleteBatchButton batchId={b.id} status={b.status} />
           <a href={`/api/batches/${b.id}/export`} download className="btn-secondary text-sm">Export CSV Log</a>
           <Link href={`/batches/${b.id}/lineage`} className="btn-secondary text-sm">Lineage / Sorting</Link>
         </div>
@@ -48,7 +50,8 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
         </div>
       )}
 
-      <div className="flex gap-2 flex-wrap">
+      <div className="flex gap-2 flex-wrap items-center">
+        <DeleteBatchButton batchId={b.id} status={b.status} />
         <Link href={`/batches/${b.id}/log`} className="btn">Daily log</Link>
         <Link href={`/batches/${b.id}/growth`} className="btn-secondary">Growth check</Link>
         <Link href={`/batches/${b.id}/harvest`} className="btn-secondary">Record harvest</Link>

@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { createUser, toggleUserActive, resetUserPin } from '@/app/actions/admin-users';
+import { createUser, toggleUserActive, resetUserPin, changeUserRole } from '@/app/actions/admin-users';
 
 interface UserRow {
   id: string; name: string; phone: string; role: string; active: boolean;
