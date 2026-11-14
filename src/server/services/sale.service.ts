@@ -9,16 +9,13 @@ export interface SaleInput {
   lines: { gradeCode: string; weightKg: number; unitPrice: number }[];
 }
 
-export async function createSale(input: SaleInput, userId: string, siteIds: string[]) {
+export async function createSale(input: SaleInput, userId: string, siteIds: string[], userRole: string) {
   const batch = await prisma.batch.findUnique({ where: { id: input.batchId }, include: { pond: true } });
   if (!batch) throw Object.assign(new Error('Batch not found'), { status: 404 });
   if (!siteIds.includes(batch.pond.siteId)) throw Object.assign(new Error('Forbidden'), { status: 403 });
 
   if (input.harvestId) {
-    const harvest = await prisma.harvestEvent.findUnique({
-      where: { id: input.harvestId },
-      select: { batchId: true },
-    });
+    const harvest = await prisma.harvestEvent.findUnique({ where: { id: input.harvestId }, select: { batchId: true } });
     if (!harvest || harvest.batchId !== input.batchId) {
       throw Object.assign(new Error('Harvest does not belong to this batch'), { status: 400 });
     }
@@ -29,10 +26,17 @@ export async function createSale(input: SaleInput, userId: string, siteIds: stri
     if (existing) return existing;
   }
 
+  const needsApproval = userRole === 'FARM_HAND';
   const total = input.lines.reduce((a, l) => a + l.weightKg * l.unitPrice, 0);
   const dueDate = new Date(input.date);
   dueDate.setDate(dueDate.getDate() + input.paymentTermsDays);
   const invoiceNo = `INV-${input.batchId.slice(0, 6).toUpperCase()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+
+  const initialStatus = needsApproval 
+    ? 'PENDING_APPROVAL' 
+    : (input.paymentTermsDays === 0 ? 'PAID' : 'UNPAID');
+    
+  const initialPaid = (!needsApproval && input.paymentTermsDays === 0) ? total : 0;
 
   try {
     return await prisma.$transaction(async (tx) => {
@@ -41,13 +45,14 @@ export async function createSale(input: SaleInput, userId: string, siteIds: stri
           clientId: input.clientId ?? null,
           batchId: input.batchId, harvestId: input.harvestId ?? null, buyerId: input.buyerId,
           invoiceNo, date: new Date(input.date), dueDate, totalAmount: total,
-          paidAmount: input.paymentTermsDays === 0 ? total : 0,
+          paidAmount: initialPaid,
           paymentTermsDays: input.paymentTermsDays,
-          status: input.paymentTermsDays === 0 ? 'PAID' : 'UNPAID',
+          status: initialStatus,
           lines: { create: input.lines.map(l => ({ ...l, lineTotal: l.weightKg * l.unitPrice })) },
         },
       });
-      if (input.paymentTermsDays === 0) {
+      
+      if (!needsApproval && input.paymentTermsDays === 0) {
         await tx.payment.create({
           data: {
             clientId: input.clientId ? `${input.clientId}-cash` : null,
@@ -56,6 +61,7 @@ export async function createSale(input: SaleInput, userId: string, siteIds: stri
           },
         });
       }
+      
       await audit('Sale', sale.id, 'create', userId, null, sale, undefined, tx);
       return sale;
     });
@@ -74,21 +80,16 @@ export async function recordPayment(
   siteIds: string[],
 ) {
   return await prisma.$transaction(async (tx) => {
-    // Lock the sale row + get site for tenancy check
-    const rows = await tx.$queryRaw<Array<{
-      paidAmount: number; totalAmount: number; siteId: string;
-    }>>`
-      SELECT s."paidAmount", s."totalAmount", p."siteId"
-      FROM "Sale" s
-      JOIN "Batch" b ON b.id = s."batchId"
-      JOIN "Pond" p ON p.id = b."pondId"
-      WHERE s.id = ${input.saleId}
-      FOR UPDATE OF s
+    const rows = await tx.$queryRaw<Array<{ paidAmount: number; totalAmount: number; siteId: string; status: string }>>`
+      SELECT s."paidAmount", s."totalAmount", p."siteId", s.status::text
+      FROM "Sale" s JOIN "Batch" b ON b.id = s."batchId" JOIN "Pond" p ON p.id = b."pondId"
+      WHERE s.id = ${input.saleId} FOR UPDATE OF s
     `;
     const sale = rows[0];
     if (!sale) throw Object.assign(new Error('Sale not found'), { status: 404 });
-    if (!siteIds.includes(sale.siteId)) {
-      throw Object.assign(new Error('Forbidden'), { status: 403 });
+    if (!siteIds.includes(sale.siteId)) throw Object.assign(new Error('Forbidden'), { status: 403 });
+    if (sale.status === 'PENDING_APPROVAL' || sale.status === 'REJECTED') {
+      throw Object.assign(new Error('Cannot pay an unapproved or rejected sale'), { status: 400 });
     }
     if (sale.paidAmount + input.amount > sale.totalAmount + 0.01) {
       throw Object.assign(new Error('Payment exceeds invoice balance'), { status: 400 });
