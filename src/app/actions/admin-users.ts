@@ -18,35 +18,101 @@ async function requireOwner(): Promise<{ error: 'unauthorized' | 'forbidden' } |
 export async function createUser(input: unknown): Promise<ActionResult<{ id: string }>> {
   const g = await requireOwner();
   if ('error' in g) return err(g.error, 'Owner only');
-  const p = z.object({ name: z.string().min(1).max(120), phone: z.string().min(6).max(20), role: z.enum(['OWNER', 'MANAGER', 'FARM_HAND']), pin: z.string().min(4).max(12), siteId: z.string().min(1), whatsappPhone: z.string().max(20).optional() }).safeParse(input);
+  
+  const p = z.object({ 
+    name: z.string().min(1).max(120), 
+    phone: z.string().min(6).max(20), 
+    role: z.enum(['OWNER', 'MANAGER', 'FARM_HAND']), 
+    pin: z.string().min(4).max(12), 
+    siteId: z.string().optional().nullable(), 
+    whatsappPhone: z.string().max(20).optional().nullable()
+  }).safeParse(input);
+  
   if (!p.success) return err('validation', p.error.issues[0].message);
+  
   const formattedPhone = formatPhone(p.data.phone);
   if (!formattedPhone) return err('validation', 'Invalid phone number');
-  const site = await prisma.site.findFirst({ where: { id: p.data.siteId, farmId: g.farmId } });
-  if (!site) return err('not_found', 'Site not found in your farm');
+  
+  // Validate: Non-Owners MUST have a site
+  if (p.data.role !== 'OWNER') {
+    if (!p.data.siteId) return err('validation', 'A Site is required for Managers and Farm Hands');
+    const site = await prisma.site.findFirst({ where: { id: p.data.siteId, farmId: g.farmId } });
+    if (!site) return err('not_found', 'Site not found in your farm');
+  }
+
   try {
     const pinHash = await bcrypt.hash(p.data.pin, 10);
-    const user = await prisma.user.create({ data: { farmId: g.farmId, siteId: p.data.siteId, name: p.data.name, phone: formattedPhone, role: p.data.role, pinHash, mustChangePin: true, whatsappPhone: p.data.whatsappPhone ?? null } });
-    if (p.data.role !== 'OWNER') await prisma.siteAccess.upsert({ where: { userId_siteId: { userId: user.id, siteId: p.data.siteId } }, update: {}, create: { userId: user.id, siteId: p.data.siteId } });
+    
+    // Build the user data object conditionally
+    const userData: any = {
+      farmId: g.farmId,
+      name: p.data.name,
+      phone: formattedPhone,
+      role: p.data.role,
+      pinHash,
+      mustChangePin: true,
+      whatsappPhone: p.data.whatsappPhone || null,
+    };
+
+    // Only assign a site if they are NOT an owner
+    if (p.data.role !== 'OWNER') {
+      userData.siteId = p.data.siteId;
+    }
+
+    const user = await prisma.user.create({ data: userData });
+    
+    // Assign site access
+    if (p.data.role !== 'OWNER' && p.data.siteId) {
+      await prisma.siteAccess.upsert({ 
+        where: { userId_siteId: { userId: user.id, siteId: p.data.siteId } }, 
+        update: {}, 
+        create: { userId: user.id, siteId: p.data.siteId } 
+      });
+    }
+    
     await audit('User', user.id, 'create', g.userId, null, { name: p.data.name, phone: formattedPhone, role: p.data.role });
     revalidatePath('/admin/users');
     return ok({ id: user.id });
-  } catch (e: any) { if (e.code === 'P2002') return err('conflict', 'Phone number already exists'); return err('db_error', 'Internal error'); }
+  } catch (e: any) { 
+    if (e.code === 'P2002') return err('conflict', 'Phone number already exists'); 
+    return err('db_error', 'Internal error'); 
+  }
 }
 
-export async function updateUser(input: { userId: string, name: string, siteId: string, whatsappPhone?: string }): Promise<ActionResult<{ id: string }>> {
+export async function updateUser(input: { userId: string, name: string, siteId?: string | null, whatsappPhone?: string }): Promise<ActionResult<{ id: string }>> {
   const g = await requireOwner();
   if ('error' in g) return err(g.error, 'Owner only');
-  const site = await prisma.site.findFirst({ where: { id: input.siteId, farmId: g.farmId } });
-  if (!site) return err('not_found', 'Site not found in your farm');
+  
+  const targetUser = await prisma.user.findUnique({ where: { id: input.userId, farmId: g.farmId } });
+  if (!targetUser) return err('not_found', 'User not found');
+  
+  if (targetUser.role !== 'OWNER' && !input.siteId) {
+    return err('validation', 'A Site is required for Managers and Farm Hands');
+  }
+
   try {
-    await prisma.user.update({ where: { id: input.userId, farmId: g.farmId }, data: { name: input.name, siteId: input.siteId, whatsappPhone: input.whatsappPhone || null } });
-    await prisma.siteAccess.deleteMany({ where: { userId: input.userId } });
-    await prisma.siteAccess.create({ data: { userId: input.userId, siteId: input.siteId } });
+    const updateData: any = { 
+      name: input.name, 
+      whatsappPhone: input.whatsappPhone || null 
+    };
+    
+    if (targetUser.role !== 'OWNER') {
+      updateData.siteId = input.siteId;
+    }
+
+    await prisma.user.update({ where: { id: input.userId, farmId: g.farmId }, data: updateData });
+    
+    if (targetUser.role !== 'OWNER' && input.siteId) {
+      await prisma.siteAccess.deleteMany({ where: { userId: input.userId } });
+      await prisma.siteAccess.create({ data: { userId: input.userId, siteId: input.siteId } });
+    }
+    
     await audit('User', input.userId, 'update_details', g.userId, null, input);
     revalidatePath('/admin/users');
     return ok({ id: input.userId });
-  } catch (e: any) { return err('db_error', 'Internal error'); }
+  } catch (e: any) { 
+    return err('db_error', 'Internal error'); 
+  }
 }
 
 export async function toggleUserActive(input: { userId: string; active: boolean }): Promise<ActionResult<{ id: string }>> {
@@ -97,10 +163,19 @@ export async function changeUserRole(input: { userId: string, role: 'OWNER' | 'M
   const g = await requireOwner();
   if ('error' in g) return err(g.error, 'Owner only');
   if (input.userId === g.userId) return err('forbidden', 'Cannot change your own role');
+  
   try {
-    const user = await prisma.user.update({ where: { id: input.userId, farmId: g.farmId }, data: { role: input.role } });
-    await audit('User', user.id, 'change_role', g.userId, null, { role: input.role });
+    const user = await prisma.user.findUnique({ where: { id: input.userId } });
+    if (!user) return err('not_found', 'User not found');
+
+    // If demoting an Owner to a site-based role, they need a site
+    if (user.role === 'OWNER' && input.role !== 'OWNER' && !user.siteId) {
+      return err('validation', 'Please edit the user and assign a site before changing their role from OWNER.');
+    }
+
+    await prisma.user.update({ where: { id: input.userId, farmId: g.farmId }, data: { role: input.role } });
+    await audit('User', input.userId, 'change_role', g.userId, null, { role: input.role });
     revalidatePath('/admin/users');
-    return ok({ id: user.id });
+    return ok({ id: input.userId });
   } catch (e: any) { return err('db_error', 'Internal error'); }
 }

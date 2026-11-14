@@ -1,16 +1,15 @@
-import { cache } from 'react';
 import { auth } from '@/auth';
 import { prisma } from './prisma';
 
 export interface SessionScope {
   userId: string;
   farmId: string;
-  siteId: string;
+  siteId: string | null;
   role: 'OWNER' | 'MANAGER' | 'FARM_HAND';
   siteIds: string[];
 }
 
-export const getSessionScope = cache(async (): Promise<SessionScope | null> => {
+export async function getSessionScope(): Promise<SessionScope | null> {
   const session = await auth();
   if (!session?.user) return null;
 
@@ -26,8 +25,12 @@ export const getSessionScope = cache(async (): Promise<SessionScope | null> => {
     siteIds = sites.map(s => s.id);
   } else {
     const access = await prisma.siteAccess.findMany({ where: { userId: user.id }, select: { siteId: true } });
-    siteIds = access.length > 0 ? access.map(a => a.siteId) : [user.siteId];
+    if (access.length > 0) {
+      siteIds = access.map(a => a.siteId);
+    } else {
+      siteIds = user.siteId ? [user.siteId] : [];
+    }
   }
 
   return { userId: user.id, farmId: user.farmId, siteId: user.siteId, role: user.role as any, siteIds };
-});
+}

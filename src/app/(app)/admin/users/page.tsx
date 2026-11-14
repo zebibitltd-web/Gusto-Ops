@@ -33,7 +33,7 @@ export default async function UsersAdminPage() {
       <UsersClient
         users={users.map(u => ({
           id: u.id, name: u.name, phone: u.phone, role: u.role,
-          active: u.active, siteCode: u.site.code, siteId: u.siteId,
+          active: u.active, siteCode: u.site?.code || 'Farm-Wide', siteId: u.siteId,
           mustChangePin: u.mustChangePin, whatsappPhone: u.whatsappPhone,
           createdAt: u.createdAt.toISOString(),
         }))}

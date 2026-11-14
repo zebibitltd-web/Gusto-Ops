@@ -55,7 +55,7 @@ export default async function TemplatesPage() {
         }))}
         sites={sites}
         ponds={ponds}
-        defaultSiteId={scope.siteId}
+        defaultSiteId={scope.siteId || scope.siteIds[0] || ''}
       />
     </div>
   );
