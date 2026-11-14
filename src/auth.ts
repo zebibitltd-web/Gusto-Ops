@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/prisma';
 import { rateLimit } from '@/lib/rate-limit';
 import { authConfig } from './auth.config';
+import { formatPhone } from '@/lib/utils/phone';
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   ...authConfig,
@@ -11,7 +12,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     Credentials({
       credentials: { phone: {}, pin: {} },
       async authorize(c: any) {
-        const phone = String(c?.phone ?? '').trim();
+        // Auto-prefix the country code
+        const phone = formatPhone(String(c?.phone ?? '').trim());
         const pin = String(c?.pin ?? '');
         if (!phone || !pin) return null;
 
