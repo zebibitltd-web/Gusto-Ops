@@ -41,8 +41,7 @@ export async function recordHarvest(input: HarvestInput, userId: string, siteIds
         },
       });
 
-      // Harvest never closes a batch — only transitions ACTIVE → HARVESTING.
-      // CLOSED happens exclusively via computeCloseOut (see closeout.service.ts).
+      // G4 Fix: Do not regress batch status if already CLOSED. Only set HARVESTING if currently ACTIVE.
       if (batch.status === 'ACTIVE') {
         await tx.batch.update({
           where: { id: input.batchId },

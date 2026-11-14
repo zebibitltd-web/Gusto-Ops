@@ -157,9 +157,9 @@ model BatchOnboarding {
 model BatchTransfer {
   id            String   @id @default(cuid())
   fromBatchId   String
-  fromBatch     Batch    @relation("TransfersOut", fields: [fromBatchId], references: [id])
+  fromBatch     Batch    @relation("TransfersOut", fields: [fromBatchId], references: [id], onDelete: Cascade)
   toBatchId     String
-  toBatch       Batch    @relation("TransfersIn", fields: [toBatchId], references: [id])
+  toBatch       Batch    @relation("TransfersIn", fields: [toBatchId], references: [id], onDelete: Cascade)
   transferDate  DateTime
   fishCount     Int
   totalWeightKg Float
@@ -179,7 +179,7 @@ enum Meal {
 model DailyLog {
   id            String    @id @default(cuid())
   batchId       String
-  batch         Batch     @relation(fields: [batchId], references: [id])
+  batch         Batch     @relation(fields: [batchId], references: [id], onDelete: Cascade)
   date          DateTime  @db.Date
   meal          Meal
   pelletSizeMm  Float
@@ -204,7 +204,7 @@ model DailyLog {
 model GrowthCheck {
   id                String   @id @default(cuid())
   batchId           String
-  batch             Batch    @relation(fields: [batchId], references: [id])
+  batch             Batch    @relation(fields: [batchId], references: [id], onDelete: Cascade)
   dayNumber         Int
   sampleSize        Int      @default(20)
   meanWeightG       Float
@@ -306,6 +306,8 @@ model Sale {
   lines            SaleLine[]
   payments         Payment[]
   createdAt        DateTime      @default(now())
+  @@index([status, dueDate])
+  @@index([buyerId])
 }
 
 model SaleLine {
@@ -330,6 +332,7 @@ model Payment {
   recordedById String
   recordedBy   User     @relation(fields: [recordedById], references: [id])
   createdAt    DateTime @default(now())
+  @@index([saleId])
 }
 
 model CostRecord {
@@ -556,7 +559,7 @@ enum Severity {
 model Alert {
   id               String    @id @default(cuid())
   batchId          String?
-  batch            Batch?    @relation(fields: [batchId], references: [id])
+  batch            Batch?    @relation(fields: [batchId], references: [id], onDelete: SetNull)
   type             AlertType
   severity         Severity
   message          String
@@ -570,7 +573,7 @@ model Alert {
 model BatchCloseOut {
   id                  String   @id @default(cuid())
   batchId             String   @unique
-  batch               Batch    @relation(fields: [batchId], references: [id])
+  batch               Batch    @relation(fields: [batchId], references: [id], onDelete: Cascade)
   closeDate           DateTime
   totalHarvestedKg    Float
   totalRevenue        Float

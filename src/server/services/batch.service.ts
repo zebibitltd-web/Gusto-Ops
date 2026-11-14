@@ -16,22 +16,29 @@ export async function createBatch(
   if (!pond) throw Object.assign(new Error('Pond not found'), { status: 404 });
   if (!siteIds.includes(pond.siteId)) throw Object.assign(new Error('Forbidden'), { status: 403 });
 
-  const active = await prisma.batch.findFirst({
-    where: { pondId: pond.id, status: { in: ['ACTIVE', 'HARVESTING'] } },
-  });
-  if (active) throw Object.assign(new Error('Pond already has an active batch.'), { status: 409 });
+  const batch = await prisma.$transaction(async (tx) => {
+    // B1 Fix: Lock pond to prevent concurrent double-batching
+    await tx.$queryRaw`SELECT id FROM "Pond" WHERE id = ${pond.id} FOR UPDATE`;
+    
+    const active = await tx.batch.findFirst({
+      where: { pondId: pond.id, status: { in: ['ACTIVE', 'HARVESTING'] } },
+    });
+    if (active) throw Object.assign(new Error('Pond already has an active batch.'), { status: 409 });
 
-  const batch = await prisma.batch.create({
-    data: {
-      pondId: input.pondId, stockingDate: new Date(input.stockingDate),
-      fingerlingsStocked: input.fingerlingsStocked,
-      avgStartWeightG: input.avgStartWeightG,
-      feedBrand: input.feedBrand, proteinPct: input.proteinPct,
-      parentBatchId: input.parentBatchId ?? null,
-    },
+    const b = await tx.batch.create({
+      data: {
+        pondId: input.pondId, stockingDate: new Date(input.stockingDate),
+        fingerlingsStocked: input.fingerlingsStocked,
+        avgStartWeightG: input.avgStartWeightG,
+        feedBrand: input.feedBrand, proteinPct: input.proteinPct,
+        parentBatchId: input.parentBatchId ?? null,
+      },
+    });
+    await audit('Batch', b.id, 'create', userId, null, b, undefined, tx);
+    return b;
   });
-  await audit('Batch', batch.id, 'create', userId, null, batch);
-  await generateBatchTasks(batch.id);
+
+  await generateBatchTasks(batch.id).catch(() => 0);
   return batch;
 }
 
