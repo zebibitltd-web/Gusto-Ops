@@ -1,138 +1,73 @@
 'use client';
 import { useState } from 'react';
+import { createUser, toggleUserActive, resetUserPin, changeUserRole, updateUser, deleteUser } from '@/app/actions/admin-users';
 import { useRouter } from 'next/navigation';
-import { createUser, toggleUserActive, resetUserPin, changeUserRole } from '@/app/actions/admin-users';
 
-interface UserRow {
-  id: string; name: string; phone: string; role: string; active: boolean;
-  siteCode: string; siteId: string; mustChangePin: boolean;
-  whatsappPhone: string | null; createdAt: string;
-}
-interface SiteOpt { id: string; code: string; name: string; }
-
-export function UsersClient({
-  users, sites, currentUserId,
-}: {
-  users: UserRow[]; sites: SiteOpt[]; currentUserId: string;
-}) {
+export function UsersClient({ users, sites }: { users: any[], sites: any[] }) {
   const router = useRouter();
-  const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({
-    name: '', phone: '', role: 'MANAGER' as 'OWNER' | 'MANAGER' | 'FARM_HAND',
-    pin: '', siteId: sites[0]?.id ?? '', whatsappPhone: '',
-  });
-  const [msg, setMsg] = useState<string | null>(null);
+  const [form, setForm] = useState({ name: '', phone: '', role: 'FARM_HAND', pin: '', siteId: sites[0]?.id || '', whatsappPhone: '' });
   const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
 
-  async function save(e: React.FormEvent) {
+  async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true); setMsg(null);
-    const res = await createUser({
-      name: form.name, phone: form.phone, role: form.role,
-      pin: form.pin, siteId: form.siteId,
-      whatsappPhone: form.whatsappPhone || undefined,
-    });
+    setBusy(true); setMsg('');
+    const res = await createUser(form);
     setBusy(false);
-    if (!res.ok) { setMsg(`Error: ${res.message}`); return; }
-    setMsg(`User created. They log in with ${form.phone} / PIN ${form.pin} and will be forced to change it.`);
-    setForm({ ...form, name: '', phone: '', pin: '', whatsappPhone: '' });
-    router.refresh();
+    if (!res.ok) setMsg(res.message);
+    else { setForm({ name: '', phone: '', role: 'FARM_HAND', pin: '', siteId: sites[0]?.id, whatsappPhone: '' }); router.refresh(); }
   }
 
-  async function toggle(id: string, active: boolean) {
-    await toggleUserActive({ userId: id, active });
-    router.refresh();
+  async function handleEdit(userId: string, currentName: string, currentSiteId: string, currentWa: string) {
+    const name = prompt('Enter new name:', currentName); if (!name) return;
+    const siteId = prompt('Enter new Site ID:', currentSiteId); if (!siteId) return;
+    const wa = prompt('Enter new WhatsApp number:', currentWa);
+    const res = await updateUser({ userId, name, siteId, whatsappPhone: wa || undefined });
+    if (res.ok) router.refresh(); else alert(res.message);
   }
 
-  async function resetPin(id: string, name: string) {
-    const newPin = prompt(`Set new PIN for ${name} (4-12 digits):`);
-    if (!newPin) return;
-    const res = await resetUserPin({ userId: id, newPin });
-    alert(res.ok ? 'PIN reset. User must change it on next login.' : `Error: ${res.message}`);
+  async function handleDelete(userId: string) {
+    if (!confirm('Are you sure? This only works if the user has no history.')) return;
+    const res = await deleteUser(userId);
+    if (res.ok) router.refresh(); else alert(res.message);
   }
 
   return (
-    <div className="space-y-4">
-      {msg && (
-        <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800">
-          {msg}
+    <div className="space-y-6">
+      <form onSubmit={handleCreate} className="card p-5 space-y-3">
+        <h2 className="font-semibold text-slate-900">Add New User</h2>
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+          <input required placeholder="Full Name" value={form.name} onChange={e => setForm({...form, name: e.target.value})} className="input" />
+          <input required placeholder="Phone Number" value={form.phone} onChange={e => setForm({...form, phone: e.target.value})} className="input" />
+          <select value={form.role} onChange={e => setForm({...form, role: e.target.value as any})} className="input"><option value="OWNER">OWNER</option><option value="MANAGER">MANAGER</option><option value="FARM_HAND">FARM_HAND</option></select>
+          <input required type="password" placeholder="Initial PIN" value={form.pin} onChange={e => setForm({...form, pin: e.target.value})} className="input" />
+          <select value={form.siteId} onChange={e => setForm({...form, siteId: e.target.value})} className="input">{sites.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+          <input placeholder="WhatsApp Number (optional)" value={form.whatsappPhone} onChange={e => setForm({...form, whatsappPhone: e.target.value})} className="input" />
         </div>
-      )}
+        <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Add User'}</button>
+        {msg && <p className="text-sm text-rose-600">{msg}</p>}
+      </form>
 
-      {showForm ? (
-        <form onSubmit={save} className="card p-6 space-y-3">
-          <h2 className="font-semibold text-slate-900">Create user</h2>
-          <div className="grid grid-cols-2 gap-3">
-            <div><label className="label">Name</label>
-              <input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} className="input" required maxLength={120} />
-            </div>
-            <div><label className="label">Phone (login ID)</label>
-              <input value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} className="input" required maxLength={20} placeholder="+234..." />
-            </div>
-            <div><label className="label">Role</label>
-              <select value={form.role} onChange={e => setForm({ ...form, role: e.target.value as any })} className="input">
-                <option value="OWNER">Owner</option>
-                <option value="MANAGER">Manager</option>
-                <option value="FARM_HAND">Farm hand</option>
-              </select>
-            </div>
-            <div><label className="label">Initial PIN</label>
-              <input value={form.pin} onChange={e => setForm({ ...form, pin: e.target.value })} className="input" required minLength={4} maxLength={12} />
-            </div>
-            <div><label className="label">Site</label>
-              <select value={form.siteId} onChange={e => setForm({ ...form, siteId: e.target.value })} className="input" required>
-                {sites.map(s => <option key={s.id} value={s.id}>{s.code} — {s.name}</option>)}
-              </select>
-            </div>
-            <div><label className="label">WhatsApp (optional)</label>
-              <input value={form.whatsappPhone} onChange={e => setForm({ ...form, whatsappPhone: e.target.value })} className="input" maxLength={20} placeholder="+234..." />
-            </div>
-          </div>
-          <div className="flex gap-2">
-            <button className="btn" disabled={busy}>{busy ? 'Creating…' : 'Create user'}</button>
-            <button type="button" className="btn-ghost" onClick={() => setShowForm(false)}>Cancel</button>
-          </div>
-        </form>
-      ) : (
-        <button className="btn" onClick={() => setShowForm(true)}>+ Add user</button>
-      )}
-
-      <div className="card overflow-x-auto p-0">
+      <div className="card overflow-hidden p-0">
         <table className="data-table">
-          <thead>
-            <tr>
-              <th>Name</th><th>Phone</th><th>Role</th>
-              <th>Site</th><th>Status</th><th>PIN</th><th>Actions</th>
-            </tr>
-          </thead>
+          <thead><tr><th>Name</th><th>Phone</th><th>Role</th><th>Site</th><th>Status</th><th className="text-right">Actions</th></tr></thead>
           <tbody>
             {users.map(u => (
               <tr key={u.id}>
                 <td className="font-medium text-slate-900">{u.name}</td>
-                <td className="text-slate-600">{u.phone}</td>
+                <td>{u.phone}</td>
                 <td>
-                  <span className={`badge ${u.role === 'OWNER' ? 'badge-info' : u.role === 'MANAGER' ? 'badge-warning' : 'badge-neutral'}`}>
-                    {u.role.toLowerCase().replace('_', ' ')}
-                  </span>
+                  <select defaultValue={u.role} onChange={(e) => changeUserRole({ userId: u.id, role: e.target.value as any })} className="bg-transparent text-sm font-medium border-none focus:ring-0 cursor-pointer hover:bg-slate-100 rounded p-1">
+                    <option value="OWNER">OWNER</option><option value="MANAGER">MANAGER</option><option value="FARM_HAND">FARM_HAND</option>
+                  </select>
                 </td>
-                <td className="text-slate-600">{u.siteCode}</td>
-                <td>
-                  <span className={`badge ${u.active ? 'badge-success' : 'badge-neutral'}`}>
-                    {u.active ? 'active' : 'inactive'}
-                  </span>
-                </td>
-                <td className="text-xs text-slate-500">{u.mustChangePin ? 'must change' : 'set'}</td>
-                <td>
-                  <div className="flex gap-1">
-                    <button className="btn-sm" onClick={() => resetPin(u.id, u.name)}>Reset PIN</button>
-                    <button
-                      className="btn-sm"
-                      onClick={() => toggle(u.id, !u.active)}
-                      disabled={u.id === currentUserId}
-                    >
-                      {u.active ? 'Deactivate' : 'Activate'}
-                    </button>
-                  </div>
+                <td>{u.site.name}</td>
+                <td><span className={`badge ${u.active ? 'badge-success' : 'badge-danger'}`}>{u.active ? 'Active' : 'Inactive'}</span></td>
+                <td className="text-right space-x-2 whitespace-nowrap">
+                  <button onClick={() => handleEdit(u.id, u.name, u.siteId, u.whatsappPhone)} className="text-xs text-sky-600 hover:underline">Edit</button>
+                  <button onClick={() => toggleUserActive({ userId: u.id, active: !u.active })} className="text-xs text-amber-600 hover:underline">{u.active ? 'Deactivate' : 'Activate'}</button>
+                  <button onClick={() => resetUserPin({ userId: u.id, newPin: prompt('Enter new PIN') || '' })} className="text-xs text-teal-600 hover:underline">Reset PIN</button>
+                  <button onClick={() => handleDelete(u.id)} className="text-xs text-rose-600 hover:underline">Delete</button>
                 </td>
               </tr>
             ))}

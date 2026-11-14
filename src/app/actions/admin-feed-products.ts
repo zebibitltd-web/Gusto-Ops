@@ -13,32 +13,17 @@ async function requireManagerOrOwner(): Promise<{ error: 'unauthorized' | 'forbi
   return { userId: session.user.id, farmId: session.user.farmId };
 }
 
-const schema = z.object({
-  name: z.string().min(1).max(120),
-  brand: z.string().min(1).max(80),
-  proteinPct: z.number().min(0).max(100),
-  pelletSizeMm: z.number().positive(),
-  kgPerBag: z.number().positive(),
-  costPerKg: z.number().nonnegative(),
-  stockKg: z.number().nonnegative().default(0),
-});
-
 export async function createFeedProduct(input: unknown): Promise<ActionResult<{ id: string }>> {
   const g = await requireManagerOrOwner();
   if ('error' in g) return err(g.error, 'Manager or Owner only');
-
-  const p = schema.safeParse(input);
+  const p = z.object({ name: z.string().min(1).max(120), brand: z.string().min(1).max(80), proteinPct: z.number().min(0).max(100), pelletSizeMm: z.number().positive(), kgPerBag: z.number().positive(), costPerKg: z.number().nonnegative(), stockKg: z.number().nonnegative().default(0) }).safeParse(input);
   if (!p.success) return err('validation', p.error.issues[0].message);
-
   try {
     const f = await prisma.feedProduct.create({ data: { farmId: g.farmId, ...p.data } });
     await audit('FeedProduct', f.id, 'create', g.userId, null, f);
-    revalidatePath('/admin/feed-products');
-    revalidatePath('/inputs');
+    revalidatePath('/admin/feed-products'); revalidatePath('/inputs');
     return ok({ id: f.id });
-  } catch (e: any) {
-    return err('db_error', 'Internal error');
-  }
+  } catch (e: any) { return err('db_error', 'Internal error'); }
 }
 
 export async function adjustStock(input: { feedProductId: string; stockKg: number }): Promise<ActionResult<{ id: string }>> {
@@ -51,8 +36,19 @@ export async function adjustStock(input: { feedProductId: string; stockKg: numbe
     await audit('FeedProduct', s.data.feedProductId, 'adjust_stock', g.userId, null, { stockKg: s.data.stockKg });
     revalidatePath('/admin/feed-products');
     return ok({ id: s.data.feedProductId });
-  } catch (e: any) {
-    if (e.code === 'P2025') return err('not_found', 'Feed product not found');
-    return err('db_error', 'Internal error');
-  }
+  } catch (e: any) { return err('db_error', 'Internal error'); }
+}
+
+export async function deleteFeedProduct(feedProductId: string): Promise<ActionResult<{ id: string }>> {
+  const g = await requireManagerOrOwner();
+  if ('error' in g) return err(g.error, 'Manager or Owner only');
+  const product = await prisma.feedProduct.findFirst({ where: { id: feedProductId, farmId: g.farmId }, include: { _count: { select: { dailyLogs: true, inputReceipts: true } } } });
+  if (!product) return err('not_found', 'Feed product not found');
+  if (product._count.dailyLogs > 0 || product._count.inputReceipts > 0) return err('conflict', 'Cannot delete a feed product with usage history.');
+  try {
+    await prisma.feedProduct.delete({ where: { id: feedProductId } });
+    await audit('FeedProduct', feedProductId, 'delete', g.userId, null, null);
+    revalidatePath('/admin/feed-products');
+    return ok({ id: feedProductId });
+  } catch (e) { return err('db_error', 'Internal error'); }
 }

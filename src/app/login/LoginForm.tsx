@@ -21,12 +21,12 @@ export function LoginForm() {
     <form onSubmit={submit} className="space-y-4">
       <div>
         <label className="label">Phone number</label>
-        <div className="flex items-center">
-          <div className="bg-slate-100 border border-r-0 border-slate-200 rounded-l-xl px-3 py-2.5 text-sm font-medium text-slate-500">
+        <div className="relative">
+          <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500 font-medium border-r border-slate-200 pr-3">
             +234
-          </div>
+          </span>
           <input 
-            className="input rounded-l-none" 
+            className="input pl-[4.5rem]" 
             placeholder="800 000 0000" 
             value={phone} 
             onChange={e => setPhone(e.target.value)} 

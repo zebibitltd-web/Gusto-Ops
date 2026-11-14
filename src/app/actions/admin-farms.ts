@@ -20,33 +20,16 @@ async function requireManagerOrOwner(): Promise<{ error: 'unauthorized' | 'forbi
   return { userId: session.user.id, farmId: session.user.farmId };
 }
 
-// --- SITES ---
-
 export async function createSite(input: unknown): Promise<ActionResult<{ id: string }>> {
   const g = await requireOwner();
   if ('error' in g) return err(g.error, 'Owner only');
-
-  const schema = z.object({
-    code: z.string().min(1).max(20),
-    name: z.string().min(1).max(120),
-    address: z.string().max(200).optional(),
-  });
+  const schema = z.object({ code: z.string().min(1).max(20), name: z.string().min(1).max(120), address: z.string().max(200).optional() });
   const p = schema.safeParse(input);
   if (!p.success) return err('validation', p.error.issues[0].message);
-
   try {
-    const site = await prisma.site.create({
-      data: {
-        farmId: g.farmId,
-        code: p.data.code.toUpperCase(),
-        name: p.data.name,
-        address: p.data.address ?? null,
-        active: true,
-      },
-    });
+    const site = await prisma.site.create({ data: { farmId: g.farmId, code: p.data.code.toUpperCase(), name: p.data.name, address: p.data.address ?? null, active: true } });
     await audit('Site', site.id, 'create', g.userId, null, site);
-    revalidatePath('/admin/farms');
-    revalidatePath('/ponds');
+    revalidatePath('/admin/farms'); revalidatePath('/ponds');
     return ok({ id: site.id });
   } catch (e: any) {
     if (e.code === 'P2002') return err('conflict', 'Site code already exists');
@@ -54,60 +37,59 @@ export async function createSite(input: unknown): Promise<ActionResult<{ id: str
   }
 }
 
-export async function toggleSiteActive(input: { siteId: string; active: boolean }): Promise<ActionResult<{ id: string }>> {
+export async function updateSite(input: { siteId: string, name: string, code: string }): Promise<ActionResult<{ id: string }>> {
   const g = await requireOwner();
   if ('error' in g) return err(g.error, 'Owner only');
   try {
-    await prisma.site.update({
-      where: { id: input.siteId, farmId: g.farmId },
-      data: { active: input.active },
-    });
-    await audit('Site', input.siteId, input.active ? 'activate' : 'deactivate', g.userId, null, null);
-    revalidatePath('/admin/farms');
+    await prisma.site.update({ where: { id: input.siteId, farmId: g.farmId }, data: { name: input.name, code: input.code.toUpperCase() } });
+    await audit('Site', input.siteId, 'update', g.userId, null, input);
+    revalidatePath('/admin/farms'); revalidatePath('/ponds');
     return ok({ id: input.siteId });
   } catch (e: any) {
-    if (e.code === 'P2025') return err('not_found', 'Site not found');
+    if (e.code === 'P2002') return err('conflict', 'Site code already exists');
     return err('db_error', 'Internal error');
   }
 }
 
-// --- PONDS ---
+export async function deleteSite(siteId: string): Promise<ActionResult<{ id: string }>> {
+  const g = await requireOwner();
+  if ('error' in g) return err(g.error, 'Owner only');
+  const site = await prisma.site.findFirst({ where: { id: siteId, farmId: g.farmId }, include: { _count: { select: { ponds: true, users: true } } } });
+  if (!site) return err('not_found', 'Site not found');
+  if (site._count.ponds > 0 || site._count.users > 0) return err('conflict', 'Cannot delete a site that has ponds or users. Deactivate it instead.');
+  try {
+    await prisma.site.delete({ where: { id: siteId } });
+    await audit('Site', siteId, 'delete', g.userId, null, null);
+    revalidatePath('/admin/farms');
+    return ok({ id: siteId });
+  } catch (e) { return err('db_error', 'Internal error'); }
+}
+
+export async function toggleSiteActive(input: { siteId: string; active: boolean }): Promise<ActionResult<{ id: string }>> {
+  const g = await requireOwner();
+  if ('error' in g) return err(g.error, 'Owner only');
+  try {
+    await prisma.site.update({ where: { id: input.siteId, farmId: g.farmId }, data: { active: input.active } });
+    await audit('Site', input.siteId, input.active ? 'activate' : 'deactivate', g.userId, null, null);
+    revalidatePath('/admin/farms');
+    return ok({ id: input.siteId });
+  } catch (e: any) { return err('db_error', 'Internal error'); }
+}
 
 export async function createPond(input: unknown): Promise<ActionResult<{ id: string }>> {
   const g = await requireManagerOrOwner();
   if ('error' in g) return err(g.error, 'Manager or Owner only');
-
-  const schema = z.object({
-    siteId: z.string(),
-    code: z.string().min(1).max(20),
-    lengthFt: z.number().positive(),
-    widthFt: z.number().positive(),
-    depthFt: z.number().positive(),
-  });
+  const schema = z.object({ siteId: z.string(), code: z.string().min(1).max(20), lengthFt: z.number().positive(), widthFt: z.number().positive(), depthFt: z.number().positive() });
   const p = schema.safeParse(input);
   if (!p.success) return err('validation', p.error.issues[0].message);
-
   const site = await prisma.site.findFirst({ where: { id: p.data.siteId, farmId: g.farmId } });
   if (!site) return err('not_found', 'Site not found in your farm');
-
   const surfaceM2 = p.data.lengthFt * p.data.widthFt * 0.092903;
   const volumeM3 = surfaceM2 * p.data.depthFt * 0.3048;
-
   try {
-    const pond = await prisma.pond.create({
-      data: {
-        siteId: p.data.siteId,
-        code: p.data.code.toUpperCase(),
-        lengthFt: p.data.lengthFt,
-        widthFt: p.data.widthFt,
-        depthFt: p.data.depthFt,
-        surfaceM2,
-        volumeM3,
-      },
-    });
+    const pond = await prisma.pond.create({ data: { siteId: p.data.siteId, code: p.data.code.toUpperCase(), lengthFt: p.data.lengthFt, widthFt: p.data.widthFt, depthFt: p.data.depthFt, surfaceM2, volumeM3 } });
     await audit('Pond', pond.id, 'create', g.userId, null, pond);
-    revalidatePath('/admin/farms');
-    revalidatePath('/ponds');
+    revalidatePath('/admin/farms'); revalidatePath('/ponds');
     return ok({ id: pond.id });
   } catch (e: any) {
     if (e.code === 'P2002') return err('conflict', 'Pond code already exists in this site');
@@ -118,22 +100,13 @@ export async function createPond(input: unknown): Promise<ActionResult<{ id: str
 export async function deletePond(pondId: string): Promise<ActionResult<{ id: string }>> {
   const g = await requireManagerOrOwner();
   if ('error' in g) return err(g.error, 'Manager or Owner only');
-
-  const pond = await prisma.pond.findFirst({
-    where: { id: pondId, site: { farmId: g.farmId } },
-    include: { _count: { select: { batches: true } } }
-  });
-
+  const pond = await prisma.pond.findFirst({ where: { id: pondId, site: { farmId: g.farmId } }, include: { _count: { select: { batches: true } } } });
   if (!pond) return err('not_found', 'Pond not found');
   if (pond._count.batches > 0) return err('conflict', 'Cannot delete a pond that has history of batches.');
-
   try {
     await prisma.pond.delete({ where: { id: pondId } });
     await audit('Pond', pondId, 'delete', g.userId, null, null);
-    revalidatePath('/ponds');
-    revalidatePath('/admin/farms');
+    revalidatePath('/ponds'); revalidatePath('/admin/farms');
     return ok({ id: pondId });
-  } catch (e) {
-    return err('db_error', 'Internal error');
-  }
+  } catch (e) { return err('db_error', 'Internal error'); }
 }

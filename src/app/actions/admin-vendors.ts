@@ -13,25 +13,17 @@ async function requireManagerOrOwner(): Promise<{ error: 'unauthorized' | 'forbi
   return { userId: session.user.id, farmId: session.user.farmId };
 }
 
-const createSchema = z.object({
-  name: z.string().min(1).max(120),
-  type: z.enum(['FINGERLING_SUPPLIER', 'FEED_SUPPLIER', 'MEDICATION', 'CHEMICALS', 'EQUIPMENT', 'TRANSPORT', 'ICE_PACKAGING', 'OTHER']),
-  phone: z.string().max(30).optional(),
-});
-
 export async function createVendor(input: unknown): Promise<ActionResult<{ id: string }>> {
   const g = await requireManagerOrOwner();
   if ('error' in g) return err(g.error, 'Manager or Owner only');
-  const p = createSchema.safeParse(input);
+  const p = z.object({ name: z.string().min(1).max(120), type: z.enum(['FINGERLING_SUPPLIER', 'FEED_SUPPLIER', 'MEDICATION', 'CHEMICALS', 'EQUIPMENT', 'TRANSPORT', 'ICE_PACKAGING', 'OTHER']), phone: z.string().max(30).optional() }).safeParse(input);
   if (!p.success) return err('validation', p.error.issues[0].message);
   try {
     const vendor = await prisma.vendor.create({ data: { farmId: g.farmId, ...p.data, active: true } });
     await audit('Vendor', vendor.id, 'create', g.userId, null, { name: p.data.name });
     revalidatePath('/admin/vendors');
     return ok({ id: vendor.id });
-  } catch (e: any) {
-    return err('db_error', 'Internal error');
-  }
+  } catch (e: any) { return err('db_error', 'Internal error'); }
 }
 
 export async function toggleVendorActive(input: { vendorId: string, active: boolean }): Promise<ActionResult<{ id: string }>> {
@@ -42,8 +34,19 @@ export async function toggleVendorActive(input: { vendorId: string, active: bool
     await audit('Vendor', input.vendorId, input.active ? 'activate' : 'deactivate', g.userId, null, null);
     revalidatePath('/admin/vendors');
     return ok({ id: input.vendorId });
-  } catch (e: any) {
-    if (e.code === 'P2025') return err('not_found', 'Vendor not found');
-    return err('db_error', 'Internal error');
-  }
+  } catch (e: any) { return err('db_error', 'Internal error'); }
+}
+
+export async function deleteVendor(vendorId: string): Promise<ActionResult<{ id: string }>> {
+  const g = await requireManagerOrOwner();
+  if ('error' in g) return err(g.error, 'Manager or Owner only');
+  const vendor = await prisma.vendor.findFirst({ where: { id: vendorId, farmId: g.farmId }, include: { _count: { select: { inputs: true } } } });
+  if (!vendor) return err('not_found', 'Vendor not found');
+  if (vendor._count.inputs > 0) return err('conflict', 'Cannot delete a vendor with purchase history. Deactivate instead.');
+  try {
+    await prisma.vendor.delete({ where: { id: vendorId } });
+    await audit('Vendor', vendorId, 'delete', g.userId, null, null);
+    revalidatePath('/admin/vendors');
+    return ok({ id: vendorId });
+  } catch (e) { return err('db_error', 'Internal error'); }
 }
