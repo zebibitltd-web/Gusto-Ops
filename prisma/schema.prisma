@@ -548,6 +548,9 @@ model Task {
   createdById    String?
   createdBy      User?         @relation("TaskCreator", fields: [createdById], references: [id])
   updatedAt      DateTime      @updatedAt @default(now())
+  dependsOnTaskId String?
+  dependsOn       Task?         @relation("TaskDependency", fields: [dependsOnTaskId], references: [id])
+  dependentTasks  Task[]        @relation("TaskDependency")
   @@unique([templateId, dueAt])
   @@index([siteId, status, dueAt])
   @@index([assignedToId, status])

@@ -1,3 +1,4 @@
+import { apiError } from '@/lib/api-error';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getSessionScope } from '@/lib/sites';
@@ -28,7 +29,7 @@ export async function POST(req: Request) {
       scope.siteIds,
     );
     return NextResponse.json(data);
-  } catch (e: any) {
-    return NextResponse.json({ error: e.message }, { status: e.status ?? 500 });
+  } catch (e) {
+    return apiError(e);
   }
 }
