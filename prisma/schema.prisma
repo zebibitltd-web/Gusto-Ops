@@ -125,6 +125,8 @@ model Batch {
   fishTransferredOut Int @default(0)
   avgStartWeightG    Float
   feedBrand          String
+  feedProductId      String?
+  feedProduct        FeedProduct?     @relation(fields: [feedProductId], references: [id])
   proteinPct         Float
   status             BatchStatus      @default(ACTIVE)
   closedAt           DateTime?
@@ -375,6 +377,7 @@ model FeedProduct {
   pelletSizeMm Float @default(0)
   inputReceipts  InputReceipt[]
   dailyLogs      DailyLog[]
+  batches        Batch[]
 }
 
 enum VendorType {

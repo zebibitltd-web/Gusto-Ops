@@ -10,14 +10,17 @@ export default async function NewBatchPage() {
   if (!session?.user) redirect('/login');
   if (session.user.role === 'FARM_HAND') redirect('/batches');
 
-  const ponds = await prisma.pond.findMany({
-    where: { site: { farmId: session.user.farmId, active: true } },
-    include: {
-      site: true,
-      batches: { where: { status: { in: ['ACTIVE', 'HARVESTING'] } }, select: { id: true } },
-    },
-    orderBy: { code: 'asc' },
-  });
+  const [ponds, feedProducts] = await Promise.all([
+    prisma.pond.findMany({
+      where: { site: { farmId: session.user.farmId, active: true } },
+      include: { site: true, batches: { where: { status: { in: ['ACTIVE', 'HARVESTING'] } }, select: { id: true } } },
+      orderBy: { code: 'asc' },
+    }),
+    prisma.feedProduct.findMany({
+      where: { farmId: session.user.farmId },
+      orderBy: { name: 'asc' },
+    })
+  ]);
 
   return (
     <div className="space-y-4 max-w-lg animate-fade-in">
@@ -29,6 +32,7 @@ export default async function NewBatchPage() {
       </div>
       <NewBatchClient
         ponds={ponds.map(p => ({ id: p.id, code: p.code, siteCode: p.site.code, hasActiveBatch: p.batches.length > 0 }))}
+        feedProducts={feedProducts}
       />
     </div>
   );
