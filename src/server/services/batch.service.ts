@@ -17,9 +17,8 @@ export async function createBatch(
 
   const feed = await prisma.feedProduct.findUnique({ where: { id: input.feedProductId } });
   if (!feed) throw Object.assign(new Error('Feed product not found'), { status: 404 });
-  if (feed.farmId !== pond.siteId) { // Simplified check, ideally check farmId
-     // wait, pond.siteId != farmId. Need to check site -> farmId
-  }
+
+  const daysSinceStocking = daysBetween(new Date(input.stockingDate), todayUTC());
 
   const batch = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "Pond" WHERE id = ${pond.id} FOR UPDATE`;
@@ -42,6 +41,24 @@ export async function createBatch(
   });
 
   await generateBatchTasks(batch.id).catch(() => 0);
+
+  // RETROACTIVE LOGIC: Generate review task if batch is older than 1 day
+  if (daysSinceStocking > 0) {
+    const targetDay = daysSinceStocking + 1;
+    await prisma.task.create({
+      data: {
+        siteId: pond.siteId,
+        pondId: pond.id,
+        batchId: batch.id,
+        title: `Review retroactive batch (Stocked ${targetDay} days ago)`,
+        description: `Batch was added retroactively at ${input.avgStartWeightG}g. Check against the Day ${targetDay} target weight to see if growth is lagging.`,
+        type: 'CUSTOM',
+        dueAt: new Date(),
+        status: 'PENDING',
+      }
+    }).catch(() => {});
+  }
+
   return batch;
 }
 

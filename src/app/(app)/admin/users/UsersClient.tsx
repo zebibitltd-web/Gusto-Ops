@@ -70,7 +70,7 @@ export function UsersClient({ users, sites, currentUserId }: { users: any[], sit
                       <option value="FARM_HAND">FARM_HAND</option>
                     </select>
                   </td>
-                  <td>{u.site.name}</td>
+                  <td>{u.siteCode}</td>
                   <td><span className={`badge ${u.active ? 'badge-success' : 'badge-danger'}`}>{u.active ? 'Active' : 'Inactive'}</span></td>
                   <td className="text-right space-x-2 whitespace-nowrap">
                     <button onClick={() => handleEdit(u.id, u.name, u.siteId, u.whatsappPhone)} className="text-xs text-sky-600 hover:underline">Edit</button>

@@ -50,13 +50,14 @@ export async function generateBatchTasks(batchId: string) {
       where: { batchId, type: 'WEIGH', dueAt: { gte: new Date(dueAt.getTime() - 86_400_000), lte: new Date(dueAt.getTime() + 86_400_000) } },
     });
     if (existing) continue;
+    
     await prisma.task.create({
       data: {
         siteId: batch.pond.siteId, pondId: batch.pondId, batchId,
         title: `Weigh 20 fish — Day ${day}`,
         description: 'Sample 20 fish. Record individual weights.',
         type: 'WEIGH', dueAt,
-        status: isPast ? 'SKIPPED' : 'PENDING',
+        status: isPast ? 'OVERDUE' : 'PENDING', // Changed from SKIPPED to OVERDUE
       },
     });
     if (!isPast) created++;
