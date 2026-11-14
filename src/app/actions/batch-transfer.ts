@@ -52,51 +52,70 @@ export async function transferFish(input: unknown): Promise<ActionResult<{ newBa
   const harvested = await prisma.harvestEvent.aggregate({
     where: { batchId: source.id }, _sum: { fishCount: true },
   });
-  const available = source.fingerlingsStocked - source.fishTransferredOut -
-    (deaths._sum.deaths ?? 0) - (harvested._sum.fishCount ?? 0);
-
-  if (p.data.fishCount > available) {
-    return err('validation', `Only ${available} fish available in source batch`);
-  }
 
   const transferDate = new Date(p.data.transferDate);
 
-  const result = await prisma.$transaction(async (tx) => {
-    const newBatch = await tx.batch.create({
-      data: {
-        pondId: p.data.toPondId,
-        stockingDate: transferDate,
-        fingerlingsStocked: p.data.fishCount,
-        avgStartWeightG: p.data.avgWeightG,
-        feedBrand: source.feedBrand,
-        proteinPct: source.proteinPct,
-        parentBatchId: source.id,
-        status: 'ACTIVE',
-      },
-    });
-    await tx.batch.update({
-      where: { id: source.id },
-      data: { fishTransferredOut: { increment: p.data.fishCount } },
-    });
-    await tx.batchTransfer.create({
-      data: {
-        fromBatchId: source.id, toBatchId: newBatch.id, transferDate,
-        fishCount: p.data.fishCount,
-        totalWeightKg: (p.data.fishCount * p.data.avgWeightG) / 1000,
-        avgWeightG: p.data.avgWeightG,
-        reason: p.data.reason ?? null,
-        recordedById: g.scope.userId,
-      },
-    });
-    await audit('BatchTransfer', newBatch.id, 'create', g.scope.userId, null,
-      { from: source.id, to: newBatch.id, count: p.data.fishCount }, undefined, tx);
-    return newBatch;
-  });
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      // R4 Fix: Lock source and destination to prevent over-transferring or double-batching
+      await tx.$queryRaw`SELECT id FROM "Batch" WHERE id = ${source.id} FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM "Pond" WHERE id = ${dest.id} FOR UPDATE`;
 
-  await generateBatchTasks(result.id).catch(() => 0);
-  revalidatePath(`/batches/${source.id}`);
-  revalidatePath(`/batches/${result.id}`);
-  revalidatePath('/batches');
+      // Recalculate inside the lock
+      const freshSource = await tx.batch.findUnique({ where: { id: source.id }, select: { fishTransferredOut: true } });
+      const available = source.fingerlingsStocked - (freshSource?.fishTransferredOut ?? 0) -
+        (deaths._sum.deaths ?? 0) - (harvested._sum.fishCount ?? 0);
 
-  return ok({ newBatchId: result.id });
+      if (p.data.fishCount > available) {
+        throw Object.assign(new Error(`Only ${available} fish available in source batch`), { status: 400 });
+      }
+      
+      const activeDest = await tx.batch.findFirst({ where: { pondId: dest.id, status: { in: ['ACTIVE', 'HARVESTING'] } } });
+      if (activeDest) {
+        throw Object.assign(new Error('Destination pond has an active batch'), { status: 409 });
+      }
+
+      const newBatch = await tx.batch.create({
+        data: {
+          pondId: p.data.toPondId,
+          stockingDate: transferDate,
+          fingerlingsStocked: p.data.fishCount,
+          avgStartWeightG: p.data.avgWeightG,
+          feedBrand: source.feedBrand,
+          proteinPct: source.proteinPct,
+          parentBatchId: source.id,
+          status: 'ACTIVE',
+        },
+      });
+      
+      await tx.batch.update({
+        where: { id: source.id },
+        data: { fishTransferredOut: { increment: p.data.fishCount } },
+      });
+      
+      await tx.batchTransfer.create({
+        data: {
+          fromBatchId: source.id, toBatchId: newBatch.id, transferDate,
+          fishCount: p.data.fishCount,
+          totalWeightKg: (p.data.fishCount * p.data.avgWeightG) / 1000,
+          avgWeightG: p.data.avgWeightG,
+          reason: p.data.reason ?? null,
+          recordedById: g.scope.userId,
+        },
+      });
+      
+      await audit('BatchTransfer', newBatch.id, 'create', g.scope.userId, null,
+        { from: source.id, to: newBatch.id, count: p.data.fishCount }, undefined, tx);
+      return newBatch;
+    });
+
+    await generateBatchTasks(result.id).catch(() => 0);
+    revalidatePath(`/batches/${source.id}`);
+    revalidatePath(`/batches/${result.id}`);
+    revalidatePath('/batches');
+
+    return ok({ newBatchId: result.id });
+  } catch (e: any) {
+    return err('db_error', e.message);
+  }
 }

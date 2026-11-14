@@ -30,6 +30,11 @@ export async function recordInput(input: InputInput, userId: string, allowedSite
     throw Object.assign(new Error('Backfilled feed must be in kg.'), { status: 400 });
   }
 
+  // H1 Fix: Require feedProductId for live FEED receipts
+  if (input.itemType === 'FEED' && !input.isBackfill && !input.feedProductId) {
+    throw Object.assign(new Error('feedProductId is required for FEED receipts'), { status: 400 });
+  }
+
   if (input.isBackfill && input.itemType === 'FEED' && input.batchId) {
     const onboarding = await prisma.batchOnboarding.findUnique({ where: { batchId: input.batchId } });
     if (onboarding && onboarding.priorFeedKg > 0) {
@@ -74,37 +79,25 @@ export async function recordInput(input: InputInput, userId: string, allowedSite
         },
       });
 
-      // If FEED and linked to a feed product, update that product's stock
+      // H1 Fix: Validate farm ownership before incrementing stock
       if (input.itemType === 'FEED' && input.feedProductId) {
         const feed = await tx.feedProduct.findUnique({ where: { id: input.feedProductId } });
-        if (!feed) {
-          throw Object.assign(new Error('Feed product not found'), { status: 400 });
+        const site = await tx.site.findUnique({ where: { id: input.siteId }, select: { farmId: true } });
+        if (!feed || !site || feed.farmId !== site.farmId) {
+          throw Object.assign(new Error('Feed product does not belong to this farm'), { status: 400 });
         }
+        
         const kgAdded = input.unit === 'bag'
           ? input.quantity * feed.kgPerBag
           : input.unit === 'kg'
           ? input.quantity
           : 0;
+          
         if (kgAdded > 0) {
           await tx.feedProduct.update({
             where: { id: feed.id },
             data: { stockKg: { increment: kgAdded } },
           });
-        }
-      }
-
-      // Legacy fallback: FEED without feedProductId still updates the first feed product
-      if (input.itemType === 'FEED' && !input.isBackfill && !input.feedProductId) {
-        const site = await tx.site.findUnique({ where: { id: input.siteId } });
-        if (site) {
-          const feed = await tx.feedProduct.findFirst({ where: { farmId: site.farmId } });
-          if (feed) {
-            const kg = input.unit === 'kg' ? input.quantity
-              : input.unit === 'bag' ? input.quantity * feed.kgPerBag : 0;
-            if (kg > 0) {
-              await tx.feedProduct.update({ where: { id: feed.id }, data: { stockKg: { increment: kg } } });
-            }
-          }
         }
       }
 

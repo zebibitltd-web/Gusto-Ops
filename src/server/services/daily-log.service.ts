@@ -27,10 +27,18 @@ export async function submitLog(input: LogInput, userId: string, siteIds: string
     );
   }
 
+  // E2 Fix: Calculate death delta so editing a log doesn't double-subtract
+  const existing = await prisma.dailyLog.findUnique({
+    where: { batchId_date_meal: { batchId: input.batchId, date: new Date(input.date), meal: input.meal } },
+    select: { deaths: true },
+  });
+  const priorDeaths = existing?.deaths ?? 0;
+  const deathDelta = input.deaths - priorDeaths;
+  const survivorsAfterToday = Math.max(baseline.survivors - deathDelta, 0);
+
   const day = baseline.dayNumber;
   const plan = plannedFeedForDay(day);
   const feedTarget = input.meal === 'AM' ? plan.amKg : plan.pmKg;
-  const survivorsAfterToday = Math.max(baseline.survivors - input.deaths, 0);
 
   const log = await prisma.dailyLog.upsert({
     where: { batchId_date_meal: { batchId: input.batchId, date: new Date(input.date), meal: input.meal } },

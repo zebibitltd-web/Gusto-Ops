@@ -29,28 +29,27 @@ export async function raiseAlerts(
   for (const d of drafts) {
     const alert = await prisma.alert.create({ data: { batchId, ...d } });
     for (const u of recipients) {
-      const exists = await prisma.alertDelivery.findUnique({
-        where: { alertId_channel_recipient: { alertId: alert.id, channel: 'whatsapp', recipient: u.whatsappPhone! } },
-      }).catch(() => null);
-      if (exists) continue;
+      // A4 Fix: Create AlertDelivery first to prevent duplicate enqueueing under race conditions
+      const delivery = await prisma.alertDelivery.create({
+        data: { alertId: alert.id, channel: 'whatsapp', recipient: u.whatsappPhone!, status: 'QUEUED' },
+      }).catch((e: any) => {
+        if (e.code === 'P2002') return null; // Already delivered by another worker
+        throw e;
+      });
+      
+      if (!delivery) continue;
 
       const params = [ctx.pondCode, d.type, String(d.actualValue ?? d.thresholdValue ?? ''), d.message.slice(0, 120)];
       await enqueueTemplate(u.whatsappPhone!, 'critical_alert', params, {
         userId: u.id, alertId: alert.id, batchId,
       });
-      await prisma.alertDelivery.create({
-        data: { alertId: alert.id, channel: 'whatsapp', recipient: u.whatsappPhone!, status: 'QUEUED' },
-      }).catch(() => {});
       anyQueued = true;
     }
   }
 
-  // CRITICAL FIX: drain immediately so critical alerts reach phones in seconds,
-  // not at the next cron (up to 9 hours later). Fire-and-forget so log
-  // submission isn't blocked on the WhatsApp API.
   if (anyQueued) {
     void import('./whatsapp.service')
       .then(m => m.drainQueue(20))
-      .catch(() => { /* queue survives; cron will retry */ });
+      .catch(() => {});
   }
 }
