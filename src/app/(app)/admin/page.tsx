@@ -14,6 +14,7 @@ export default async function AdminDashboard() {
     { href: '/admin/feed-products', title: 'Feed Inventory', desc: 'Manage feed brands and stock' },
     { href: '/admin/content', title: 'Content', desc: 'Banners and templates' },
     { href: '/admin/audit', title: 'Audit Log', desc: 'System-wide change history' },
+    { href: '/admin/imports', title: 'Bulk Import', desc: 'CSV import for Buyers & Vendors' },
     { href: '/team/performance', title: 'Team Performance', desc: 'Attendance and tasks' },
     { href: '/memos', title: 'Memos', desc: 'Internal notes' },
   ];

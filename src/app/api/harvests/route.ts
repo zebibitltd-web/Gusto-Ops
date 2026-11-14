@@ -1,3 +1,4 @@
+import { apiError } from '@/lib/api-error';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getSessionScope } from '@/lib/sites';
@@ -15,7 +16,7 @@ const schema = z.object({
   deliveredWeightKg: z.number().positive().optional(),
   harvestMortalityCount: z.number().int().nonnegative().optional(),
   cullWeightKg: z.number().nonnegative().optional(),
-  photoUrl: z.string().url().optional(),
+  photoUrl: z.string().url().startsWith("https://res.cloudinary.com/").optional(),
   lines: z.array(z.object({
     gradeCode: z.string().min(1),
     count: z.number().int().nonnegative(),
@@ -38,7 +39,7 @@ export async function POST(req: Request) {
       scope.userId, scope.siteIds,
     );
     return NextResponse.json(data);
-  } catch (e: any) {
-    return NextResponse.json({ error: e.message }, { status: e.status ?? 500 });
+  } catch (e) {
+    return apiError(e);
   }
 }

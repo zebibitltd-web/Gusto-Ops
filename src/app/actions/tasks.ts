@@ -31,6 +31,7 @@ const createSchema = z.object({
   ]),
   dueAt: z.string(),
   assignedToId: z.string().optional().nullable(),
+  dependsOnTaskId: z.string().optional().nullable(),
 });
 
 export async function createTask(input: unknown): Promise<ActionResult<{ id: string }>> {
@@ -51,6 +52,13 @@ export async function createTask(input: unknown): Promise<ActionResult<{ id: str
     }
   }
 
+  if (p.data.dependsOnTaskId) {
+    const dep = await prisma.task.findUnique({ where: { id: p.data.dependsOnTaskId } });
+    if (!dep || dep.siteId !== p.data.siteId) {
+      return err('validation', 'Dependency task not found in this site');
+    }
+  }
+
   try {
     const task = await prisma.task.create({
       data: {
@@ -62,6 +70,7 @@ export async function createTask(input: unknown): Promise<ActionResult<{ id: str
         type: p.data.type,
         dueAt: new Date(p.data.dueAt),
         assignedToId: p.data.assignedToId ?? null,
+        dependsOnTaskId: p.data.dependsOnTaskId ?? null,
         status: 'PENDING',
         createdById: g.scope.userId,
       },
@@ -70,8 +79,8 @@ export async function createTask(input: unknown): Promise<ActionResult<{ id: str
     revalidatePath('/tasks');
     revalidatePath('/dashboard');
     return ok({ id: task.id });
-  } catch (e: any) {
-    return err('db_error', (e as Error).message);
+  } catch (e) {
+    return err('db_error', 'Internal error');
   }
 }
 
@@ -118,8 +127,8 @@ export async function updateTask(input: unknown): Promise<ActionResult<{ id: str
     revalidatePath('/tasks');
     revalidatePath(`/tasks/${p.data.taskId}`);
     return ok({ id: p.data.taskId });
-  } catch (e: any) {
-    return err('db_error', (e as Error).message);
+  } catch (e) {
+    return err('db_error', 'Internal error');
   }
 }
 
@@ -159,8 +168,8 @@ export async function skipTask(input: unknown): Promise<ActionResult<{ id: strin
     revalidatePath(`/tasks/${p.data.taskId}`);
     revalidatePath('/dashboard');
     return ok({ id: p.data.taskId });
-  } catch (e: any) {
-    return err('db_error', (e as Error).message);
+  } catch (e) {
+    return err('db_error', 'Internal error');
   }
 }
 
@@ -200,7 +209,7 @@ export async function assignTask(input: unknown): Promise<ActionResult<{ id: str
     revalidatePath('/tasks');
     revalidatePath(`/tasks/${p.data.taskId}`);
     return ok({ id: p.data.taskId });
-  } catch (e: any) {
-    return err('db_error', (e as Error).message);
+  } catch (e) {
+    return err('db_error', 'Internal error');
   }
 }

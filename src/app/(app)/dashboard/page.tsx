@@ -5,6 +5,7 @@ import { recommendedFeedKg, plannedFeedForDay } from '@/lib/automation/feed';
 import { daysBetween } from '@/lib/utils/date';
 import { getActiveNotices } from '@/lib/notices';
 import { NoticeBanner } from '@/app/components/NoticeBanner';
+import { WeatherWidget } from '@/app/components/WeatherWidget';
 import { Card } from '@/app/components/Card';
 import { AlertsList } from '@/app/components/AlertsList';
 import Link from 'next/link';
@@ -33,6 +34,7 @@ export default async function Dashboard() {
     return (
       <div className="space-y-6 animate-fade-in">
         <NoticeBanner notices={notices} />
+      <WeatherWidget />
         <div className="card p-12 text-center">
           <div className="empty-state-icon mx-auto">
             <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" /></svg>
@@ -47,6 +49,7 @@ export default async function Dashboard() {
   return (
     <div className="space-y-6 animate-fade-in max-w-7xl mx-auto">
       <NoticeBanner notices={notices} />
+      <WeatherWidget />
 
       <div className="page-header">
         <div>
