@@ -6,14 +6,9 @@ export async function computeCloseOut(batchId: string, userId: string, siteIds: 
   const b = await prisma.batch.findUnique({
     where: { id: batchId },
     include: {
-      pond: true,
-      logs: true,
-      checks: { orderBy: { dayNumber: 'desc' }, take: 1 },
-      harvests: { include: { lines: true, costs: true } },
-      sales: true,
-      costs: true,
-      onboarding: true,
-      inputReceipts: true,
+      pond: true, logs: true, checks: { orderBy: { dayNumber: 'desc' }, take: 1 },
+      harvests: { include: { lines: true, costs: true } }, sales: true, costs: true,
+      onboarding: true, inputReceipts: true,
     },
   });
   if (!b) throw Object.assign(new Error('Batch not found'), { status: 404 });
@@ -29,10 +24,7 @@ export async function computeCloseOut(batchId: string, userId: string, siteIds: 
 
   const inputCost = b.inputReceipts.reduce((a, i) => a + i.totalAmount, 0);
   const miscCost = b.costs.reduce((a, c) => a + c.amount, 0);
-  const harvestCost = b.harvests.reduce(
-    (a, h) => a + h.costs.reduce((x, c) => x + c.amount, 0),
-    0,
-  );
+  const harvestCost = b.harvests.reduce((a, h) => a + h.costs.reduce((x, c) => x + c.amount, 0), 0);
   const cost = inputCost + miscCost + harvestCost;
 
   const harvestedKg = b.harvests.reduce((a, h) => a + h.liveWeightKg, 0);
@@ -54,31 +46,26 @@ export async function computeCloseOut(batchId: string, userId: string, siteIds: 
     const co = await tx.batchCloseOut.upsert({
       where: { batchId },
       create: {
-        batchId,
-        closeDate: new Date(),
-        totalHarvestedKg: harvestedKg,
-        totalRevenue: revenue,
-        totalCost: cost,
-        finalFcr,
-        finalSurvivalPct: (survivors / b.fingerlingsStocked) * 100,
-        costPerKg: harvestedKg > 0 ? cost / harvestedKg : 0,
-        breakEvenPrice: harvestedKg > 0 ? cost / harvestedKg : 0,
-        reconciliationGapKg: gapKg,
-        closedById: userId,
+        batchId, closeDate: new Date(), totalHarvestedKg: harvestedKg, totalRevenue: revenue,
+        totalCost: cost, finalFcr, finalSurvivalPct: (survivors / b.fingerlingsStocked) * 100,
+        costPerKg: harvestedKg > 0 ? cost / harvestedKg : 0, breakEvenPrice: harvestedKg > 0 ? cost / harvestedKg : 0,
+        reconciliationGapKg: gapKg, closedById: userId,
       },
       update: {
-        totalHarvestedKg: harvestedKg,
-        totalRevenue: revenue,
-        totalCost: cost,
-        finalFcr,
-        finalSurvivalPct: (survivors / b.fingerlingsStocked) * 100,
-        reconciliationGapKg: gapKg,
+        totalHarvestedKg: harvestedKg, totalRevenue: revenue, totalCost: cost, finalFcr,
+        finalSurvivalPct: (survivors / b.fingerlingsStocked) * 100, reconciliationGapKg: gapKg,
       },
     });
 
     await tx.batch.update({
       where: { id: batchId },
       data: { status: 'CLOSED', closedAt: co.closeDate },
+    });
+
+    // FIX 5: Auto-skip any pending tasks for this batch
+    await tx.task.updateMany({
+      where: { batchId, status: { in: ['PENDING', 'OVERDUE', 'IN_PROGRESS'] } },
+      data: { status: 'SKIPPED', notes: 'Batch closed out' },
     });
 
     await audit('BatchCloseOut', batchId, 'upsert', userId, null, co, undefined, tx);

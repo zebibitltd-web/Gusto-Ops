@@ -20,13 +20,6 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
       onboarding: true,
     },
   });
-
-  const tasks = await prisma.task.findMany({
-    where: { batchId: id },
-    include: { assignedTo: { select: { name: true } } },
-    orderBy: [{ status: 'asc' }, { dueAt: 'asc' }],
-  });
-
   if (!b || !scope.siteIds.includes(b.pond.siteId)) notFound();
 
   const day = daysBetween(b.stockingDate, new Date()) + 1;
@@ -34,13 +27,17 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
 
   return (
     <div className="space-y-6 animate-fade-in">
-      <div className="page-header">
+      <div className="page-header flex-col sm:flex-row items-start sm:items-center gap-4">
         <div>
           <h1 className="page-title">{b.pond.code} · Day {day}</h1>
           <p className="page-subtitle">
             {b.fingerlingsStocked} fish · {b.feedBrand} {b.proteinPct}% ·
             <span className={`ml-2 badge ${b.status === 'ACTIVE' ? 'badge-success' : b.status === 'HARVESTING' ? 'badge-warning' : 'badge-neutral'}`}>{b.status.toLowerCase()}</span>
           </p>
+        </div>
+        <div className="flex gap-2 flex-wrap">
+          <a href={`/api/batches/${b.id}/export`} download className="btn-secondary text-sm">Export CSV Log</a>
+          <Link href={`/batches/${b.id}/lineage`} className="btn-secondary text-sm">Lineage / Sorting</Link>
         </div>
       </div>
 
@@ -55,9 +52,7 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
         <Link href={`/batches/${b.id}/log`} className="btn">Daily log</Link>
         <Link href={`/batches/${b.id}/growth`} className="btn-secondary">Growth check</Link>
         <Link href={`/batches/${b.id}/harvest`} className="btn-secondary">Record harvest</Link>
-        {b.status === 'ACTIVE' && (
-          <Link href={`/batches/${b.id}/transfer`} className="btn-secondary">Transfer fish</Link>
-        )}
+        <Link href={`/batches/${b.id}/transfer`} className="btn-secondary">Sort / Transfer</Link>
         <Link href={`/batches/${b.id}/closeout`} className="btn-secondary">Close-out</Link>
       </div>
 
@@ -68,15 +63,7 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
             <thead><tr><th>Date</th><th>Meal</th><th className="text-right">Feed (kg)</th><th className="text-right">pH</th><th className="text-right">TAN</th><th className="text-right">DO</th><th className="text-right">Deaths</th></tr></thead>
             <tbody>
               {b.logs.map(l => (
-                <tr key={l.id}>
-                  <td>{new Date(l.date).toLocaleDateString('en-GB')}</td>
-                  <td>{l.meal}</td>
-                  <td className="text-right">{l.feedActualKg ?? '—'}</td>
-                  <td className="text-right">{l.ph ?? '—'}</td>
-                  <td className="text-right">{l.tanMgL ?? '—'}</td>
-                  <td className="text-right">{l.doMgL ?? '—'}</td>
-                  <td className="text-right">{l.deaths}</td>
-                </tr>
+                <tr key={l.id}><td>{new Date(l.date).toLocaleDateString('en-GB')}</td><td>{l.meal}</td><td className="text-right">{l.feedActualKg ?? '—'}</td><td className="text-right">{l.ph ?? '—'}</td><td className="text-right">{l.tanMgL ?? '—'}</td><td className="text-right">{l.doMgL ?? '—'}</td><td className="text-right">{l.deaths}</td></tr>
               ))}
             </tbody>
           </table>
@@ -90,41 +77,10 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
             <thead><tr><th>Day</th><th className="text-right">Mean (g)</th><th className="text-right">SD</th><th className="text-right">Sample</th></tr></thead>
             <tbody>
               {b.checks.map(c => (
-                <tr key={c.id}>
-                  <td>{c.dayNumber}</td>
-                  <td className="text-right">{c.meanWeightG.toFixed(0)}</td>
-                  <td className="text-right">{c.sdG?.toFixed(1) ?? '—'}</td>
-                  <td className="text-right">{c.sampleSize}</td>
-                </tr>
+                <tr key={c.id}><td>{c.dayNumber}</td><td className="text-right">{c.meanWeightG.toFixed(0)}</td><td className="text-right">{c.sdG?.toFixed(1) ?? '—'}</td><td className="text-right">{c.sampleSize}</td></tr>
               ))}
             </tbody>
           </table>
-        )}
-      </section>
-
-      <section className="card p-5">
-        <div className="flex justify-between items-center mb-3">
-          <h2 className="font-semibold text-slate-900">Tasks for this batch ({tasks.length})</h2>
-          <Link href={`/tasks?pond=${b.pondId}`} className="btn-sm">View all</Link>
-        </div>
-        {tasks.length === 0 ? (
-          <p className="text-sm text-slate-500">No tasks linked to this batch.</p>
-        ) : (
-          <ul className="space-y-1">
-            {tasks.map(t => (
-              <li key={t.id} className="flex items-center justify-between text-sm">
-                <Link href={`/tasks/${t.id}`} className="hover:text-teal-700 truncate">
-                  {t.title}
-                </Link>
-                <div className="flex items-center gap-2 whitespace-nowrap ml-2">
-                  <span className="text-xs text-slate-500">
-                    {new Date(t.dueAt).toLocaleString('en-GB', { timeZone: 'Africa/Lagos', day: 'numeric', month: 'short' })}
-                  </span>
-                  <StatusBadgeSmall status={t.status} />
-                </div>
-              </li>
-            ))}
-          </ul>
         )}
       </section>
 
@@ -143,15 +99,4 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
       )}
     </div>
   );
-}
-
-function StatusBadgeSmall({ status }: { status: string }) {
-  const map: Record<string, string> = {
-    PENDING: 'badge-neutral',
-    OVERDUE: 'badge-danger',
-    IN_PROGRESS: 'badge-info',
-    COMPLETED: 'badge-success',
-    SKIPPED: 'badge-warning',
-  };
-  return <span className={map[status] ?? 'badge-neutral'}>{status.toLowerCase()}</span>;
 }
