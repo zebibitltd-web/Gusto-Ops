@@ -1,10 +1,26 @@
 import { Ratelimit } from '@upstash/ratelimit';
 import { Redis } from '@upstash/redis';
 
-const redis = Redis.fromEnv();
+let redis: Redis | null = null;
 const limiters = new Map<string, Ratelimit>();
 
-function limiterFor(limit: number, windowMs: number): Ratelimit {
+function getLimiter(limit: number, windowMs: number): Ratelimit | null {
+  const url = process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+
+  if (!url || !token) {
+    return null;
+  }
+
+  if (!redis) {
+    try {
+      redis = new Redis({ url, token });
+    } catch (e) {
+      console.error('[rate-limit] Failed to initialize Upstash Redis', e);
+      return null;
+    }
+  }
+
   const key = `${limit}:${windowMs}`;
   let l = limiters.get(key);
   if (!l) {
@@ -24,6 +40,19 @@ export async function rateLimit(
   limit: number,
   windowMs: number,
 ): Promise<{ ok: boolean; remaining: number }> {
-  const result = await limiterFor(limit, windowMs).limit(key);
-  return { ok: result.success, remaining: result.remaining };
+  const limiter = getLimiter(limit, windowMs);
+  
+  if (!limiter) {
+    // Fail open if Upstash is not configured
+    return { ok: true, remaining: limit };
+  }
+  
+  try {
+    const result = await limiter.limit(key);
+    return { ok: result.success, remaining: result.remaining };
+  } catch (e) {
+    console.error('[rate-limit] Redis error', e);
+    // Fail open if Redis is down
+    return { ok: true, remaining: limit };
+  }
 }
