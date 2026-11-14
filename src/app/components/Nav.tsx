@@ -3,6 +3,7 @@ import { auth } from '@/auth';
 import { OfflineBadge } from './OfflineBadge';
 import { CheckInButton } from './CheckInButton';
 import { UserMenu } from './UserMenu';
+import { NotificationBell } from './NotificationBell';
 
 export async function Nav() {
   const session = await auth();
@@ -32,6 +33,7 @@ export async function Nav() {
 
         <div className="ml-auto flex items-center gap-3 shrink-0">
           {isHand && <CheckInButton />}
+          <NotificationBell />
           <OfflineBadge />
           <UserMenu user={session.user as any} />
         </div>

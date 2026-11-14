@@ -6,9 +6,8 @@ import { submitLog } from '@/server/services/daily-log.service';
 export const runtime = 'nodejs';
 
 const schema = z.object({
-  batchId: z.string(),
-  date: z.string(),
-  meal: z.enum(['AM', 'PM']),
+  batchId: z.string(), date: z.string(), meal: z.enum(['AM', 'PM']),
+  feedProductId: z.string().optional(),
   feedActualKg: z.number().nonnegative().max(100),
   ph: z.number().min(0).max(14).optional(),
   tanMgL: z.number().nonnegative().max(100).optional(),
@@ -22,10 +21,8 @@ const schema = z.object({
 export async function POST(req: Request) {
   const scope = await getSessionScope();
   if (!scope) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-
   const p = schema.safeParse(await req.json().catch(() => null));
   if (!p.success) return NextResponse.json({ error: p.error.issues[0].message }, { status: 400 });
-
   try {
     const data = await submitLog(p.data, scope.userId, scope.siteIds);
     return NextResponse.json(data);

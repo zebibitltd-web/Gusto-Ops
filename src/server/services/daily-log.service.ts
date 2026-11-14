@@ -7,6 +7,7 @@ import { raiseAlerts } from './alerts.service';
 
 export interface LogInput {
   batchId: string; date: string; meal: 'AM' | 'PM';
+  feedProductId?: string;
   feedActualKg: number; ph?: number; tanMgL?: number; doMgL?: number; flowHp?: number;
   deaths: number; notes?: string; photoUrl?: string;
 }
@@ -21,18 +22,15 @@ export async function submitLog(input: LogInput, userId: string, siteIds: string
   const baseline = await getBatchBaseline(input.batchId);
   if (!baseline) throw Object.assign(new Error('Batch not found'), { status: 404 });
   if (!baseline.hasBaseline && baseline.dayNumber > 7) {
-    throw Object.assign(
-      new Error(`Batch stocked ${baseline.dayNumber} days ago has no baseline. Complete onboarding first.`),
-      { status: 428 },
-    );
+    throw Object.assign(new Error(`Batch stocked ${baseline.dayNumber} days ago has no baseline.`), { status: 428 });
   }
 
-  // E2 Fix: Calculate death delta so editing a log doesn't double-subtract
   const existing = await prisma.dailyLog.findUnique({
     where: { batchId_date_meal: { batchId: input.batchId, date: new Date(input.date), meal: input.meal } },
-    select: { deaths: true },
+    select: { deaths: true, feedActualKg: true, feedProductId: true },
   });
   const priorDeaths = existing?.deaths ?? 0;
+  const priorFeed = existing?.feedActualKg ?? 0;
   const deathDelta = input.deaths - priorDeaths;
   const survivorsAfterToday = Math.max(baseline.survivors - deathDelta, 0);
 
@@ -40,26 +38,45 @@ export async function submitLog(input: LogInput, userId: string, siteIds: string
   const plan = plannedFeedForDay(day);
   const feedTarget = input.meal === 'AM' ? plan.amKg : plan.pmKg;
 
-  const log = await prisma.dailyLog.upsert({
-    where: { batchId_date_meal: { batchId: input.batchId, date: new Date(input.date), meal: input.meal } },
-    create: {
-      batchId: input.batchId, date: new Date(input.date), meal: input.meal,
-      pelletSizeMm: plan.pelletMm, feedTargetKg: feedTarget, feedActualKg: input.feedActualKg,
-      ph: input.ph ?? null, tanMgL: input.tanMgL ?? null, doMgL: input.doMgL ?? null,
-      flowHp: input.flowHp ?? null, deaths: input.deaths, notes: input.notes ?? null,
-      photoUrl: input.photoUrl ?? null, enteredById: userId, syncedAt: new Date(),
-    },
-    update: {
-      feedActualKg: input.feedActualKg, ph: input.ph ?? null, tanMgL: input.tanMgL ?? null,
-      doMgL: input.doMgL ?? null, flowHp: input.flowHp ?? null, deaths: input.deaths,
-      notes: input.notes ?? null, photoUrl: input.photoUrl ?? null, syncedAt: new Date(),
-    },
+  const log = await prisma.$transaction(async (tx) => {
+    const l = await tx.dailyLog.upsert({
+      where: { batchId_date_meal: { batchId: input.batchId, date: new Date(input.date), meal: input.meal } },
+      create: {
+        batchId: input.batchId, date: new Date(input.date), meal: input.meal,
+        pelletSizeMm: plan.pelletMm, feedTargetKg: feedTarget, feedActualKg: input.feedActualKg,
+        feedProductId: input.feedProductId ?? null,
+        ph: input.ph ?? null, tanMgL: input.tanMgL ?? null, doMgL: input.doMgL ?? null,
+        flowHp: input.flowHp ?? null, deaths: input.deaths, notes: input.notes ?? null,
+        photoUrl: input.photoUrl ?? null, enteredById: userId, syncedAt: new Date(),
+      },
+      update: {
+        feedActualKg: input.feedActualKg, ph: input.ph ?? null, tanMgL: input.tanMgL ?? null,
+        doMgL: input.doMgL ?? null, flowHp: input.flowHp ?? null, deaths: input.deaths,
+        notes: input.notes ?? null, photoUrl: input.photoUrl ?? null, syncedAt: new Date(),
+        feedProductId: input.feedProductId ?? null,
+      },
+    });
+
+    if (existing?.feedProductId && existing.feedProductId !== input.feedProductId) {
+      await tx.feedProduct.update({
+        where: { id: existing.feedProductId },
+        data: { stockKg: { increment: priorFeed } },
+      });
+    }
+
+    if (input.feedProductId) {
+      const adjustAmount = (existing?.feedProductId === input.feedProductId) ? (input.feedActualKg - priorFeed) : input.feedActualKg;
+      if (adjustAmount !== 0) {
+        await tx.feedProduct.update({
+          where: { id: input.feedProductId },
+          data: { stockKg: { decrement: adjustAmount } },
+        });
+      }
+    }
+    return l;
   });
 
-  const drafts = evaluateWater(
-    { ph: input.ph, tanMgL: input.tanMgL, doMgL: input.doMgL },
-    day, input.deaths, survivorsAfterToday,
-  );
+  const drafts = evaluateWater({ ph: input.ph, tanMgL: input.tanMgL, doMgL: input.doMgL }, day, input.deaths, survivorsAfterToday);
   await raiseAlerts(input.batchId, drafts, { pondCode: batch.pond.code });
   await audit('DailyLog', log.id, 'upsert', userId, null, log);
 
