@@ -20,6 +20,7 @@ const feedSchema = z.object({
   pelletSizeMm: z.number().positive(),
   kgPerBag: z.number().positive(),
   costPerKg: z.number().nonnegative(),
+  stockKg: z.number().nonnegative(),
 });
 
 export async function createFeedProduct(input: unknown): Promise<ActionResult<{ id: string }>> {
@@ -28,9 +29,9 @@ export async function createFeedProduct(input: unknown): Promise<ActionResult<{ 
   const p = feedSchema.safeParse(input);
   if (!p.success) return err('validation', p.error.issues[0].message);
   try {
-    const f = await prisma.feedProduct.create({ data: { farmId: g.farmId, ...p.data, stockKg: 0 } });
+    const f = await prisma.feedProduct.create({ data: { farmId: g.farmId, ...p.data } });
     await audit('FeedProduct', f.id, 'create', g.userId, null, f);
-    revalidatePath('/admin/feed-products'); revalidatePath('/inputs');
+    revalidatePath('/admin/feed-products'); revalidatePath('/inputs'); revalidatePath('/batches/new');
     return ok({ id: f.id });
   } catch (e: any) { return err('db_error', 'Internal error'); }
 }

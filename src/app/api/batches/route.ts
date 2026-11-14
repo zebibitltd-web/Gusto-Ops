@@ -1,4 +1,3 @@
-import { apiError } from '@/lib/api-error';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getSessionScope } from '@/lib/sites';
@@ -11,8 +10,7 @@ const schema = z.object({
   stockingDate: z.string(),
   fingerlingsStocked: z.number().int().positive(),
   avgStartWeightG: z.number().positive(),
-  feedBrand: z.string().min(1),
-  proteinPct: z.number().min(0).max(100),
+  feedProductId: z.string(),
   parentBatchId: z.string().optional(),
 });
 
@@ -27,7 +25,7 @@ export async function POST(req: Request) {
   try {
     const data = await createBatch(p.data, scope.userId, scope.siteIds);
     return NextResponse.json(data);
-  } catch (e) {
-    return apiError(e);
+  } catch (e: any) {
+    return NextResponse.json({ error: e.message }, { status: e.status ?? 500 });
   }
 }
