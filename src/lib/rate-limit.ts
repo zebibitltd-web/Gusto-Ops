@@ -1,13 +1,29 @@
-const buckets = new Map<string, { count: number; resetAt: number }>();
+import { Ratelimit } from '@upstash/ratelimit';
+import { Redis } from '@upstash/redis';
 
-export function rateLimit(key: string, limit: number, windowMs: number) {
-  const now = Date.now();
-  const b = buckets.get(key);
-  if (!b || b.resetAt < now) {
-    buckets.set(key, { count: 1, resetAt: now + windowMs });
-    return { ok: true, remaining: limit - 1 };
+const redis = Redis.fromEnv();
+const limiters = new Map<string, Ratelimit>();
+
+function limiterFor(limit: number, windowMs: number): Ratelimit {
+  const key = `${limit}:${windowMs}`;
+  let l = limiters.get(key);
+  if (!l) {
+    l = new Ratelimit({
+      redis,
+      limiter: Ratelimit.slidingWindow(limit, `${windowMs} ms`),
+      analytics: false,
+      prefix: 'rl',
+    });
+    limiters.set(key, l);
   }
-  if (b.count >= limit) return { ok: false, remaining: 0 };
-  b.count++;
-  return { ok: true, remaining: limit - b.count };
+  return l;
+}
+
+export async function rateLimit(
+  key: string,
+  limit: number,
+  windowMs: number,
+): Promise<{ ok: boolean; remaining: number }> {
+  const result = await limiterFor(limit, windowMs).limit(key);
+  return { ok: result.success, remaining: result.remaining };
 }

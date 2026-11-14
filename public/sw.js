@@ -35,7 +35,6 @@ self.addEventListener('fetch', e => {
   if (url.pathname.startsWith('/api/')) return;
   if (url.pathname.startsWith('/_next/')) return;
 
-  // Navigation: network-only, offline page on failure. Never cache HTML.
   if (e.request.mode === 'navigate') {
     e.respondWith(
       fetch(e.request).catch(() =>
@@ -45,7 +44,6 @@ self.addEventListener('fetch', e => {
     return;
   }
 
-  // Static assets: network-first, cache as fallback
   e.respondWith(
     fetch(e.request)
       .then(r => {

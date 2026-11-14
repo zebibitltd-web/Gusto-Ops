@@ -16,6 +16,9 @@
   },
   "dependencies": {
     "@prisma/client": "6.19.3",
+    "@upstash/ratelimit": "^2.2.1",
+    "@upstash/redis": "^1.41.0",
+    "@vercel/functions": "^3.11.3",
     "bcryptjs": "3.0.2",
     "dotenv": "16.4.5",
     "idb": "8.0.3",

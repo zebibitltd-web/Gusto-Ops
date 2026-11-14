@@ -2,22 +2,13 @@ import { prisma } from '@/lib/prisma';
 import { getProvider } from '@/lib/whatsapp';
 import { TEMPLATES, type TemplateKey } from '@/lib/whatsapp/templates';
 
-export async function enqueueText(
-  to: string,
-  body: string,
-  meta?: { userId?: string; batchId?: string; alertId?: string },
-) {
+export async function enqueueText(to: string, body: string, meta?: { userId?: string; batchId?: string; alertId?: string }) {
   return prisma.whatsAppMessage.create({
     data: { toPhone: to, kind: 'text', body, payload: meta ?? {}, ...meta },
   });
 }
 
-export async function enqueueTemplate(
-  to: string,
-  key: TemplateKey,
-  params: string[],
-  meta?: { userId?: string; batchId?: string; alertId?: string },
-) {
+export async function enqueueTemplate(to: string, key: TemplateKey, params: string[], meta?: { userId?: string; batchId?: string; alertId?: string }) {
   return prisma.whatsAppMessage.create({
     data: {
       toPhone: to, kind: 'template', templateName: TEMPLATES[key].name,
@@ -30,10 +21,23 @@ export async function drainQueue(limit = 25) {
   const provider = getProvider();
   if (!provider) return { sent: 0, failed: 0, skipped: 'no-provider' as const };
 
-  const due = await prisma.whatsAppMessage.findMany({
-    where: { status: 'QUEUED', direction: 'OUTBOUND', nextRetryAt: { lte: new Date() } },
-    orderBy: { createdAt: 'asc' }, take: limit,
-  });
+  // SKIP LOCKED prevents duplicate sends if two drainQueue calls run concurrently
+  const due = await prisma.$queryRaw<Array<{
+    id: string; toPhone: string; kind: string; templateName: string | null;
+    body: string; payload: unknown; attempts: number;
+  }>>`
+    UPDATE "WhatsAppMessage" wm
+    SET "nextRetryAt" = NOW() + INTERVAL '5 minutes'
+    FROM (
+      SELECT id FROM "WhatsAppMessage"
+      WHERE status = 'QUEUED' AND direction = 'OUTBOUND' AND "nextRetryAt" <= NOW()
+      ORDER BY "createdAt" ASC
+      LIMIT ${limit}
+      FOR UPDATE SKIP LOCKED
+    ) sub
+    WHERE wm.id = sub.id
+    RETURNING wm.id, wm."toPhone", wm.kind, wm."templateName", wm.body, wm.payload, wm.attempts
+  `;
 
   let sent = 0, failed = 0;
   for (const m of due) {

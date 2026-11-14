@@ -3,10 +3,7 @@ import { uploadToCloudinary } from '@/lib/storage/cloudinary-client';
 
 let flushing = false;
 
-export async function enqueueWithKey(
-  endpoint: string, body: unknown, idempotencyKey: string,
-  photo?: { blob: Blob; fieldName: string },
-): Promise<OutboxEntry> {
+export async function enqueueWithKey(endpoint: string, body: unknown, idempotencyKey: string, photo?: { blob: Blob; fieldName: string }): Promise<OutboxEntry> {
   const db = await getDB();
   let photoBlobId: string | undefined;
   if (photo) {
@@ -35,7 +32,17 @@ export async function remove(id: string) {
 export async function markFailed(id: string, error: string) {
   const db = await getDB();
   const e = await db.get('outbox', id);
-  if (e) { e.attempts++; e.lastError = error; await db.put('outbox', e); }
+  if (!e) return;
+  e.attempts++;
+  e.lastError = error;
+  const permanent = /^HTTP 4\d{2}$/.test(error) || e.attempts >= 5;
+  if (permanent) {
+    await db.delete('outbox', id);
+    if (e.photoBlobId) await db.delete('photos', e.photoBlobId);
+    console.warn('[offline] dropped permanently failed item', e);
+  } else {
+    await db.put('outbox', e);
+  }
 }
 
 export async function flush(): Promise<{ sent: number; failed: number; skipped?: boolean }> {

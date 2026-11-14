@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import { type AlertDraft } from '@/lib/automation/alerts';
 import { enqueueTemplate } from './whatsapp.service';
+import { waitUntil } from '@vercel/functions';
 
 export async function raiseAlerts(
   batchId: string,
@@ -29,11 +30,10 @@ export async function raiseAlerts(
   for (const d of drafts) {
     const alert = await prisma.alert.create({ data: { batchId, ...d } });
     for (const u of recipients) {
-      // A4 Fix: Create AlertDelivery first to prevent duplicate enqueueing under race conditions
       const delivery = await prisma.alertDelivery.create({
         data: { alertId: alert.id, channel: 'whatsapp', recipient: u.whatsappPhone!, status: 'QUEUED' },
       }).catch((e: any) => {
-        if (e.code === 'P2002') return null; // Already delivered by another worker
+        if (e.code === 'P2002') return null;
         throw e;
       });
       
@@ -48,8 +48,11 @@ export async function raiseAlerts(
   }
 
   if (anyQueued) {
-    void import('./whatsapp.service')
-      .then(m => m.drainQueue(20))
-      .catch(() => {});
+    // waitUntil ensures Vercel doesn't kill the function before drainQueue finishes
+    waitUntil(
+      import('./whatsapp.service')
+        .then(m => m.drainQueue(20))
+        .catch(() => {})
+    );
   }
 }

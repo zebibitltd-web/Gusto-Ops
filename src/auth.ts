@@ -15,8 +15,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const pin = String(c?.pin ?? '');
         if (!phone || !pin) return null;
 
-        const { ok } = rateLimit(`login:${phone}`, 5, 60_000);
-        if (!ok) return null;
+        const ip = (c?.headers?.get?.('x-forwarded-for') ?? '').split(',')[0].trim() || 'unknown';
+
+        const [phoneOk, ipOk] = await Promise.all([
+          rateLimit(`login:ph:${phone}`, 5, 60_000),
+          rateLimit(`login:ip:${ip}`, 20, 60_000),
+        ]);
+        if (!phoneOk.ok || !ipOk.ok) return null;
 
         const user = await prisma.user.findUnique({ where: { phone } });
         if (!user || !user.active) return null;
