@@ -190,6 +190,8 @@ model DailyLog {
   pelletSizeMm  Float
   feedTargetKg  Float
   feedActualKg  Float?
+  feedProductId String?
+  feedProduct   FeedProduct? @relation(fields: [feedProductId], references: [id])
   flowHp        Float?
   ph            Float?
   tanMgL        Float?
@@ -361,12 +363,14 @@ model FeedProduct {
   farmId     String
   farm       Farm   @relation(fields: [farmId], references: [id])
   name       String
+  brand      String @default("Generic")
   proteinPct Float
   kgPerBag   Float
   costPerKg  Float
   stockKg    Float  @default(0)
-  pelletSizeMm   Float?
+  pelletSizeMm Float @default(0)
   inputReceipts  InputReceipt[]
+  dailyLogs      DailyLog[]
 }
 
 enum VendorType {
