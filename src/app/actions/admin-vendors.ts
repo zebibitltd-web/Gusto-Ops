@@ -13,16 +13,33 @@ async function requireManagerOrOwner(): Promise<{ error: 'unauthorized' | 'forbi
   return { userId: session.user.id, farmId: session.user.farmId };
 }
 
+const vendorSchema = z.object({
+  name: z.string().min(1).max(120),
+  type: z.enum(['FINGERLING_SUPPLIER', 'FEED_SUPPLIER', 'MEDICATION', 'CHEMICALS', 'EQUIPMENT', 'TRANSPORT', 'ICE_PACKAGING', 'OTHER']),
+  phone: z.string().max(30).optional(),
+});
+
 export async function createVendor(input: unknown): Promise<ActionResult<{ id: string }>> {
   const g = await requireManagerOrOwner();
   if ('error' in g) return err(g.error, 'Manager or Owner only');
-  const p = z.object({ name: z.string().min(1).max(120), type: z.enum(['FINGERLING_SUPPLIER', 'FEED_SUPPLIER', 'MEDICATION', 'CHEMICALS', 'EQUIPMENT', 'TRANSPORT', 'ICE_PACKAGING', 'OTHER']), phone: z.string().max(30).optional() }).safeParse(input);
+  const p = vendorSchema.safeParse(input);
   if (!p.success) return err('validation', p.error.issues[0].message);
   try {
-    const vendor = await prisma.vendor.create({ data: { farmId: g.farmId, ...p.data, active: true } });
+    const vendor = await prisma.vendor.create({ data: { farmId: g.farmId, ...p.data, phone: p.data.phone || null, active: true } });
     await audit('Vendor', vendor.id, 'create', g.userId, null, { name: p.data.name });
     revalidatePath('/admin/vendors');
     return ok({ id: vendor.id });
+  } catch (e: any) { return err('db_error', 'Internal error'); }
+}
+
+export async function updateVendor(input: { vendorId: string, name: string, type: any, phone?: string }): Promise<ActionResult<{ id: string }>> {
+  const g = await requireManagerOrOwner();
+  if ('error' in g) return err(g.error, 'Manager or Owner only');
+  try {
+    await prisma.vendor.update({ where: { id: input.vendorId, farmId: g.farmId }, data: { name: input.name, type: input.type, phone: input.phone || null } });
+    await audit('Vendor', input.vendorId, 'update', g.userId, null, input);
+    revalidatePath('/admin/vendors');
+    return ok({ id: input.vendorId });
   } catch (e: any) { return err('db_error', 'Internal error'); }
 }
 

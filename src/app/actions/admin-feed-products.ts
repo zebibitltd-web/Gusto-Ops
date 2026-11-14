@@ -13,16 +13,36 @@ async function requireManagerOrOwner(): Promise<{ error: 'unauthorized' | 'forbi
   return { userId: session.user.id, farmId: session.user.farmId };
 }
 
+const feedSchema = z.object({
+  name: z.string().min(1).max(120),
+  brand: z.string().min(1).max(80),
+  proteinPct: z.number().min(0).max(100),
+  pelletSizeMm: z.number().positive(),
+  kgPerBag: z.number().positive(),
+  costPerKg: z.number().nonnegative(),
+});
+
 export async function createFeedProduct(input: unknown): Promise<ActionResult<{ id: string }>> {
   const g = await requireManagerOrOwner();
   if ('error' in g) return err(g.error, 'Manager or Owner only');
-  const p = z.object({ name: z.string().min(1).max(120), brand: z.string().min(1).max(80), proteinPct: z.number().min(0).max(100), pelletSizeMm: z.number().positive(), kgPerBag: z.number().positive(), costPerKg: z.number().nonnegative(), stockKg: z.number().nonnegative().default(0) }).safeParse(input);
+  const p = feedSchema.safeParse(input);
   if (!p.success) return err('validation', p.error.issues[0].message);
   try {
-    const f = await prisma.feedProduct.create({ data: { farmId: g.farmId, ...p.data } });
+    const f = await prisma.feedProduct.create({ data: { farmId: g.farmId, ...p.data, stockKg: 0 } });
     await audit('FeedProduct', f.id, 'create', g.userId, null, f);
     revalidatePath('/admin/feed-products'); revalidatePath('/inputs');
     return ok({ id: f.id });
+  } catch (e: any) { return err('db_error', 'Internal error'); }
+}
+
+export async function updateFeedProduct(input: { feedProductId: string, name: string, brand: string, proteinPct: number, pelletSizeMm: number, kgPerBag: number, costPerKg: number }): Promise<ActionResult<{ id: string }>> {
+  const g = await requireManagerOrOwner();
+  if ('error' in g) return err(g.error, 'Manager or Owner only');
+  try {
+    await prisma.feedProduct.update({ where: { id: input.feedProductId, farmId: g.farmId }, data: input });
+    await audit('FeedProduct', input.feedProductId, 'update', g.userId, null, input);
+    revalidatePath('/admin/feed-products');
+    return ok({ id: input.feedProductId });
   } catch (e: any) { return err('db_error', 'Internal error'); }
 }
 

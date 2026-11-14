@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { createUser, toggleUserActive, resetUserPin, changeUserRole, updateUser, deleteUser } from '@/app/actions/admin-users';
 import { useRouter } from 'next/navigation';
 
-export function UsersClient({ users, sites }: { users: any[], sites: any[] }) {
+export function UsersClient({ users, sites, currentUserId }: { users: any[], sites: any[], currentUserId: string }) {
   const router = useRouter();
   const [form, setForm] = useState({ name: '', phone: '', role: 'FARM_HAND', pin: '', siteId: sites[0]?.id || '', whatsappPhone: '' });
   const [busy, setBusy] = useState(false);
@@ -52,25 +52,39 @@ export function UsersClient({ users, sites }: { users: any[], sites: any[] }) {
         <table className="data-table">
           <thead><tr><th>Name</th><th>Phone</th><th>Role</th><th>Site</th><th>Status</th><th className="text-right">Actions</th></tr></thead>
           <tbody>
-            {users.map(u => (
-              <tr key={u.id}>
-                <td className="font-medium text-slate-900">{u.name}</td>
-                <td>{u.phone}</td>
-                <td>
-                  <select defaultValue={u.role} onChange={(e) => changeUserRole({ userId: u.id, role: e.target.value as any })} className="bg-transparent text-sm font-medium border-none focus:ring-0 cursor-pointer hover:bg-slate-100 rounded p-1">
-                    <option value="OWNER">OWNER</option><option value="MANAGER">MANAGER</option><option value="FARM_HAND">FARM_HAND</option>
-                  </select>
-                </td>
-                <td>{u.site.name}</td>
-                <td><span className={`badge ${u.active ? 'badge-success' : 'badge-danger'}`}>{u.active ? 'Active' : 'Inactive'}</span></td>
-                <td className="text-right space-x-2 whitespace-nowrap">
-                  <button onClick={() => handleEdit(u.id, u.name, u.siteId, u.whatsappPhone)} className="text-xs text-sky-600 hover:underline">Edit</button>
-                  <button onClick={() => toggleUserActive({ userId: u.id, active: !u.active })} className="text-xs text-amber-600 hover:underline">{u.active ? 'Deactivate' : 'Activate'}</button>
-                  <button onClick={() => resetUserPin({ userId: u.id, newPin: prompt('Enter new PIN') || '' })} className="text-xs text-teal-600 hover:underline">Reset PIN</button>
-                  <button onClick={() => handleDelete(u.id)} className="text-xs text-rose-600 hover:underline">Delete</button>
-                </td>
-              </tr>
-            ))}
+            {users.map(u => {
+              const isSelf = u.id === currentUserId;
+              return (
+                <tr key={u.id}>
+                  <td className="font-medium text-slate-900">{u.name} {isSelf && <span className="text-xs text-teal-600">(You)</span>}</td>
+                  <td>{u.phone}</td>
+                  <td>
+                    <select
+                      defaultValue={u.role}
+                      disabled={isSelf}
+                      onChange={(e) => changeUserRole({ userId: u.id, role: e.target.value as any })}
+                      className="bg-transparent text-sm font-medium border-none focus:ring-0 cursor-pointer hover:bg-slate-100 rounded p-1 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <option value="OWNER">OWNER</option>
+                      <option value="MANAGER">MANAGER</option>
+                      <option value="FARM_HAND">FARM_HAND</option>
+                    </select>
+                  </td>
+                  <td>{u.site.name}</td>
+                  <td><span className={`badge ${u.active ? 'badge-success' : 'badge-danger'}`}>{u.active ? 'Active' : 'Inactive'}</span></td>
+                  <td className="text-right space-x-2 whitespace-nowrap">
+                    <button onClick={() => handleEdit(u.id, u.name, u.siteId, u.whatsappPhone)} className="text-xs text-sky-600 hover:underline">Edit</button>
+                    {!isSelf && (
+                      <>
+                        <button onClick={() => toggleUserActive({ userId: u.id, active: !u.active })} className="text-xs text-amber-600 hover:underline">{u.active ? 'Deactivate' : 'Activate'}</button>
+                        <button onClick={() => resetUserPin({ userId: u.id, newPin: prompt('Enter new PIN') || '' })} className="text-xs text-teal-600 hover:underline">Reset PIN</button>
+                        <button onClick={() => handleDelete(u.id)} className="text-xs text-rose-600 hover:underline">Delete</button>
+                      </>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
