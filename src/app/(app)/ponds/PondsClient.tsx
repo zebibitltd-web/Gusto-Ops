@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { createPond } from '@/app/actions/admin-farms';
+import { createPond, deletePond } from '@/app/actions/admin-farms';
 import { useRouter } from 'next/navigation';
 
 export function PondsClient({ sites }: { sites: any[] }) {
@@ -47,6 +47,7 @@ export function PondsClient({ sites }: { sites: any[] }) {
                 <div>
                   <div className="font-medium text-slate-900">{p.code}</div>
                   <div className="text-xs text-slate-500">{p.lengthFt}x{p.widthFt}x{p.depthFt} ft</div>
+                  {p.batches.length === 0 && <button onClick={() => deletePond(p.id)} className="text-xs text-rose-500 hover:underline mt-1">Delete</button>}
                 </div>
                 <span className={`badge ${p.batches.length > 0 ? 'badge-warning' : 'badge-success'}`}>
                   {p.batches.length > 0 ? 'Stocked' : 'Empty'}

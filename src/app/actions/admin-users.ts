@@ -60,7 +60,6 @@ export async function createUser(input: unknown): Promise<ActionResult<{ id: str
   }
 }
 
-// (Keep the rest of the file untouched)
 export async function toggleUserActive(input: { userId: string; active: boolean }): Promise<ActionResult<{ id: string }>> {
   const g = await requireOwner();
   if ('error' in g) return err(g.error, 'Owner only');
@@ -86,6 +85,25 @@ export async function resetUserPin(input: { userId: string; newPin: string }): P
     await prisma.user.update({ where: { id: p.data.userId, farmId: g.farmId }, data: { pinHash, mustChangePin: true } });
     await audit('User', p.data.userId, 'reset_pin', g.userId, null, null);
     return ok({ id: p.data.userId });
+  } catch (e: any) {
+    if (e.code === 'P2025') return err('not_found', 'User not found');
+    return err('db_error', 'Internal error');
+  }
+}
+
+export async function changeUserRole(input: { userId: string, role: 'OWNER' | 'MANAGER' | 'FARM_HAND' }): Promise<ActionResult<{ id: string }>> {
+  const g = await requireOwner();
+  if ('error' in g) return err(g.error, 'Owner only');
+  if (input.userId === g.userId) return err('forbidden', 'Cannot change your own role');
+
+  try {
+    const user = await prisma.user.update({
+      where: { id: input.userId, farmId: g.farmId },
+      data: { role: input.role },
+    });
+    await audit('User', user.id, 'change_role', g.userId, null, { role: input.role });
+    revalidatePath('/admin/users');
+    return ok({ id: user.id });
   } catch (e: any) {
     if (e.code === 'P2025') return err('not_found', 'User not found');
     return err('db_error', 'Internal error');
