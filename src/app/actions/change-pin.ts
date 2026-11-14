@@ -20,7 +20,6 @@ export async function changePin(input: unknown): Promise<ActionResult<{ ok: true
   const session = await auth();
   if (!session?.user) return err('unauthorized', 'Sign in required');
 
-  // Rate limit to prevent brute-force of current PIN via stolen session
   const { ok: rlOk } = await rateLimit(`chpin:${session.user.id}`, 5, 60_000);
   if (!rlOk) return err('rate_limited', 'Too many attempts — try again in 60 seconds');
 

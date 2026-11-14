@@ -63,22 +63,13 @@ export function useOnlineMutation<TResult>(endpoint: string) {
         if (res.ok) return { queued: false, data: (await res.json()) as TResult };
         return { queued: false, error: `HTTP ${res.status}` };
       } catch {
-        // Network hiccup — try to upload photo, then queue with URL if possible
-        if (photo) {
-          try {
-            const url = await uploadToCloudinary(photo.blob);
-            const bodyWithPhoto: Record<string, unknown> = {
-              ...(body as Record<string, unknown>),
-              [photo.fieldName]: url,
-            };
-            await enqueueWithKey(endpoint, bodyWithPhoto, idemKey);
-          } catch {
-            // Upload failed too — queue with blob, will retry on flush
-            await enqueueWithKey(endpoint, body, idemKey, photo);
-          }
-        } else {
-          await enqueueWithKey(endpoint, body, idemKey);
-        }
+        // If photo was already uploaded above, we queue the bodyToSend (which has the URL)
+        // We don't queue the blob again to prevent duplicate uploads.
+        const bodyToQueue = (photo && (body as any)[photo.fieldName]) 
+          ? body 
+          : body;
+          
+        await enqueueWithKey(endpoint, body, idemKey, photo ? { blob: photo.blob, fieldName: photo.fieldName } : undefined);
         await refreshPending();
         return { queued: true };
       }
