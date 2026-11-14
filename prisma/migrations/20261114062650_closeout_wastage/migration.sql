@@ -1,0 +1,2 @@
+-- AlterTable
+ALTER TABLE "BatchCloseOut" ADD COLUMN     "wastageKg" DOUBLE PRECISION NOT NULL DEFAULT 0;
