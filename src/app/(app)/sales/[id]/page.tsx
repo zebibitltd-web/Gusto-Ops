@@ -4,6 +4,7 @@ import { notFound, redirect } from 'next/navigation';
 import { PaymentForm } from '@/app/components/forms/PaymentForm';
 import { getActiveNotices } from '@/lib/notices';
 import { SaleApprovalActions } from './SaleApprovalActions';
+import { InvoiceButton } from './InvoiceButton';
 
 export default async function SaleDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -16,6 +17,8 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
   });
   if (!s || !scope.siteIds.includes(s.batch.pond.siteId)) notFound();
 
+  const farm = await prisma.farm.findUnique({ where: { id: scope.farmId } });
+
   const outstanding = s.totalAmount - s.paidAmount;
   const footers = await getActiveNotices({ farmId: scope.farmId, type: 'INVOICE_FOOTER', roles: ['BUYER', 'OWNER', 'MANAGER'] as any }).catch(() => []);
 
@@ -26,18 +29,17 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
           <h1 className="page-title">{s.invoiceNo}</h1>
           <p className="page-subtitle">{s.buyer.name} · {new Date(s.date).toLocaleDateString('en-GB')}</p>
         </div>
-        <span className={`badge ${
-          s.status === 'PAID' ? 'badge-success' : 
-          s.status === 'OVERDUE' || s.status === 'REJECTED' ? 'badge-danger' : 
-          s.status === 'PENDING_APPROVAL' ? 'badge-info' : 'badge-warning'
-        }`}>
-          {s.status.toLowerCase().replace('_', ' ')}
-        </span>
+        <div className="flex items-center gap-3">
+          <span className={`badge ${
+            s.status === 'PAID' ? 'badge-success' : 
+            s.status === 'OVERDUE' || s.status === 'REJECTED' ? 'badge-danger' : 
+            s.status === 'PENDING_APPROVAL' ? 'badge-info' : 'badge-warning'
+          }`}>{s.status.toLowerCase().replace('_', ' ')}</span>
+          <InvoiceButton sale={s} farm={farm} />
+        </div>
       </div>
 
-      {s.status === 'PENDING_APPROVAL' && scope.role !== 'FARM_HAND' && (
-        <SaleApprovalActions saleId={s.id} />
-      )}
+      {s.status === 'PENDING_APPROVAL' && scope.role !== 'FARM_HAND' && <SaleApprovalActions saleId={s.id} />}
 
       {s.status === 'REJECTED' && (
         <div className="rounded-lg bg-rose-50 border border-rose-200 p-4 text-sm text-rose-800">
@@ -83,6 +85,12 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
 
       {s.status !== 'PENDING_APPROVAL' && s.status !== 'REJECTED' && outstanding > 0.01 && (
         <section><h2 className="font-semibold text-slate-900 mb-3">Record payment</h2><PaymentForm saleId={s.id} outstanding={outstanding} /></section>
+      )}
+
+      {footers.length > 0 && (
+        <section className="card p-5 text-xs text-slate-600">
+          {footers.map(f => <p key={f.id} className="whitespace-pre-wrap">{f.body}</p>)}
+        </section>
       )}
     </div>
   );

@@ -22,6 +22,7 @@ model Farm {
   notices        Notice[]
   messageTemplates MessageTemplate[]
   vendors        Vendor[]
+  expenses       Expense[]
 }
 
 model Site {
@@ -42,6 +43,7 @@ model Site {
   taskTemplates TaskTemplate[]
   memos         Memo[]
   attendance    AttendanceLog[]
+  expenses      Expense[]
   @@unique([farmId, code])
   @@index([farmId, active])
 }
@@ -104,6 +106,7 @@ model User {
   memosSent      Memo[]        @relation("MemoFrom")
   memosReceived  Memo[]        @relation("MemoTo")
   attendance     AttendanceLog[]
+  expenses       Expense[]
 }
 
 enum BatchStatus {
@@ -356,6 +359,22 @@ model CostRecord {
   note      String?
   date      DateTime
   createdAt DateTime @default(now())
+}
+
+model Expense {
+  id           String   @id @default(cuid())
+  farmId       String
+  farm         Farm     @relation(fields: [farmId], references: [id])
+  siteId       String?
+  site         Site?    @relation(fields: [siteId], references: [id])
+  category     String
+  amount       Float
+  note         String?
+  date         DateTime
+  recordedById String
+  recordedBy   User     @relation(fields: [recordedById], references: [id])
+  createdAt    DateTime @default(now())
+  @@index([farmId, date])
 }
 
 model FeedProduct {

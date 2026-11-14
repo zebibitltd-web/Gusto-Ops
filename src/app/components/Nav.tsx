@@ -28,6 +28,7 @@ export async function Nav() {
           <NavLink href="/tasks">Tasks</NavLink>
           {isManager && <NavLink href="/sales">Sales</NavLink>}
           {isManager && <NavLink href="/inputs">Inputs</NavLink>}
+          {isManager && <NavLink href="/expenses">Expenses</NavLink>}
           <NavLink href="/alerts">Alerts</NavLink>
         </nav>
 
