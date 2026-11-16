@@ -15,6 +15,13 @@ export function phaseForDay(day: number): Phase {
   return DEFAULT_PHASES.find(p => day >= p.startDay && day <= p.endDay) ?? DEFAULT_PHASES[DEFAULT_PHASES.length - 1];
 }
 
+// NEW: Centralized target weight logic
+export function targetWeightForDay(day: number): number {
+  const p = phaseForDay(day);
+  const t = Math.max(0, Math.min(1, (day - p.startDay) / Math.max(p.endDay - p.startDay, 1)));
+  return Math.round((p.startWeightG + t * (p.endWeightG - p.startWeightG)) * 10) / 10;
+}
+
 export function plannedFeedForDay(day: number) {
   const p = phaseForDay(day);
   const t = (day - p.startDay) / Math.max(p.endDay - p.startDay, 1);
