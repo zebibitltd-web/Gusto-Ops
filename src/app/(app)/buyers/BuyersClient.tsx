@@ -104,11 +104,11 @@ export function BuyersClient({ buyers }: { buyers: any[] }) {
                     <td className="font-medium text-slate-900 whitespace-nowrap">{b.name}</td>
                     <td className="capitalize">{b.type}</td>
                     <td>{b.phone || '—'}</td>
-                    <td className="text-right">₦{totalSpent.toLocaleString()}</td>
+                    <td className="text-right">₦{totalSpent.toLocaleString('en-US')}</td>
                     <td className={`text-right font-medium ${outstanding > 0 ? 'text-rose-600' : 'text-slate-500'}`}>
-                      ₦{outstanding.toLocaleString()}
+                      ₦{outstanding.toLocaleString('en-US')}
                     </td>
-                    <td className="text-right font-semibold text-slate-900">₦{b.creditLimit.toLocaleString()}</td>
+                    <td className="text-right font-semibold text-slate-900">₦{b.creditLimit.toLocaleString('en-US')}</td>
                     <td>
                       <span className={`badge ${b.active ? 'badge-success' : 'badge-danger'}`}>
                         {b.active ? 'Active' : 'Inactive'}
