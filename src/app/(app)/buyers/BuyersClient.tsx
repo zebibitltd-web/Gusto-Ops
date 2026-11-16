@@ -1,193 +1,72 @@
 'use client';
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { createBuyer, updateBuyerCredit } from '@/app/actions/buyers';
+import { useRouter } from 'next/navigation';
 
-interface BuyerRow {
-  id: string;
-  name: string;
-  type: string;
-  phone: string | null;
-  creditLimit: number;
-  saleCount: number;
-  totalSpent: number;
-  outstanding: number;
-  lastPurchaseAt: string | null;
-}
-
-const TYPES = ['wholesaler', 'retailer', 'restaurant', 'institution', 'consumer'] as const;
-
-export function BuyersClient({ buyers }: { buyers: BuyerRow[] }) {
+export function BuyersClient({ buyers }: { buyers: any[] }) {
   const router = useRouter();
-  const [show, setShow] = useState(buyers.length === 0);
-  const [form, setForm] = useState({
-    name: '',
-    type: 'wholesaler' as typeof TYPES[number],
-    phone: '',
-    creditLimit: '0',
-  });
-  const [msg, setMsg] = useState<string | null>(null);
+  const [form, setForm] = useState({ name: '', phone: '', type: 'wholesaler', creditLimit: '0' });
   const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
 
-  async function save(e: React.FormEvent) {
+  async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true); setMsg(null);
-    const res = await createBuyer({
-      name: form.name,
-      type: form.type,
-      phone: form.phone || undefined,
-      creditLimit: Number(form.creditLimit) || 0,
-    });
+    setBusy(true); setMsg('');
+    const res = await createBuyer({ ...form, creditLimit: Number(form.creditLimit) });
     setBusy(false);
-    if (!res.ok) {
-      setMsg(`Error: ${res.message}`);
-      return;
-    }
-    setMsg('Buyer created.');
-    setForm({ name: '', type: 'wholesaler', phone: '', creditLimit: '0' });
-    router.refresh();
+    if (!res.ok) setMsg(res.message);
+    else { setForm({ name: '', phone: '', type: 'wholesaler', creditLimit: '0' }); router.refresh(); }
   }
 
-  async function editCredit(buyer: BuyerRow) {
-    const input = prompt(`Credit limit for ${buyer.name} (₦):`, String(buyer.creditLimit));
-    if (input === null) return;
-    const n = Number(input);
-    if (isNaN(n) || n < 0) {
-      alert('Invalid amount');
-      return;
-    }
-    const res = await updateBuyerCredit({ buyerId: buyer.id, creditLimit: n });
-    if (!res.ok) alert(`Error: ${res.message}`);
-    else router.refresh();
+  async function handleEditCredit(id: string, currentLimit: number) {
+    const val = prompt('Enter new credit limit (₦):', String(currentLimit));
+    if (val === null) return;
+    const res = await updateBuyerCredit({ buyerId: id, creditLimit: Number(val) });
+    if (res.ok) router.refresh(); else alert(res.message);
   }
 
   return (
-    <div className="space-y-4">
-      {msg && (
-        <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800">
-          {msg}
+    <div className="space-y-6">
+      <form onSubmit={handleCreate} className="card p-5 space-y-3">
+        <h2 className="font-semibold text-slate-900">Add Buyer</h2>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <input required placeholder="Name" value={form.name} onChange={e => setForm({...form, name: e.target.value})} className="input" />
+          <input placeholder="Phone" value={form.phone} onChange={e => setForm({...form, phone: e.target.value})} className="input" />
+          <select value={form.type} onChange={e => setForm({...form, type: e.target.value})} className="input">
+            <option value="wholesaler">Wholesaler</option>
+            <option value="retailer">Retailer</option>
+            <option value="restaurant">Restaurant</option>
+            <option value="consumer">Consumer</option>
+          </select>
+          <input type="number" placeholder="Credit Limit (₦)" value={form.creditLimit} onChange={e => setForm({...form, creditLimit: e.target.value})} className="input" />
         </div>
-      )}
+        <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Add Buyer'}</button>
+        {msg && <p className="text-sm text-rose-600">{msg}</p>}
+      </form>
 
-      {show ? (
-        <form onSubmit={save} className="card p-6 space-y-3">
-          <h2 className="font-semibold text-slate-900">Add buyer</h2>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label">Name</label>
-              <input
-                value={form.name}
-                onChange={e => setForm({ ...form, name: e.target.value })}
-                className="input"
-                required
-                maxLength={120}
-              />
-            </div>
-            <div>
-              <label className="label">Type</label>
-              <select
-                value={form.type}
-                onChange={e => setForm({ ...form, type: e.target.value as any })}
-                className="input"
-              >
-                {TYPES.map(t => (
-                  <option key={t} value={t}>
-                    {t[0].toUpperCase() + t.slice(1)}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="label">Phone</label>
-              <input
-                value={form.phone}
-                onChange={e => setForm({ ...form, phone: e.target.value })}
-                className="input"
-                maxLength={30}
-                placeholder="+234..."
-              />
-            </div>
-            <div>
-              <label className="label">Credit limit (₦)</label>
-              <input
-                type="number"
-                value={form.creditLimit}
-                onChange={e => setForm({ ...form, creditLimit: e.target.value })}
-                className="input"
-                min={0}
-              />
-            </div>
-          </div>
-          <div className="flex gap-2">
-            <button className="btn" disabled={busy}>
-              {busy ? 'Creating…' : 'Create buyer'}
-            </button>
-            {buyers.length > 0 && (
-              <button type="button" className="btn-ghost" onClick={() => setShow(false)}>
-                Cancel
-              </button>
-            )}
-          </div>
-        </form>
-      ) : (
-        <button className="btn" onClick={() => setShow(true)}>
-          + Add buyer
-        </button>
-      )}
-
-      {buyers.length > 0 && (
-        <div className="card overflow-hidden p-0">
-          <div className="overflow-x-auto">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Type</th>
-                  <th>Contact</th>
-                  <th className="text-right">Sales</th>
-                  <th className="text-right">Total spent</th>
-                  <th className="text-right">Outstanding</th>
-                  <th className="text-right">Credit limit</th>
-                  <th>Last purchase</th>
+      <div className="card overflow-hidden p-0">
+        <table className="data-table">
+          <thead><tr><th>Name</th><th>Type</th><th>Phone</th><th>Total Spent</th><th>Outstanding</th><th>Credit Limit</th><th className="text-right">Actions</th></tr></thead>
+          <tbody>
+            {buyers.map(b => {
+              const totalSpent = b.sales.reduce((a: number, s: any) => a + s.totalAmount, 0);
+              const outstanding = b.sales.reduce((a: number, s: any) => a + (s.totalAmount - s.paidAmount), 0);
+              return (
+                <tr key={b.id}>
+                  <td className="font-medium text-slate-900">{b.name}</td>
+                  <td>{b.type}</td>
+                  <td>{b.phone || '—'}</td>
+                  <td>₦{totalSpent.toLocaleString()}</td>
+                  <td className="text-rose-600 font-medium">₦{outstanding.toLocaleString()}</td>
+                  <td>₦{b.creditLimit.toLocaleString()}</td>
+                  <td className="text-right"><button onClick={() => handleEditCredit(b.id, b.creditLimit)} className="text-xs text-sky-600 hover:underline">Edit Limit</button></td>
                 </tr>
-              </thead>
-              <tbody>
-                {buyers.map(b => (
-                  <tr key={b.id}>
-                    <td className="font-medium text-slate-900">{b.name}</td>
-                    <td className="text-slate-600">{b.type}</td>
-                    <td className="text-slate-600 text-xs">{b.phone ?? '—'}</td>
-                    <td className="text-right text-slate-600">{b.saleCount}</td>
-                    <td className="text-right font-medium text-slate-900">
-                      ₦{b.totalSpent.toLocaleString()}
-                    </td>
-                    <td
-                      className={`text-right font-medium ${
-                        b.outstanding > 0 ? 'text-rose-700' : 'text-emerald-700'
-                      }`}
-                    >
-                      ₦{b.outstanding.toLocaleString()}
-                    </td>
-                    <td className="text-right">
-                      <button
-                        onClick={() => editCredit(b)}
-                        className="text-xs text-teal-700 hover:underline"
-                      >
-                        ₦{b.creditLimit.toLocaleString()}
-                      </button>
-                    </td>
-                    <td className="text-slate-600 text-xs">
-                      {b.lastPurchaseAt
-                        ? new Date(b.lastPurchaseAt).toLocaleDateString('en-GB')
-                        : '—'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+              );
+            })}
+            {buyers.length === 0 && <tr><td colSpan={7} className="text-center py-4 text-slate-500">No buyers yet.</td></tr>}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

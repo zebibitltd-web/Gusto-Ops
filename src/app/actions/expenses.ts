@@ -9,8 +9,8 @@ import { revalidatePath } from 'next/cache';
 export async function createExpense(input: unknown): Promise<ActionResult<{ id: string }>> {
   const scope = await getSessionScope();
   if (!scope) return err('unauthorized', 'Sign in');
-  if (scope.role === 'FARM_HAND') return err('forbidden', 'Manager or Owner only');
-
+  
+  // FARM HANDS CAN NOW LOG EXPENSES
   const schema = z.object({
     siteId: z.string().optional().nullable(),
     category: z.string().min(1).max(50),
@@ -25,7 +25,7 @@ export async function createExpense(input: unknown): Promise<ActionResult<{ id: 
     const expense = await prisma.expense.create({
       data: {
         farmId: scope.farmId,
-        siteId: p.data.siteId || scope.siteIds[0] || null,
+        siteId: p.data.siteId || scope.siteId || scope.siteIds[0] || null,
         category: p.data.category,
         amount: p.data.amount,
         note: p.data.note ?? null,

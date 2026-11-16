@@ -8,8 +8,8 @@ export const dynamic = 'force-dynamic';
 export default async function ExpensesPage() {
   const scope = await getSessionScope();
   if (!scope) redirect('/login');
-  if (scope.role === 'FARM_HAND') redirect('/dashboard');
-
+  
+  // REMOVED FARM_HAND REDIRECT
   const expenses = await prisma.expense.findMany({
     where: { farmId: scope.farmId },
     include: { site: { select: { code: true } }, recordedBy: { select: { name: true } } },
