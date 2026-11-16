@@ -82,9 +82,15 @@ export async function factoryResetFarm(confirmText: string): Promise<ActionResul
       await tx.siteAccess.deleteMany({ where: { userId: { in: userIds } } });
       await tx.user.deleteMany({ where: { id: { in: userIds } } });
 
-      // 6. CRITICAL FIX: Nullify the siteId of the remaining Owner
-      await tx.user.updateMany({ where: { farmId: g.farmId }, data: { siteId: null } });
+      // 6. BRUTE FORCE UNLINKING (Fixes User_siteId_fkey)
+      // First, drop all siteAccess records for this farm
       await tx.siteAccess.deleteMany({ where: { site: { farmId: g.farmId } } });
+      
+      // Second, detach EVERY user in the farm from their site
+      const allUsers = await tx.user.findMany({ where: { farmId: g.farmId } });
+      for (const user of allUsers) {
+        await tx.user.update({ where: { id: user.id }, data: { siteId: null } });
+      }
 
       // 7. Delete Sites
       await tx.site.deleteMany({ where: { farmId: g.farmId } });
