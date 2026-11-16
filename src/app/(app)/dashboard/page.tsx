@@ -117,10 +117,10 @@ export default async function Dashboard() {
 
       {financials && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-          <Card label="Revenue" value={`₦${financials.totalRevenue.toLocaleString()}`} sub={`₦${financials.collected.toLocaleString()} collected`} trend="up" />
-          <Card label="Expenses" value={`₦${financials.expenses.toLocaleString()}`} sub="Farm-wide operational" trend="down" />
-          <Card label="Input Costs" value={`₦${financials.inputs.toLocaleString()}`} sub="Feed, fingerlings, etc." />
-          <Card label="Net Cash" value={`₦${(financials.collected - financials.expenses - financials.inputs).toLocaleString()}`} sub="Collected - Expenses - Inputs" />
+          <Card label="Revenue" value={`₦${financials.totalRevenue.toLocaleString('en-US')}`} sub={`₦${financials.collected.toLocaleString('en-US')} collected`} trend="up" />
+          <Card label="Expenses" value={`₦${financials.expenses.toLocaleString('en-US')}`} sub="Farm-wide operational" trend="down" />
+          <Card label="Input Costs" value={`₦${financials.inputs.toLocaleString('en-US')}`} sub="Feed, fingerlings, etc." />
+          <Card label="Net Cash" value={`₦${(financials.collected - financials.expenses - financials.inputs).toLocaleString('en-US')}`} sub="Collected - Expenses - Inputs" />
         </div>
       )}
 

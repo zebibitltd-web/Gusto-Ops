@@ -9,7 +9,7 @@ export default async function ExpensesPage() {
   const scope = await getSessionScope();
   if (!scope) redirect('/login');
   
-  // REMOVED FARM_HAND REDIRECT
+  // Explicitly removed any FARM_HAND redirects here
   const expenses = await prisma.expense.findMany({
     where: { farmId: scope.farmId },
     include: { site: { select: { code: true } }, recordedBy: { select: { name: true } } },
@@ -25,7 +25,7 @@ export default async function ExpensesPage() {
           <p className="page-subtitle">Track diesel, salaries, repairs, and other farm costs</p>
         </div>
       </div>
-      <ExpensesClient initialExpenses={expenses} />
+      <ExpensesClient initialExpenses={expenses} role={scope.role} />
     </div>
   );
 }
