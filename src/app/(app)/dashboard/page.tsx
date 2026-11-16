@@ -8,6 +8,7 @@ import { NoticeBanner } from '@/app/components/NoticeBanner';
 import { WeatherWidget } from '@/app/components/WeatherWidget';
 import { Card } from '@/app/components/Card';
 import { AlertsList } from '@/app/components/AlertsList';
+import { CheckInButton } from '@/app/components/CheckInButton';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 
@@ -30,12 +31,11 @@ export default async function Dashboard() {
 
   const notices = await getActiveNotices({ farmId: scope.farmId, type: 'DASHBOARD_BANNER', roles: [scope.role as any] }).catch(() => []);
 
-  // RESTORED FINANCIALS
   let financials = null;
   if (scope.role === 'OWNER' || scope.role === 'MANAGER') {
     const [revenue, expenses, inputCosts] = await Promise.all([
       prisma.sale.aggregate({ where: { batch: { pond: { site: { farmId: scope.farmId } } }, status: { not: 'PENDING_APPROVAL' } }, _sum: { totalAmount: true, paidAmount: true } }),
-      prisma.expense.aggregate({ where: { farmId: scope.farmId }, _sum: { amount: true } }),
+      prisma.expense.aggregate({ where: { farmId: scope.farmId, status: 'APPROVED' }, _sum: { amount: true } }),
       prisma.inputReceipt.aggregate({ where: { site: { farmId: scope.farmId } }, _sum: { totalAmount: true } })
     ]);
     financials = {
@@ -50,6 +50,26 @@ export default async function Dashboard() {
     <div className="space-y-6 animate-fade-in max-w-7xl mx-auto">
       <NoticeBanner notices={notices} />
       <WeatherWidget />
+
+      {/* FARM HAND HERO SECTION */}
+      {scope.role === 'FARM_HAND' && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="card p-6 bg-gradient-to-br from-teal-600 to-teal-800 text-white border-0 flex flex-col justify-center">
+            <h2 className="text-xl font-bold mb-1">Welcome to your shift!</h2>
+            <p className="text-teal-100 text-sm mb-4">Please check in to log your attendance for today.</p>
+            <div>
+              <CheckInButton />
+            </div>
+          </div>
+          <div className="card p-6 flex flex-col justify-center">
+            <h3 className="font-semibold text-slate-900 text-lg">Need to log an expense?</h3>
+            <p className="text-sm text-slate-500 mt-1 mb-4">Record diesel, transport, or repair costs.</p>
+            <div>
+              <Link href="/expenses" className="btn-secondary">Go to Expenses</Link>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="page-header">
         <div>
