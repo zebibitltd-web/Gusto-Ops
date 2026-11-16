@@ -9,6 +9,7 @@ import { WeatherWidget } from '@/app/components/WeatherWidget';
 import { Card } from '@/app/components/Card';
 import { AlertsList } from '@/app/components/AlertsList';
 import { CheckInButton } from '@/app/components/CheckInButton';
+import { DismissibleBanner } from '@/app/components/DismissibleBanner';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 
@@ -72,6 +73,7 @@ export default async function Dashboard() {
       {scope.role === 'FARM_HAND' && (
         <div className="space-y-4">
           {missedYesterday && (
+            <DismissibleBanner id={`absence_${new Date().toISOString().split("T")[0]}`}>
             <div className="rounded-xl bg-rose-50 border border-rose-200 p-4 text-sm text-rose-800 flex items-center gap-3">
               <svg className="w-5 h-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
               <div><strong>Absence Recorded:</strong> You did not check in yesterday. Please ensure you check in daily.</div>
