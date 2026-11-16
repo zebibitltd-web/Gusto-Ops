@@ -40,41 +40,62 @@ export async function factoryResetFarm(confirmText: string): Promise<ActionResul
 
   try {
     await prisma.$transaction(async (tx) => {
-      // 1. Delete deeply nested operational data first
-      await tx.harvestLine.deleteMany({ where: { harvest: { batch: { pond: { site: { farmId: g.farmId } } } } } });
+      // 1. Delete deeply nested financial and operational records first
+      await tx.payment.deleteMany({ where: { sale: { batch: { pond: { site: { farmId: g.farmId } } } } } });
       await tx.saleLine.deleteMany({ where: { sale: { batch: { pond: { site: { farmId: g.farmId } } } } } });
+      await tx.sale.deleteMany({ where: { batch: { pond: { site: { farmId: g.farmId } } } } });
+
+      await tx.harvestCost.deleteMany({ where: { harvest: { batch: { pond: { site: { farmId: g.farmId } } } } } });
+      await tx.harvestLine.deleteMany({ where: { harvest: { batch: { pond: { site: { farmId: g.farmId } } } } } });
+      await tx.harvestEvent.deleteMany({ where: { batch: { pond: { site: { farmId: g.farmId } } } } });
+
+      await tx.inputPayment.deleteMany({ where: { input: { site: { farmId: g.farmId } } } });
+      await tx.inputReceipt.deleteMany({ where: { site: { farmId: g.farmId } } });
+
+      // 2. Delete telemetry and tasks
       await tx.dailyLog.deleteMany({ where: { batch: { pond: { site: { farmId: g.farmId } } } } });
       await tx.growthCheck.deleteMany({ where: { batch: { pond: { site: { farmId: g.farmId } } } } });
-      await tx.harvestEvent.deleteMany({ where: { batch: { pond: { site: { farmId: g.farmId } } } } });
-      await tx.sale.deleteMany({ where: { batch: { pond: { site: { farmId: g.farmId } } } } });
-      await tx.inputReceipt.deleteMany({ where: { site: { farmId: g.farmId } } });
+      await tx.batchCloseOut.deleteMany({ where: { batch: { pond: { site: { farmId: g.farmId } } } } });
+      await tx.batchOnboarding.deleteMany({ where: { batch: { pond: { site: { farmId: g.farmId } } } } });
+      await tx.batchTransfer.deleteMany({ where: { fromBatch: { pond: { site: { farmId: g.farmId } } } } });
+      await tx.alert.deleteMany({ where: { batch: { pond: { site: { farmId: g.farmId } } } } });
       await tx.task.deleteMany({ where: { site: { farmId: g.farmId } } });
-      await tx.expense.deleteMany({ where: { farmId: g.farmId } });
+      await tx.taskTemplate.deleteMany({ where: { site: { farmId: g.farmId } } });
+
+      // 3. Delete core structural data
       await tx.batch.deleteMany({ where: { pond: { site: { farmId: g.farmId } } } });
       await tx.pond.deleteMany({ where: { site: { farmId: g.farmId } } });
-      await tx.site.deleteMany({ where: { farmId: g.farmId } });
-      
-      // 2. Delete auxiliary data
+      await tx.feedProduct.deleteMany({ where: { farmId: g.farmId } });
       await tx.vendor.deleteMany({ where: { farmId: g.farmId } });
       await tx.buyer.deleteMany({ where: { farmId: g.farmId } });
-      await tx.feedProduct.deleteMany({ where: { farmId: g.farmId } });
-      await tx.memo.deleteMany({ where: { site: { farmId: g.farmId } } });
-      
-      // 3. Delete all users EXCEPT the current Owner
-      await tx.user.deleteMany({ 
-        where: { 
-          farmId: g.farmId,
-          id: { not: g.userId } 
-        } 
-      });
 
-      await audit('Farm', g.farmId, 'factory_reset', g.userId, null, { note: 'All operational data wiped. Owner retained.' });
+      // 4. Delete communications and logs
+      await tx.memo.deleteMany({ where: { site: { farmId: g.farmId } } });
+      await tx.notice.deleteMany({ where: { farmId: g.farmId } });
+      await tx.messageTemplate.deleteMany({ where: { farmId: g.farmId } });
+      await tx.expense.deleteMany({ where: { farmId: g.farmId } });
+      await tx.attendanceLog.deleteMany({ where: { site: { farmId: g.farmId } } });
+
+      // 5. Delete non-owner users (removes SiteAccess automatically if cascaded, but let's be safe)
+      const otherUsers = await tx.user.findMany({ where: { farmId: g.farmId, id: { not: g.userId } }, select: { id: true } });
+      const userIds = otherUsers.map(u => u.id);
+      await tx.siteAccess.deleteMany({ where: { userId: { in: userIds } } });
+      await tx.user.deleteMany({ where: { id: { in: userIds } } });
+
+      // 6. Delete Sites
+      await tx.site.deleteMany({ where: { farmId: g.farmId } });
+
+      // 7. Audit the reset (Do this AFTER clearing everything else so it stands out)
+      await tx.auditLog.deleteMany({ where: { entityId: g.farmId } }); // Clear old farm logs
+      await tx.auditLog.create({
+        data: { entity: 'Farm', entityId: g.farmId, action: 'factory_reset', userId: g.userId, afterJson: { note: 'All operational data wiped. Owner retained.' } }
+      });
     });
 
     revalidatePath('/', 'layout');
     return ok({ ok: true });
-  } catch (e) {
-    console.error(e);
-    return err('db_error', 'Failed to reset farm. Some records might be locked.');
+  } catch (e: any) {
+    console.error("FACTORY RESET FAILED:", e);
+    return err('db_error', `Failed to reset farm: ${e.message || 'Unknown error'}`);
   }
 }
