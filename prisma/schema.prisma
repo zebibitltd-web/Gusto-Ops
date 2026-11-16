@@ -84,8 +84,8 @@ model User {
   id             String        @id @default(cuid())
   farmId         String
   farm           Farm          @relation(fields: [farmId], references: [id])
-  siteId         String
-  site           Site          @relation(fields: [siteId], references: [id])
+  siteId         String?
+  site           Site?         @relation(fields: [siteId], references: [id])
   name           String
   phone          String        @unique
   role           Role
@@ -530,8 +530,8 @@ model Task {
   id             String        @id @default(cuid())
   templateId     String?
   template       TaskTemplate? @relation(fields: [templateId], references: [id])
-  siteId         String
-  site           Site          @relation(fields: [siteId], references: [id])
+  siteId         String?
+  site           Site?         @relation(fields: [siteId], references: [id])
   pondId         String?
   pond           Pond?         @relation(fields: [pondId], references: [id])
   batchId        String?
