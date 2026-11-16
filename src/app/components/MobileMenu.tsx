@@ -3,7 +3,6 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { signOut } from 'next-auth/react';
 import { NavLinks } from './NavLinks';
-import { CheckInButton } from './CheckInButton';
 
 export function MobileMenu({ user }: { user: any }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -44,7 +43,6 @@ export function MobileMenu({ user }: { user: any }) {
             </div>
 
             <div className="flex-1 overflow-y-auto p-4">
-              {isHand && <div className="mb-4"><CheckInButton /></div>}
               <NavLinks role={user.role} vertical onClick={closeMenu} />
             </div>
 

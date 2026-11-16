@@ -2,7 +2,7 @@ import { getSessionScope } from '@/lib/sites';
 import { prisma } from '@/lib/prisma';
 import { sgr, fcr, biomassKg } from '@/lib/automation/metrics';
 import { recommendedFeedKg, plannedFeedForDay } from '@/lib/automation/feed';
-import { daysBetween } from '@/lib/utils/date';
+import { daysBetween, todayUTC } from '@/lib/utils/date';
 import { getActiveNotices } from '@/lib/notices';
 import { NoticeBanner } from '@/app/components/NoticeBanner';
 import { WeatherWidget } from '@/app/components/WeatherWidget';
@@ -17,6 +17,23 @@ export const dynamic = 'force-dynamic';
 export default async function Dashboard() {
   const scope = await getSessionScope();
   if (!scope) redirect('/login');
+
+  const today = todayUTC();
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+
+  // Check Attendance for Farm Hand
+  let needsCheckIn = false;
+  let missedYesterday = false;
+  
+  if (scope.role === 'FARM_HAND') {
+    const [todayLog, yesterdayLog] = await Promise.all([
+      prisma.attendanceLog.findUnique({ where: { userId_date: { userId: scope.userId, date: today } } }),
+      prisma.attendanceLog.findUnique({ where: { userId_date: { userId: scope.userId, date: yesterday } } })
+    ]);
+    needsCheckIn = !todayLog;
+    missedYesterday = !yesterdayLog;
+  }
 
   const batches = await prisma.batch.findMany({
     where: { status: { in: ['ACTIVE', 'HARVESTING'] }, pond: { site: { id: { in: scope.siteIds } } } },
@@ -41,7 +58,7 @@ export default async function Dashboard() {
     financials = {
       totalRevenue: revenue._sum.totalAmount ?? 0,
       collected: revenue._sum.paidAmount ?? 0,
-      expenses: expenses._sum.amount ?? 0,
+      expenses: expenses._sum?.amount ?? 0,
       inputs: inputCosts._sum.totalAmount ?? 0,
     };
   }
@@ -53,19 +70,39 @@ export default async function Dashboard() {
 
       {/* FARM HAND HERO SECTION */}
       {scope.role === 'FARM_HAND' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="card p-6 bg-gradient-to-br from-teal-600 to-teal-800 text-white border-0 flex flex-col justify-center">
-            <h2 className="text-xl font-bold mb-1">Welcome to your shift!</h2>
-            <p className="text-teal-100 text-sm mb-4">Please check in to log your attendance for today.</p>
-            <div>
-              <CheckInButton />
+        <div className="space-y-4">
+          {missedYesterday && (
+            <div className="rounded-xl bg-rose-50 border border-rose-200 p-4 text-sm text-rose-800 flex items-center gap-3">
+              <svg className="w-5 h-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
+              <div><strong>Absence Recorded:</strong> You did not check in yesterday. Please ensure you check in daily.</div>
             </div>
-          </div>
-          <div className="card p-6 flex flex-col justify-center">
-            <h3 className="font-semibold text-slate-900 text-lg">Need to log an expense?</h3>
-            <p className="text-sm text-slate-500 mt-1 mb-4">Record diesel, transport, or repair costs.</p>
-            <div>
-              <Link href="/expenses" className="btn-secondary">Go to Expenses</Link>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {needsCheckIn ? (
+              <div className="card p-6 bg-gradient-to-br from-teal-600 to-teal-800 text-white border-0 flex flex-col justify-center">
+                <h2 className="text-xl font-bold mb-1">Welcome to your shift!</h2>
+                <p className="text-teal-100 text-sm mb-4">Please check in to log your attendance for today.</p>
+                <div>
+                  <CheckInButton />
+                </div>
+              </div>
+            ) : (
+              <div className="card p-6 bg-emerald-50 border-emerald-200 flex flex-col justify-center">
+                <h2 className="text-xl font-bold text-emerald-900 mb-1 flex items-center gap-2">
+                  <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                  Checked In
+                </h2>
+                <p className="text-emerald-700 text-sm mb-4">You are marked present for today. Have a great shift!</p>
+              </div>
+            )}
+            
+            <div className="card p-6 flex flex-col justify-center">
+              <h3 className="font-semibold text-slate-900 text-lg">Need to log an expense?</h3>
+              <p className="text-sm text-slate-500 mt-1 mb-4">Record diesel, transport, or repair costs.</p>
+              <div>
+                <Link href="/expenses" className="btn-secondary">Go to Expenses</Link>
+              </div>
             </div>
           </div>
         </div>
@@ -115,7 +152,8 @@ export default async function Dashboard() {
                 <div className="flex items-center justify-between gap-4 flex-wrap border-b border-slate-100 pb-4">
                   <div>
                     <h2 className="text-lg font-bold text-slate-900 tracking-tight">{batch.pond.site.code} · Pond {batch.pond.code} · Day {day}</h2>
-                    <p className="text-xs text-slate-500 mt-1">Stocked {new Date(batch.stockingDate).toLocaleDateString('en-GB')} · {batch.fingerlingsStocked} fish</p>
+                    {/* HYDRATION FIX: UTC date */}
+                    <p className="text-xs text-slate-500 mt-1">Stocked {new Date(batch.stockingDate).toISOString().split('T')[0]} · {batch.fingerlingsStocked} fish</p>
                   </div>
                   <div className="flex gap-2 flex-wrap">
                     <Link href={`/batches/${batch.id}/log`} className="btn-sm">Log Feed</Link>

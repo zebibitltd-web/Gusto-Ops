@@ -52,7 +52,7 @@ export function ExpensesClient({ initialExpenses }: { initialExpenses: any[] }) 
           <tbody>
             {initialExpenses.map(e => (
               <tr key={e.id}>
-                <td>{new Date(e.date).toLocaleDateString('en-GB')}</td>
+                <td>{new Date(e.date).toISOString().split('T')[0]}</td>
                 <td className="font-medium">{e.category}</td>
                 <td className="text-slate-500">{e.note || '—'}</td>
                 <td>{e.recordedBy?.name || 'System'}</td>
