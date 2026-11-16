@@ -80,52 +80,56 @@ export function BuyersClient({ buyers }: { buyers: any[] }) {
         {msg && <p className="text-sm text-rose-600">{msg}</p>}
       </form>
 
-      <div className="card overflow-hidden p-0">
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>Buyer</th>
-              <th>Type</th>
-              <th>Phone</th>
-              <th className="text-right">Total Spent</th>
-              <th className="text-right">Outstanding</th>
-              <th className="text-right">Credit Limit</th>
-              <th>Status</th>
-              <th className="text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {buyers.map(b => {
-              const totalSpent = b.sales.reduce((a: number, s: any) => a + s.totalAmount, 0);
-              const outstanding = b.sales.reduce((a: number, s: any) => a + (s.totalAmount - s.paidAmount), 0);
-              return (
-                <tr key={b.id} className={!b.active ? 'opacity-60' : ''}>
-                  <td className="font-medium text-slate-900">{b.name}</td>
-                  <td className="capitalize">{b.type}</td>
-                  <td>{b.phone || '—'}</td>
-                  <td className="text-right">₦{totalSpent.toLocaleString()}</td>
-                  <td className={`text-right font-medium ${outstanding > 0 ? 'text-rose-600' : 'text-slate-500'}`}>
-                    ₦{outstanding.toLocaleString()}
-                  </td>
-                  <td className="text-right font-semibold text-slate-900">₦{b.creditLimit.toLocaleString()}</td>
-                  <td>
-                    <span className={`badge ${b.active ? 'badge-success' : 'badge-danger'}`}>
-                      {b.active ? 'Active' : 'Inactive'}
-                    </span>
-                  </td>
-                  <td className="text-right space-x-3 whitespace-nowrap">
-                    <button onClick={() => handleCalculate(b.id)} className="text-xs text-purple-600 hover:underline font-medium">Auto-Score</button>
-                    <button onClick={() => handleEditCredit(b.id, b.creditLimit)} className="text-xs text-sky-600 hover:underline">Manual</button>
-                    <button onClick={() => handleToggleActive(b.id, b.active)} className="text-xs text-amber-600 hover:underline">
-                      {b.active ? 'Deactivate' : 'Activate'}
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
-            {buyers.length === 0 && <tr><td colSpan={8} className="text-center py-8 text-slate-500">No buyers added yet.</td></tr>}
-          </tbody>
-        </table>
+      <div className="card overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Buyer</th>
+                <th>Type</th>
+                <th>Phone</th>
+                <th className="text-right">Spent</th>
+                <th className="text-right">Outstanding</th>
+                <th className="text-right">Credit Limit</th>
+                <th>Status</th>
+                <th className="text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {buyers.map(b => {
+                const totalSpent = b.sales.reduce((a: number, s: any) => a + s.totalAmount, 0);
+                const outstanding = b.sales.reduce((a: number, s: any) => a + (s.totalAmount - s.paidAmount), 0);
+                return (
+                  <tr key={b.id} className={!b.active ? 'opacity-60' : ''}>
+                    <td className="font-medium text-slate-900 whitespace-nowrap">{b.name}</td>
+                    <td className="capitalize">{b.type}</td>
+                    <td>{b.phone || '—'}</td>
+                    <td className="text-right">₦{totalSpent.toLocaleString()}</td>
+                    <td className={`text-right font-medium ${outstanding > 0 ? 'text-rose-600' : 'text-slate-500'}`}>
+                      ₦{outstanding.toLocaleString()}
+                    </td>
+                    <td className="text-right font-semibold text-slate-900">₦{b.creditLimit.toLocaleString()}</td>
+                    <td>
+                      <span className={`badge ${b.active ? 'badge-success' : 'badge-danger'}`}>
+                        {b.active ? 'Active' : 'Inactive'}
+                      </span>
+                    </td>
+                    <td className="text-right whitespace-nowrap">
+                      <div className="flex items-center justify-end gap-3">
+                        <button onClick={() => handleCalculate(b.id)} className="text-xs text-purple-600 hover:underline font-medium">Auto-Score</button>
+                        <button onClick={() => handleEditCredit(b.id, b.creditLimit)} className="text-xs text-sky-600 hover:underline">Manual</button>
+                        <button onClick={() => handleToggleActive(b.id, b.active)} className="text-xs text-amber-600 hover:underline">
+                          {b.active ? 'Deactivate' : 'Activate'}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+              {buyers.length === 0 && <tr><td colSpan={8} className="text-center py-8 text-slate-500">No buyers added yet.</td></tr>}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );

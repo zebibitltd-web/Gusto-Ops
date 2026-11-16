@@ -17,9 +17,8 @@ export async function acknowledgeAlert(alertId: string): Promise<ActionResult<{ 
   if (alert.batch && !scope.siteIds.includes(alert.batch.pond.siteId)) {
     return err('forbidden', 'Wrong site');
   }
-  if (!alert.batch && scope.role === 'FARM_HAND') {
-    return err('forbidden', 'Manager or Owner only for farm-wide alerts');
-  }
+  // REMOVED: The Farm Hand restriction. Anyone can dismiss alerts they can see.
+  
   if (alert.acknowledgedAt) return ok({ id: alertId });
 
   try {
