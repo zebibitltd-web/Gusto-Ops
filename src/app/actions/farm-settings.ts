@@ -57,7 +57,7 @@ export async function factoryResetFarm(confirmText: string): Promise<ActionResul
       await tx.growthCheck.deleteMany({ where: { batch: { pond: { site: { farmId: g.farmId } } } } });
       await tx.batchCloseOut.deleteMany({ where: { batch: { pond: { site: { farmId: g.farmId } } } } });
       await tx.batchOnboarding.deleteMany({ where: { batch: { pond: { site: { farmId: g.farmId } } } } });
-      await tx.batchTransfer.deleteMany({ where: { fromBatch: { pond: { site: { farmId: g.farmId } } } } });
+      await tx.batchTransfer.deleteMany({ where: { OR: [{ fromBatch: { pond: { site: { farmId: g.farmId } } } }, { toBatch: { pond: { site: { farmId: g.farmId } } } }] } });
       await tx.alert.deleteMany({ where: { batch: { pond: { site: { farmId: g.farmId } } } } });
       await tx.task.deleteMany({ where: { site: { farmId: g.farmId } } });
       await tx.taskTemplate.deleteMany({ where: { site: { farmId: g.farmId } } });
@@ -76,17 +76,21 @@ export async function factoryResetFarm(confirmText: string): Promise<ActionResul
       await tx.expense.deleteMany({ where: { farmId: g.farmId } });
       await tx.attendanceLog.deleteMany({ where: { site: { farmId: g.farmId } } });
 
-      // 5. Delete non-owner users (removes SiteAccess automatically if cascaded, but let's be safe)
+      // 5. Delete non-owner users
       const otherUsers = await tx.user.findMany({ where: { farmId: g.farmId, id: { not: g.userId } }, select: { id: true } });
       const userIds = otherUsers.map(u => u.id);
       await tx.siteAccess.deleteMany({ where: { userId: { in: userIds } } });
       await tx.user.deleteMany({ where: { id: { in: userIds } } });
 
-      // 6. Delete Sites
+      // 6. CRITICAL FIX: Nullify the siteId of the remaining Owner
+      await tx.user.updateMany({ where: { farmId: g.farmId }, data: { siteId: null } });
+      await tx.siteAccess.deleteMany({ where: { site: { farmId: g.farmId } } });
+
+      // 7. Delete Sites
       await tx.site.deleteMany({ where: { farmId: g.farmId } });
 
-      // 7. Audit the reset (Do this AFTER clearing everything else so it stands out)
-      await tx.auditLog.deleteMany({ where: { entityId: g.farmId } }); // Clear old farm logs
+      // 8. Audit the reset
+      await tx.auditLog.deleteMany({ where: { entityId: g.farmId } });
       await tx.auditLog.create({
         data: { entity: 'Farm', entityId: g.farmId, action: 'factory_reset', userId: g.userId, afterJson: { note: 'All operational data wiped. Owner retained.' } }
       });
