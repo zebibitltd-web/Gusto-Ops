@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { updateFarm, nukeFarm } from '@/app/actions/farm-settings';
+import { updateFarm, factoryResetFarm } from '@/app/actions/farm-settings';
 import { uploadToCloudinary } from '@/lib/storage/cloudinary-client';
 import { useRouter } from 'next/navigation';
 
@@ -10,8 +10,8 @@ export function FarmSettingsClient({ farm }: { farm: any }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   
-  const [nukeText, setNukeText] = useState('');
-  const [nukeBusy, setNukeBusy] = useState(false);
+  const [resetText, setResetText] = useState('');
+  const [resetBusy, setResetBusy] = useState(false);
 
   async function handleUpdate(e: React.FormEvent) {
     e.preventDefault();
@@ -36,15 +36,16 @@ export function FarmSettingsClient({ farm }: { farm: any }) {
     }
   }
 
-  async function handleNuke() {
-    if (nukeText !== 'NUKE FARM') return;
-    if (!confirm('Are you absolutely sure? This will permanently delete ALL data including users, batches, and financials. This CANNOT be undone.')) return;
+  async function handleReset() {
+    if (resetText !== 'FACTORY RESET') return;
+    if (!confirm('Are you absolutely sure? This will permanently delete ALL data including sites, ponds, batches, users, and financials. Your Owner account and Farm identity will be kept. This CANNOT be undone.')) return;
     
-    setNukeBusy(true);
-    const res = await nukeFarm(nukeText);
-    setNukeBusy(false);
+    setResetBusy(true);
+    const res = await factoryResetFarm(resetText);
+    setResetBusy(false);
     if (res.ok) {
-      window.location.href = '/login';
+      alert('Farm has been factory reset. All operational data has been wiped.');
+      window.location.href = '/dashboard';
     } else {
       alert(res.message);
     }
@@ -80,14 +81,23 @@ export function FarmSettingsClient({ farm }: { farm: any }) {
 
       {/* DANGER ZONE */}
       <div className="card p-6 border-rose-200 bg-rose-50/30">
-        <h2 className="text-lg font-semibold text-rose-700 border-b border-rose-100 pb-3">Danger Zone</h2>
-        <p className="text-sm text-rose-600 mt-3">Once you delete a farm, there is no going back. This will permanently delete the farm, all sites, users, batches, and financial records.</p>
+        <h2 className="text-lg font-semibold text-rose-700 border-b border-rose-100 pb-3">Danger Zone: Factory Reset</h2>
+        <div className="mt-3 space-y-2">
+          <p className="text-sm text-rose-600">
+            You are about to wipe all data for <strong>{farm.name}</strong>. 
+            This will delete all Sites, Ponds, Batches, Sales, Expenses, and Staff accounts. 
+            <strong>Your Owner account will remain active so you can start fresh.</strong>
+          </p>
+          <p className="text-xs text-rose-500">
+            * Note: You can only reset the farm you are currently logged into. To reset another farm, you must log in as the Owner of that farm.
+          </p>
+        </div>
         
-        <div className="mt-4 space-y-3">
-          <label className="label text-rose-800">Type <strong>NUKE FARM</strong> to confirm</label>
-          <input value={nukeText} onChange={e => setNukeText(e.target.value)} className="input border-rose-300 focus:border-rose-500 focus:ring-rose-500/20 max-w-xs" placeholder="NUKE FARM" />
-          <button onClick={handleNuke} disabled={nukeText !== 'NUKE FARM' || nukeBusy} className="btn bg-rose-600 hover:bg-rose-700 text-white w-full md:w-auto mt-2">
-            {nukeBusy ? 'Deleting…' : 'Delete Entire Farm'}
+        <div className="mt-5 space-y-3">
+          <label className="label text-rose-800">Type <strong>FACTORY RESET</strong> to confirm</label>
+          <input value={resetText} onChange={e => setResetText(e.target.value)} className="input border-rose-300 focus:border-rose-500 focus:ring-rose-500/20 max-w-xs" placeholder="FACTORY RESET" />
+          <button onClick={handleReset} disabled={resetText !== 'FACTORY RESET' || resetBusy} className="btn bg-rose-600 hover:bg-rose-700 text-white w-full md:w-auto mt-2">
+            {resetBusy ? 'Wiping Data…' : 'Wipe All Farm Data'}
           </button>
         </div>
       </div>
