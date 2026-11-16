@@ -6,10 +6,10 @@ import { audit } from '@/lib/audit';
 import { ok, err, type ActionResult } from '@/lib/types/action-result';
 import { revalidatePath } from 'next/cache';
 
-async function requireOwner() {
+async function requireOwner(): Promise<{ error: 'unauthorized' | 'forbidden' } | { farmId: string; userId: string }> {
   const session = await auth();
-  if (!session?.user) return { error: 'unauthorized' as const };
-  if (session.user.role !== 'OWNER') return { error: 'forbidden' as const };
+  if (!session?.user) return { error: 'unauthorized' };
+  if (session.user.role !== 'OWNER') return { error: 'forbidden' };
   return { farmId: session.user.farmId, userId: session.user.id };
 }
 
@@ -23,7 +23,7 @@ export async function updateFarm(input: { name: string, location: string, logoUr
       data: { name: input.name, location: input.location, logoUrl: input.logoUrl || null }
     });
     await audit('Farm', g.farmId, 'update', g.userId, null, input);
-    revalidatePath('/', 'layout'); // Refresh entire layout to update Nav Logo
+    revalidatePath('/', 'layout');
     return ok({ ok: true });
   } catch (e) {
     return err('db_error', 'Internal error');
@@ -39,13 +39,9 @@ export async function nukeFarm(confirmText: string): Promise<ActionResult<{ ok: 
   }
 
   try {
-    // Cascade delete is set up in Prisma, but to be absolutely safe and avoid foreign key errors:
     await prisma.$transaction(async (tx) => {
-      // Delete deeply nested relations first
       await tx.harvestLine.deleteMany({ where: { harvest: { batch: { pond: { site: { farmId: g.farmId } } } } } });
       await tx.saleLine.deleteMany({ where: { sale: { batch: { pond: { site: { farmId: g.farmId } } } } } });
-      
-      // Delete batches and associated data
       await tx.dailyLog.deleteMany({ where: { batch: { pond: { site: { farmId: g.farmId } } } } });
       await tx.growthCheck.deleteMany({ where: { batch: { pond: { site: { farmId: g.farmId } } } } });
       await tx.harvestEvent.deleteMany({ where: { batch: { pond: { site: { farmId: g.farmId } } } } });
@@ -53,8 +49,6 @@ export async function nukeFarm(confirmText: string): Promise<ActionResult<{ ok: 
       await tx.inputReceipt.deleteMany({ where: { site: { farmId: g.farmId } } });
       await tx.task.deleteMany({ where: { site: { farmId: g.farmId } } });
       await tx.expense.deleteMany({ where: { farmId: g.farmId } });
-      
-      // Finally, delete the farm. Prisma cascade will handle Sites, Users, etc.
       await tx.farm.delete({ where: { id: g.farmId } });
     });
 
