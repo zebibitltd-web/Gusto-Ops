@@ -86,3 +86,32 @@ export async function toggleBuyerActive(input: { buyerId: string, active: boolea
     return err('db_error', 'Internal error');
   }
 }
+// ... existing code ...
+
+export async function calculateCreditLimit(buyerId: string): Promise<ActionResult<{ limit: number, reasoning: string }>> {
+  const g = await requireManagerOrOwner();
+  if ('error' in g) return err(g.error, 'Manager or Owner only');
+
+  try {
+    const buyer = await prisma.buyer.findUnique({
+      where: { id: buyerId, farmId: g.farmId },
+      include: { sales: { orderBy: { date: 'desc' } } }
+    });
+    if (!buyer) return err('not_found', 'Buyer not found');
+
+    const { calculateSuggestedLimit } = await import('@/lib/utils/credit-score');
+    const result = calculateSuggestedLimit(buyer);
+    
+    // Auto-apply the limit
+    await prisma.buyer.update({
+      where: { id: buyerId },
+      data: { creditLimit: result.limit }
+    });
+
+    await audit('Buyer', buyerId, 'auto_credit_limit', g.userId, null, { limit: result.limit });
+    revalidatePath('/buyers');
+    return ok(result);
+  } catch (e) {
+    return err('db_error', 'Internal error');
+  }
+}
