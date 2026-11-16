@@ -780,5 +780,11 @@ model Expense {
   recordedById String
   recordedBy   User     @relation(fields: [recordedById], references: [id])
   createdAt    DateTime @default(now())
+  status       ExpenseStatus @default(APPROVED)
   @@index([farmId, date])
+}
+enum ExpenseStatus {
+  PENDING
+  APPROVED
+  REJECTED
 }
