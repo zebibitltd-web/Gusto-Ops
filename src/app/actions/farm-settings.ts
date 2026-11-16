@@ -89,7 +89,7 @@ export async function factoryResetFarm(confirmText: string): Promise<ActionResul
       // Second, detach EVERY user in the farm from their site
       const allUsers = await tx.user.findMany({ where: { farmId: g.farmId } });
       for (const user of allUsers) {
-        await tx.user.update({ where: { id: user.id }, data: { siteId: null } });
+        await tx.user.update({ where: { id: user.id }, data: { site: { disconnect: true } } });
       }
 
       // 7. Delete Sites
