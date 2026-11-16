@@ -530,8 +530,8 @@ model Task {
   id             String        @id @default(cuid())
   templateId     String?
   template       TaskTemplate? @relation(fields: [templateId], references: [id])
-  siteId         String?
-  site           Site?         @relation(fields: [siteId], references: [id])
+  siteId         String
+  site           Site          @relation(fields: [siteId], references: [id])
   pondId         String?
   pond           Pond?         @relation(fields: [pondId], references: [id])
   batchId        String?
