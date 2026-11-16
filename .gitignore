@@ -20,3 +20,4 @@ tsconfig.tsbuildinfo
 apply-phase2.sh
 continue-batch-c.sh
 apply-*.sh
+*.sh
