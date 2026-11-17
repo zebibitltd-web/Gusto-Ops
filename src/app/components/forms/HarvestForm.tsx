@@ -44,9 +44,10 @@ export function HarvestForm({ batchId }: { batchId: string }) {
   }
 
   return (
-    <form onSubmit={onSubmit} className="card p-6 space-y-3">
+    <form onSubmit={onSubmit} className="card p-6 space-y-4">
       <div className="text-xs text-slate-500">{online ? 'Online' : 'Offline — queued'}</div>
-      <div className="grid grid-cols-2 gap-3">
+      
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div><label className="label">Date</label><input type="date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} className="input" required /></div>
         <div>
           <label className="label">Type</label>
@@ -63,20 +64,35 @@ export function HarvestForm({ batchId }: { batchId: string }) {
         <div><label className="label">Cull weight (kg)</label><input type="number" step="0.1" value={form.cullWeightKg || ''} onChange={e => setForm({ ...form, cullWeightKg: Number(e.target.value) })} className="input" /></div>
       </div>
 
-      <div>
-        <div className="flex justify-between items-center mb-2">
-          <span className="text-sm font-medium text-slate-700">Grade lines</span>
+      <div className="border-t border-slate-100 pt-4">
+        <div className="flex justify-between items-center mb-3">
+          <span className="text-sm font-semibold text-slate-900">Grade lines</span>
           <button type="button" onClick={() => setLines(ls => [...ls, { gradeCode: '', count: 0, weightKg: 0, unitPrice: 0 }])} className="btn-sm">+ Add grade</button>
         </div>
-        {lines.map((l, i) => (
-          <div key={i} className="grid grid-cols-12 gap-2 mb-2">
-            <input placeholder="Grade" value={l.gradeCode} onChange={e => updateLine(i, { gradeCode: e.target.value })} className="input col-span-3" />
-            <input type="number" placeholder="Count" value={l.count || ''} onChange={e => updateLine(i, { count: Number(e.target.value) })} className="input col-span-3" />
-            <input type="number" step="0.1" placeholder="Weight kg" value={l.weightKg || ''} onChange={e => updateLine(i, { weightKg: Number(e.target.value) })} className="input col-span-3" />
-            <input type="number" placeholder="₦/kg" value={l.unitPrice || ''} onChange={e => updateLine(i, { unitPrice: Number(e.target.value) })} className="input col-span-3" />
-          </div>
-        ))}
-        <p className={`text-xs mt-1 ${mismatch ? 'text-rose-600' : 'text-slate-500'}`}>
+        
+        <div className="space-y-3">
+          {lines.map((l, i) => (
+            <div key={i} className="grid grid-cols-2 md:grid-cols-4 gap-2 bg-slate-50 p-3 rounded-lg border border-slate-100">
+              <div className="col-span-2 md:col-span-1">
+                <label className="label text-xs">Grade</label>
+                <input placeholder="Grade" value={l.gradeCode} onChange={e => updateLine(i, { gradeCode: e.target.value })} className="input" />
+              </div>
+              <div>
+                <label className="label text-xs">Count</label>
+                <input type="number" placeholder="Count" value={l.count || ''} onChange={e => updateLine(i, { count: Number(e.target.value) })} className="input" />
+              </div>
+              <div>
+                <label className="label text-xs">Weight (kg)</label>
+                <input type="number" step="0.1" placeholder="kg" value={l.weightKg || ''} onChange={e => updateLine(i, { weightKg: Number(e.target.value) })} className="input" />
+              </div>
+              <div>
+                <label className="label text-xs">Price (₦/kg)</label>
+                <input type="number" placeholder="₦" value={l.unitPrice || ''} onChange={e => updateLine(i, { unitPrice: Number(e.target.value) })} className="input" />
+              </div>
+            </div>
+          ))}
+        </div>
+        <p className={`text-xs font-medium mt-2 ${mismatch ? 'text-rose-600' : 'text-slate-500'}`}>
           Grade total: {totalKg.toFixed(1)} kg / Live: {form.liveWeightKg.toFixed(1)} kg
         </p>
       </div>

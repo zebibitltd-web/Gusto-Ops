@@ -1,53 +1,25 @@
 'use client';
-import { useState, useMemo } from 'react';
+import { useState } from 'react';
 import { useOnlineMutation } from '@/lib/offline/useMutation';
 import { compressImage } from '@/lib/utils/image';
 
 interface Vendor { id: string; name: string; type: string; }
 interface BatchOpt { id: string; label: string; }
-interface FeedProduct {
-  id: string;
-  name: string;
-  proteinPct: number;
-  pelletSizeMm: number | null;
-  kgPerBag: number;
-  costPerKg: number;
-  stockKg: number;
-}
+interface FeedProduct { id: string; name: string; brand: string; proteinPct: number; kgPerBag: number; costPerKg: number; stockKg: number; }
 
 const ITEM_TYPES = ['FINGERLINGS', 'FEED', 'MEDICATION', 'CHEMICALS', 'EQUIPMENT', 'PACKAGING', 'ICE', 'TRANSPORT', 'OTHER'] as const;
 
-export function InputReceiptForm({
-  siteId, vendors, batches, feedProducts,
-}: {
-  siteId: string;
-  vendors: Vendor[];
-  batches: BatchOpt[];
-  feedProducts: FeedProduct[];
-}) {
+export function InputReceiptForm({ siteId, vendors, batches, feedProducts }: { siteId: string; vendors: Vendor[]; batches: BatchOpt[]; feedProducts: FeedProduct[]; }) {
   const { submit, online, pending } = useOnlineMutation<{ id: string }>('/api/inputs');
   const [form, setForm] = useState({
-    vendorId: vendors[0]?.id ?? '',
-    batchId: '',
-    itemType: 'FINGERLINGS' as typeof ITEM_TYPES[number],
-    itemName: '',
-    feedProductId: '',
-    quantity: '',
-    unit: 'fish',
-    unitPrice: '',
-    deliveryDate: new Date().toISOString().slice(0, 10),
-    receiptNo: '',
-    notes: '',
+    vendorId: vendors[0]?.id ?? '', batchId: '', itemType: 'FINGERLINGS' as typeof ITEM_TYPES[number],
+    itemName: '', feedProductId: '', quantity: '', unit: 'fish', unitPrice: '',
+    deliveryDate: new Date().toISOString().slice(0, 10), receiptNo: '', notes: '',
   });
   const [photo, setPhoto] = useState<{ blob: Blob; preview: string } | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
   const isFeed = form.itemType === 'FEED';
-  const selectedFeed = useMemo(
-    () => (isFeed ? feedProducts.find(f => f.id === form.feedProductId) : undefined),
-    [isFeed, feedProducts, form.feedProductId],
-  );
-
   const units = isFeed ? ['bag', 'kg'] : ['fish', 'bag', 'kg', 'litre', 'piece'];
   const total = (Number(form.quantity) || 0) * (Number(form.unitPrice) || 0);
 
@@ -59,53 +31,31 @@ export function InputReceiptForm({
 
   function onFeedSelect(feedId: string) {
     const feed = feedProducts.find(f => f.id === feedId);
-    setForm(prev => ({
-      ...prev,
-      feedProductId: feedId,
-      itemName: feed ? feed.name : prev.itemName,
-      unitPrice: feed ? String(feed.costPerKg) : prev.unitPrice,
-    }));
+    setForm(prev => ({ ...prev, feedProductId: feedId, itemName: feed ? feed.name : prev.itemName, unitPrice: feed ? String(feed.costPerKg) : prev.unitPrice }));
   }
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (isFeed && !form.feedProductId) {
-      setMsg('Select a feed product from inventory');
-      return;
-    }
+    if (isFeed && !form.feedProductId) { setMsg('Select a feed product from inventory'); return; }
     const res = await submit(
       {
         siteId, vendorId: form.vendorId, batchId: form.batchId || undefined,
-        itemType: form.itemType, itemName: form.itemName,
-        feedProductId: isFeed ? form.feedProductId : undefined,
-        quantity: Number(form.quantity) || 0, unit: form.unit,
-        unitPrice: Number(form.unitPrice) || 0,
-        deliveryDate: form.deliveryDate,
-        receiptNo: form.receiptNo || undefined,
-        notes: form.notes || undefined,
+        itemType: form.itemType, itemName: form.itemName, feedProductId: isFeed ? form.feedProductId : undefined,
+        quantity: Number(form.quantity) || 0, unit: form.unit, unitPrice: Number(form.unitPrice) || 0,
+        deliveryDate: form.deliveryDate, receiptNo: form.receiptNo || undefined, notes: form.notes || undefined,
       },
       photo ? { blob: photo.blob, fieldName: 'photoUrl' } : undefined,
     );
     if (photo && !res.queued) { URL.revokeObjectURL(photo.preview); setPhoto(null); }
     setMsg(res.queued ? `Queued offline (${pending + 1})` : res.error ? `Error: ${res.error}` : 'Input recorded');
-    if (res.queued === false && !res.error) {
-      setForm(prev => ({ ...prev, itemName: '', feedProductId: '', quantity: '', unitPrice: '', receiptNo: '', notes: '' }));
-    }
-  }
-
-  if (vendors.length === 0) {
-    return (
-      <div className="rounded-lg bg-amber-50 border border-amber-200 p-4 text-sm text-amber-800">
-        No vendors exist. Ask the owner to add vendors in <code className="bg-white px-1 rounded">/admin/vendors</code> first.
-      </div>
-    );
+    if (res.queued === false && !res.error) { setForm(prev => ({ ...prev, itemName: '', feedProductId: '', quantity: '', unitPrice: '', receiptNo: '', notes: '' })); }
   }
 
   return (
-    <form onSubmit={onSubmit} className="space-y-3">
+    <form onSubmit={onSubmit} className="space-y-4">
       <div className="text-xs text-slate-500">{online ? 'Online' : 'Offline — queued'}</div>
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <label className="label">Vendor</label>
           <select value={form.vendorId} onChange={e => setForm({ ...form, vendorId: e.target.value })} className="input" required>
@@ -121,17 +71,7 @@ export function InputReceiptForm({
         </div>
         <div>
           <label className="label">Item type</label>
-          <select
-            value={form.itemType}
-            onChange={e => {
-              const next = e.target.value as typeof ITEM_TYPES[number];
-              setForm({
-                ...form, itemType: next, unit: next === 'FEED' ? 'bag' : 'fish',
-                feedProductId: '', itemName: next === 'FEED' ? '' : form.itemName,
-              });
-            }}
-            className="input"
-          >
+          <select value={form.itemType} onChange={e => { const next = e.target.value as typeof ITEM_TYPES[number]; setForm({ ...form, itemType: next, unit: next === 'FEED' ? 'bag' : 'fish' }); }} className="input">
             {ITEM_TYPES.map(t => <option key={t}>{t}</option>)}
           </select>
         </div>
@@ -141,25 +81,13 @@ export function InputReceiptForm({
             <label className="label">Feed product</label>
             <select value={form.feedProductId} onChange={e => onFeedSelect(e.target.value)} className="input" required>
               <option value="">— select feed —</option>
-              {feedProducts.map(f => (
-                <option key={f.id} value={f.id}>
-                  {f.name} · {f.proteinPct}% · {f.stockKg.toFixed(0)}kg stock
-                </option>
-              ))}
+              {feedProducts.map(f => <option key={f.id} value={f.id}>{f.brand} {f.name} ({f.stockKg.toFixed(0)}kg left)</option>)}
             </select>
           </div>
         ) : (
           <div>
             <label className="label">Item name</label>
-            <input value={form.itemName} onChange={e => setForm({ ...form, itemName: e.target.value })} className="input" required placeholder="Blue Crown 3mm" />
-          </div>
-        )}
-
-        {isFeed && selectedFeed && (
-          <div className="col-span-2 rounded-lg bg-sky-50 border border-sky-200 p-3 grid grid-cols-3 gap-2 text-xs">
-            <div><span className="text-slate-500">Protein:</span> <strong className="text-sky-900">{selectedFeed.proteinPct}%</strong></div>
-            <div><span className="text-slate-500">Pellet size:</span> <strong className="text-sky-900">{selectedFeed.pelletSizeMm ? `${selectedFeed.pelletSizeMm} mm` : '—'}</strong></div>
-            <div><span className="text-slate-500">Bag size:</span> <strong className="text-sky-900">{selectedFeed.kgPerBag} kg</strong></div>
+            <input value={form.itemName} onChange={e => setForm({ ...form, itemName: e.target.value })} className="input" required placeholder="Item name" />
           </div>
         )}
 
@@ -170,8 +98,8 @@ export function InputReceiptForm({
             {units.map(u => <option key={u}>{u}</option>)}
           </select>
         </div>
-        <div><label className="label">Unit price (₦)</label><input type="number" step="1" value={form.unitPrice} onChange={e => setForm({ ...form, unitPrice: e.target.value })} className="input" required /></div>
-        <div><label className="label">Total</label><div className="input bg-slate-50 text-slate-900 font-medium">₦{total.toLocaleString()}</div></div>
+        <div><label className="label">Unit price (₦)</label><input type="number" value={form.unitPrice} onChange={e => setForm({ ...form, unitPrice: e.target.value })} className="input" required /></div>
+        <div><label className="label">Total</label><div className="input bg-slate-50 text-slate-900 font-medium">₦{total.toLocaleString('en-US')}</div></div>
         <div><label className="label">Delivery date</label><input type="date" value={form.deliveryDate} onChange={e => setForm({ ...form, deliveryDate: e.target.value })} className="input" required /></div>
         <div><label className="label">Receipt no.</label><input value={form.receiptNo} onChange={e => setForm({ ...form, receiptNo: e.target.value })} className="input" maxLength={60} /></div>
       </div>
@@ -185,12 +113,10 @@ export function InputReceiptForm({
             <img src={photo.preview} className="w-full max-h-40 object-cover rounded-lg border border-slate-200" alt="preview" />
             <button type="button" onClick={() => { URL.revokeObjectURL(photo.preview); setPhoto(null); }} className="btn-sm">Remove</button>
           </div>
-        ) : (
-          <input type="file" accept="image/*" capture="environment" onChange={onPhoto} className="text-sm" />
-        )}
+        ) : <input type="file" accept="image/*" capture="environment" onChange={onPhoto} className="text-sm" />}
       </div>
 
-      <button className="btn">Record input</button>
+      <button className="btn w-full">Record input</button>
       {msg && <p className="text-sm text-teal-800">{msg}</p>}
     </form>
   );
