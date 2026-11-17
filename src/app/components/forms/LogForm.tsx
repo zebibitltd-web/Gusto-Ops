@@ -50,7 +50,7 @@ export function LogForm({ batchId, feeds }: { batchId: string; feeds: FeedProduc
   return (
     <form onSubmit={onSubmit} className="card p-6 space-y-3">
       <div className="text-xs text-slate-500">{online ? 'Online' : 'Offline — entries queue locally'}</div>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div><label className="label">Date</label><input type="date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} className="input" required /></div>
         <div><label className="label">Meal</label><select value={form.meal} onChange={e => setForm({ ...form, meal: e.target.value as 'AM' | 'PM' })} className="input"><option value="AM">AM (09:00)</option><option value="PM">PM (17:30)</option></select></div>
       </div>
@@ -58,12 +58,12 @@ export function LogForm({ batchId, feeds }: { batchId: string; feeds: FeedProduc
         <div><label className="label">Feed Used</label><select value={form.feedProductId} onChange={e => setForm({ ...form, feedProductId: e.target.value })} className="input"><option value="">— None / Not tracking —</option>{feeds.map(f => <option key={f.id} value={f.id} disabled={f.stockKg <= 0}>{f.brand} {f.name} · {f.pelletSizeMm ?? 0}mm ({f.stockKg.toFixed(0)}kg left)</option>)}</select></div>
       ) : <div className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800 border border-amber-200">No feed products in inventory. Add them in Admin Settings.</div>}
       <div><label className="label">Feed actual (kg)</label><input type="number" step="0.01" value={form.feedActualKg} onChange={e => setForm({ ...form, feedActualKg: e.target.value })} className="input" required placeholder="2.50" /></div>
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div><label className="label">pH</label><input type="number" step="0.1" value={form.ph} onChange={e => setForm({ ...form, ph: e.target.value })} className="input" /></div>
         <div><label className="label">TAN (mg/L)</label><input type="number" step="0.01" value={form.tanMgL} onChange={e => setForm({ ...form, tanMgL: e.target.value })} className="input" /></div>
         <div><label className="label">DO (mg/L)</label><input type="number" step="0.1" value={form.doMgL} onChange={e => setForm({ ...form, doMgL: e.target.value })} className="input" /></div>
       </div>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div><label className="label">Flow (hp)</label><input type="number" step="0.1" value={form.flowHp} onChange={e => setForm({ ...form, flowHp: e.target.value })} className="input" /></div>
         <div><label className="label">Deaths</label><input type="number" value={form.deaths} onChange={e => setForm({ ...form, deaths: e.target.value })} className="input" /></div>
       </div>
