@@ -8,7 +8,6 @@ export function MobileMenu({ user }: { user: any }) {
   const [isOpen, setIsOpen] = useState(false);
   const closeMenu = () => setIsOpen(false);
   const initials = user.name?.split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase();
-  const isHand = user.role === 'FARM_HAND';
 
   return (
     <>
@@ -20,11 +19,9 @@ export function MobileMenu({ user }: { user: any }) {
 
       {isOpen && (
         <div className="fixed inset-0 z-[100] flex md:hidden">
-          {/* Backdrop */}
-          <div className="fixed inset-0 bg-slate-900/60" onClick={closeMenu} />
+          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm" onClick={closeMenu} />
           
-          {/* Drawer Content */}
-          <div className="relative w-72 max-w-[80vw] bg-white h-full shadow-2xl flex flex-col">
+          <div className="relative w-72 max-w-[80vw] bg-white h-full shadow-2xl flex flex-col animate-slide-in-left">
             <div className="flex items-center justify-between p-4 border-b border-slate-100">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-full bg-teal-100 flex items-center justify-center text-sm font-bold text-teal-800">
@@ -36,14 +33,25 @@ export function MobileMenu({ user }: { user: any }) {
                 </div>
               </div>
               <button onClick={closeMenu} className="p-2 text-slate-400 hover:bg-slate-100 rounded-lg">
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                </svg>
+                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
               </button>
             </div>
 
             <div className="flex-1 overflow-y-auto p-4">
               <NavLinks role={user.role} vertical onClick={closeMenu} />
+              
+              <div className="w-full h-px bg-slate-100 my-4" />
+              
+              <div className="flex flex-col gap-1">
+                <Link href="/memos" onClick={closeMenu} className="flex items-center gap-3 px-4 py-3 rounded-xl text-base font-medium text-slate-600 hover:bg-slate-50">
+                  Memos
+                </Link>
+                {user.role === 'OWNER' && (
+                  <Link href="/admin" onClick={closeMenu} className="flex items-center gap-3 px-4 py-3 rounded-xl text-base font-medium text-teal-700 bg-teal-50 hover:bg-teal-100">
+                    Admin Settings
+                  </Link>
+                )}
+              </div>
             </div>
 
             <div className="p-4 border-t border-slate-100">
