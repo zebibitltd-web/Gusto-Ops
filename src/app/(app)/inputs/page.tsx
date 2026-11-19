@@ -18,10 +18,13 @@ export default async function InputsPage() {
       include: { pond: true },
       orderBy: { createdAt: 'desc' },
     }),
-    prisma.feedProduct.findMany({ where: { farmId: scope.farmId }, orderBy: { name: 'asc' } }),
+    prisma.feedProduct.findMany({
+      where: { farmId: scope.farmId },
+      orderBy: { name: 'asc' },
+    }),
     prisma.inputReceipt.findMany({
       where: { siteId: { in: scope.siteIds } },
-      include: { vendor: true, batch: { include: { pond: true } }, feedProduct: true },
+      include: { vendor: true, batch: { include: { pond: true } } },
       orderBy: { deliveryDate: 'desc' },
       take: 50,
     }),
@@ -43,9 +46,14 @@ export default async function InputsPage() {
           vendors={vendors.map(v => ({ id: v.id, name: v.name, type: v.type }))}
           batches={batches.map(b => ({ id: b.id, label: `${b.pond.code} · Day ${daysBetween(b.stockingDate, new Date()) + 1}` }))}
           feedProducts={feedProducts.map(f => ({
-            id: f.id, brand: f.brand, name: f.name, proteinPct: f.proteinPct, pelletSizeMm: f.pelletSizeMm,
-            pelletSizeMm: f.pelletSizeMm, kgPerBag: f.kgPerBag,
-            costPerKg: f.costPerKg, stockKg: f.stockKg,
+            id: f.id, 
+            name: f.name, 
+            brand: f.brand, 
+            proteinPct: f.proteinPct,
+            pelletSizeMm: f.pelletSizeMm ?? 0, 
+            kgPerBag: f.kgPerBag, 
+            costPerKg: f.costPerKg, 
+            stockKg: f.stockKg
           }))}
         />
       </section>
@@ -67,19 +75,11 @@ export default async function InputsPage() {
               <tbody>
                 {receipts.map(r => (
                   <tr key={r.id}>
-                    <td>{new Date(r.deliveryDate).toLocaleDateString('en-GB')}</td>
+                    <td>{new Date(r.deliveryDate).toISOString().split('T')[0]}</td>
                     <td>{r.vendor.name}</td>
-                    <td>
-                      <div>{r.itemType} — {r.itemName}</div>
-                      {r.feedProduct && (
-                        <div className="text-xs text-slate-500">
-                          {r.feedProduct.proteinPct}% protein
-                          {r.feedProduct.pelletSizeMm ? ` · ${r.feedProduct.pelletSizeMm}mm` : ''}
-                        </div>
-                      )}
-                    </td>
+                    <td>{r.itemType} — {r.itemName}</td>
                     <td className="text-right">{r.quantity} {r.unit}</td>
-                    <td className="text-right">₦{r.totalAmount.toLocaleString()}</td>
+                    <td className="text-right">₦{r.totalAmount.toLocaleString('en-US')}</td>
                     <td>{r.batch ? r.batch.pond.code : '—'}</td>
                     <td>
                       <span className={`badge ${r.paymentStatus === 'PAID' ? 'badge-success' : r.paymentStatus === 'PARTIAL' ? 'badge-warning' : 'badge-neutral'}`}>
