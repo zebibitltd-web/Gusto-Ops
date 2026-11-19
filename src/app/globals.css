@@ -58,3 +58,8 @@
   .empty-state-title { @apply text-sm font-medium text-slate-900; }
   .empty-state-desc { @apply text-xs text-slate-500 mt-1 max-w-xs; }
 }
+@layer utilities {
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+  .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+}
+body { overflow-x: hidden; }

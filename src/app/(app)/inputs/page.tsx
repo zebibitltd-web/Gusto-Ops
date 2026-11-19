@@ -43,7 +43,7 @@ export default async function InputsPage() {
           vendors={vendors.map(v => ({ id: v.id, name: v.name, type: v.type }))}
           batches={batches.map(b => ({ id: b.id, label: `${b.pond.code} · Day ${daysBetween(b.stockingDate, new Date()) + 1}` }))}
           feedProducts={feedProducts.map(f => ({
-            id: f.id, name: f.name, proteinPct: f.proteinPct,
+            id: f.id, brand: f.brand, name: f.name, proteinPct: f.proteinPct, pelletSizeMm: f.pelletSizeMm,
             pelletSizeMm: f.pelletSizeMm, kgPerBag: f.kgPerBag,
             costPerKg: f.costPerKg, stockKg: f.stockKg,
           }))}

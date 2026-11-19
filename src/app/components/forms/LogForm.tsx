@@ -72,7 +72,7 @@ export function LogForm({ batchId, feeds }: { batchId: string; feeds: FeedProduc
         <label className="label">Photo (optional)</label>
         {photo ? (
           <div className="space-y-2"><img src={photo.preview} alt="preview" className="w-full max-h-48 object-cover rounded-lg border border-slate-200" /><button type="button" onClick={removePhoto} className="btn-sm">Remove photo</button></div>
-        ) : <input type="file" accept="image/*" capture="environment" onChange={onPhoto} className="text-sm" disabled={compressing} />}
+        ) : <label className="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-slate-300 rounded-xl hover:bg-slate-50 cursor-pointer transition-colors"><div className="flex flex-col items-center justify-center pt-5 pb-6"><svg className="w-8 h-8 text-slate-400 mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg><p className="text-sm text-slate-500"><span className="font-semibold text-teal-600">Click to upload</span> or take photo</p></div><input type="file" accept="image/*" capture="environment" onChange={onPhoto} className="hidden" disabled={compressing} /></label>}
         {compressing && <p className="text-xs text-slate-500 mt-1">Compressing…</p>}
         {photo && !online && <p className="text-xs text-amber-700 mt-1">Photo queued — will upload when online.</p>}
       </div>

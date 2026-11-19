@@ -71,6 +71,7 @@ model Pond {
   batches       Batch[]
   taskTemplates TaskTemplate[]
   tasks         Task[]
+  expenses      Expense[]
   @@unique([siteId, code])
 }
 
@@ -773,6 +774,8 @@ model Expense {
   farmId       String
   farm         Farm     @relation(fields: [farmId], references: [id])
   siteId       String?
+  pondId       String?
+  pond         Pond?    @relation(fields: [pondId], references: [id])
   site         Site?    @relation(fields: [siteId], references: [id])
   category     String
   amount       Float

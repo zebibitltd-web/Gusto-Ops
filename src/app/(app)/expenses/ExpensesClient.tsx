@@ -3,15 +3,13 @@ import { useState } from 'react';
 import { createExpense, approveExpense, rejectExpense } from '@/app/actions/expenses';
 import { useRouter } from 'next/navigation';
 
-export function ExpensesClient({ initialExpenses, role }: { initialExpenses: any[], role: string }) {
+export function ExpensesClient({ initialExpenses, ponds, role }: { initialExpenses: any[], ponds: any[], role: string }) {
   const router = useRouter();
-  const [form, setForm] = useState({ category: 'Diesel / Fuel', amount: '', note: '', date: new Date().toISOString().slice(0,10) });
+  const [form, setForm] = useState({ category: 'Diesel / Fuel', amount: '', note: '', date: new Date().toISOString().slice(0,10), pondId: '' });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
 
   const isManager = role === 'OWNER' || role === 'MANAGER';
-  
-  // HYDRATION FIX: Force 'en-US' locale for numbers
   const total = initialExpenses.filter(e => e.status === 'APPROVED').reduce((a, e) => a + e.amount, 0);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -23,17 +21,6 @@ export function ExpensesClient({ initialExpenses, role }: { initialExpenses: any
     else { setForm({ ...form, amount: '', note: '' }); router.refresh(); }
   }
 
-  async function handleApprove(id: string) {
-    await approveExpense(id);
-    router.refresh();
-  }
-
-  async function handleReject(id: string) {
-    if (!confirm('Are you sure you want to reject this expense?')) return;
-    await rejectExpense(id);
-    router.refresh();
-  }
-
   return (
     <div className="space-y-6">
       <div className="stat-card">
@@ -41,58 +28,77 @@ export function ExpensesClient({ initialExpenses, role }: { initialExpenses: any
         <div className="stat-value text-rose-700">₦{total.toLocaleString('en-US')}</div>
       </div>
 
-      <form onSubmit={handleSubmit} className="card p-5 space-y-3">
-        <h2 className="font-semibold text-slate-900">Log New Expense</h2>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <select value={form.category} onChange={e => setForm({...form, category: e.target.value})} className="input">
-            <option>Diesel / Fuel</option>
-            <option>Electricity</option>
-            <option>Salaries</option>
-            <option>Pond Repairs</option>
-            <option>Transport</option>
-            <option>Other</option>
-          </select>
-          <input required type="number" placeholder="Amount (₦)" value={form.amount} onChange={e => setForm({...form, amount: e.target.value})} className="input" />
-          <input required type="date" value={form.date} onChange={e => setForm({...form, date: e.target.value})} className="input" />
-          <input placeholder="Note (optional)" value={form.note} onChange={e => setForm({...form, note: e.target.value})} className="input" />
+      <form onSubmit={handleSubmit} className="card p-5 space-y-4">
+        <h2 className="font-semibold text-slate-900 text-lg">Log New Expense</h2>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div>
+            <label className="label">Category</label>
+            <select value={form.category} onChange={e => setForm({...form, category: e.target.value})} className="input">
+              <option>Diesel / Fuel</option>
+              <option>Electricity</option>
+              <option>Salaries</option>
+              <option>Pond Repairs</option>
+              <option>Transport</option>
+              <option>Other</option>
+            </select>
+          </div>
+          <div>
+            <label className="label">Amount (₦)</label>
+            <input required type="number" placeholder="0" value={form.amount} onChange={e => setForm({...form, amount: e.target.value})} className="input" />
+          </div>
+          <div>
+            <label className="label">Date</label>
+            <input required type="date" value={form.date} onChange={e => setForm({...form, date: e.target.value})} className="input" />
+          </div>
+          <div>
+            <label className="label">Pond Allocation (Optional)</label>
+            <select value={form.pondId} onChange={e => setForm({...form, pondId: e.target.value})} className="input">
+              <option value="">— Farm-wide / General —</option>
+              {ponds.map(p => <option key={p.id} value={p.id}>Pond {p.code}</option>)}
+            </select>
+          </div>
+          <div className="md:col-span-2">
+            <label className="label">Note / Description</label>
+            <input placeholder="e.g. Filled generator for harvest" value={form.note} onChange={e => setForm({...form, note: e.target.value})} className="input" />
+          </div>
         </div>
         <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Add Expense'}</button>
         {!isManager && <p className="text-xs text-amber-600">Note: Farm Hand expenses require Manager approval.</p>}
         {msg && <p className="text-sm text-rose-600">{msg}</p>}
       </form>
 
-      <div className="card overflow-hidden p-0">
-        <table className="data-table">
-          <thead><tr><th>Date</th><th>Category</th><th>Note</th><th>Logged By</th><th>Status</th><th className="text-right">Amount</th>{isManager && <th className="text-right">Actions</th>}</tr></thead>
-          <tbody>
-            {initialExpenses.map(e => (
-              <tr key={e.id}>
-                {/* HYDRATION FIX: ISO string instead of toLocaleDateString */}
-                <td>{new Date(e.date).toISOString().split('T')[0]}</td>
-                <td className="font-medium">{e.category}</td>
-                <td className="text-slate-500">{e.note || '—'}</td>
-                <td>{e.recordedBy?.name || 'System'}</td>
-                <td>
-                  <span className={`badge ${e.status === 'APPROVED' ? 'badge-success' : e.status === 'PENDING' ? 'badge-warning' : 'badge-danger'}`}>
-                    {e.status}
-                  </span>
-                </td>
-                <td className="text-right font-bold text-rose-700">₦{e.amount.toLocaleString('en-US')}</td>
-                {isManager && (
-                  <td className="text-right space-x-2">
-                    {e.status === 'PENDING' && (
-                      <>
-                        <button onClick={() => handleApprove(e.id)} className="text-xs text-emerald-600 hover:underline">Approve</button>
-                        <button onClick={() => handleReject(e.id)} className="text-xs text-rose-600 hover:underline">Reject</button>
-                      </>
-                    )}
+      <div className="card overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="data-table">
+            <thead><tr><th>Date</th><th>Category</th><th>Allocation</th><th>Logged By</th><th>Status</th><th className="text-right">Amount</th>{isManager && <th className="text-right">Actions</th>}</tr></thead>
+            <tbody>
+              {initialExpenses.map(e => (
+                <tr key={e.id}>
+                  <td>{new Date(e.date).toISOString().split('T')[0]}</td>
+                  <td className="font-medium">{e.category}</td>
+                  <td className="text-slate-500 text-xs">{e.pond ? `Pond ${e.pond.code}` : e.site?.code || 'Farm-wide'}</td>
+                  <td>{e.recordedBy?.name || 'System'}</td>
+                  <td>
+                    <span className={`badge ${e.status === 'APPROVED' ? 'badge-success' : e.status === 'PENDING' ? 'badge-warning' : 'badge-danger'}`}>
+                      {e.status}
+                    </span>
                   </td>
-                )}
-              </tr>
-            ))}
-            {initialExpenses.length === 0 && <tr><td colSpan={isManager ? 7 : 6} className="text-center py-4 text-slate-500">No expenses logged.</td></tr>}
-          </tbody>
-        </table>
+                  <td className="text-right font-bold text-rose-700">₦{e.amount.toLocaleString('en-US')}</td>
+                  {isManager && (
+                    <td className="text-right space-x-2">
+                      {e.status === 'PENDING' && (
+                        <>
+                          <button onClick={async () => { await approveExpense(e.id); router.refresh(); }} className="text-xs text-emerald-600 hover:underline">Approve</button>
+                          <button onClick={async () => { await rejectExpense(e.id); router.refresh(); }} className="text-xs text-rose-600 hover:underline">Reject</button>
+                        </>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );

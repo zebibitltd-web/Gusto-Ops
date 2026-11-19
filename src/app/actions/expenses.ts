@@ -12,6 +12,7 @@ export async function createExpense(input: unknown): Promise<ActionResult<{ id: 
   
   const schema = z.object({
     siteId: z.string().optional().nullable(),
+    pondId: z.string().optional().nullable(),
     category: z.string().min(1).max(50),
     amount: z.number().positive(),
     note: z.string().max(500).optional(),
@@ -27,6 +28,7 @@ export async function createExpense(input: unknown): Promise<ActionResult<{ id: 
       data: {
         farmId: scope.farmId,
         siteId: p.data.siteId || scope.siteId || scope.siteIds[0] || null,
+        pondId: p.data.pondId || null,
         category: p.data.category,
         amount: p.data.amount,
         note: p.data.note ?? null,
@@ -50,10 +52,7 @@ export async function approveExpense(id: string): Promise<ActionResult<{ id: str
   if (scope.role === 'FARM_HAND') return err('forbidden', 'Manager or Owner only');
 
   try {
-    await prisma.expense.update({
-      where: { id, farmId: scope.farmId },
-      data: { status: 'APPROVED' },
-    });
+    await prisma.expense.update({ where: { id, farmId: scope.farmId }, data: { status: 'APPROVED' } });
     await audit('Expense', id, 'approve', scope.userId, null, null);
     revalidatePath('/expenses');
     revalidatePath('/dashboard');
@@ -69,10 +68,7 @@ export async function rejectExpense(id: string): Promise<ActionResult<{ id: stri
   if (scope.role === 'FARM_HAND') return err('forbidden', 'Manager or Owner only');
 
   try {
-    await prisma.expense.update({
-      where: { id, farmId: scope.farmId },
-      data: { status: 'REJECTED' },
-    });
+    await prisma.expense.update({ where: { id, farmId: scope.farmId }, data: { status: 'REJECTED' } });
     await audit('Expense', id, 'reject', scope.userId, null, null);
     revalidatePath('/expenses');
     revalidatePath('/dashboard');
