@@ -20,15 +20,29 @@ export async function getSessionScope(): Promise<SessionScope | null> {
   if (!user || !user.active) return null;
 
   let siteIds: string[];
+
   if (user.role === 'OWNER') {
-    const sites = await prisma.site.findMany({ where: { farmId: user.farmId, active: true }, select: { id: true } });
+    // FIX H3: Owners see ALL sites in their farm (including inactive) for historical data
+    const sites = await prisma.site.findMany({ where: { farmId: user.farmId }, select: { id: true } });
     siteIds = sites.map(s => s.id);
   } else {
-    const access = await prisma.siteAccess.findMany({ where: { userId: user.id }, select: { siteId: true } });
+    // FIX C2: Ensure siteAccess belongs to the same farm
+    // FIX C3: Only grant access to ACTIVE sites
+    const access = await prisma.siteAccess.findMany({ 
+      where: { userId: user.id, site: { farmId: user.farmId, active: true } }, 
+      select: { siteId: true } 
+    });
+    
     if (access.length > 0) {
       siteIds = access.map(a => a.siteId);
     } else {
-      siteIds = user.siteId ? [user.siteId] : [];
+      // Fallback to their primary site if active
+      if (user.siteId) {
+        const primarySite = await prisma.site.findUnique({ where: { id: user.siteId, active: true } });
+        siteIds = primarySite ? [user.siteId] : [];
+      } else {
+        siteIds = [];
+      }
     }
   }
 

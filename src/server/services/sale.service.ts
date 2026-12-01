@@ -2,53 +2,101 @@ import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
 import crypto from 'crypto';
 
-export async function createSale(input: any, userId: string, siteIds: string[], userRole: string) {
-  const batch = await prisma.batch.findUnique({ where: { id: input.batchId }, include: { pond: true } });
+export interface SaleInput {
+  clientId?: string;
+  batchId: string; buyerId: string; harvestId?: string;
+  date: string; paymentTermsDays: number;
+  lines: { gradeCode: string; weightKg: number; unitPrice: number }[];
+}
+
+export async function createSale(input: SaleInput, userId: string, siteIds: string[], userRole: string) {
+  // FIX: Include site so we can check farmId
+  const batch = await prisma.batch.findUnique({ 
+    where: { id: input.batchId }, 
+    include: { pond: { include: { site: true } } } 
+  });
   if (!batch) throw Object.assign(new Error('Batch not found'), { status: 404 });
   if (!siteIds.includes(batch.pond.siteId)) throw Object.assign(new Error('Forbidden'), { status: 403 });
 
+  // FIX C1-R2: Ensure buyer belongs to the SAME farm
   const buyer = await prisma.buyer.findUnique({ where: { id: input.buyerId } });
-  if (!buyer) throw Object.assign(new Error('Buyer not found'), { status: 404 });
-  
-  const outstanding = await prisma.sale.aggregate({
-    where: { buyerId: buyer.id, status: { in: ['UNPAID', 'PARTIAL', 'OVERDUE'] } },
-    _sum: { totalAmount: true, paidAmount: true }
-  });
-  const currentDebt = (outstanding._sum.totalAmount ?? 0) - (outstanding._sum.paidAmount ?? 0);
-  const saleTotal = input.lines.reduce((a: number, l: any) => a + l.weightKg * l.unitPrice, 0);
-
-  if (buyer.creditLimit > 0 && (currentDebt + saleTotal) > buyer.creditLimit) {
-    throw Object.assign(new Error(`Credit limit exceeded. Limit: ₦${buyer.creditLimit}, Current Debt: ₦${currentDebt}`), { status: 400 });
+  if (!buyer || buyer.farmId !== batch.pond.site.farmId) {
+    throw Object.assign(new Error('Buyer not found in this farm'), { status: 404 });
   }
 
-  const needsApproval = userRole === 'FARM_HAND';
+  // FIX H7-R2: Ensure harvest belongs to this batch and has enough weight
+  if (input.harvestId) {
+    const harvest = await prisma.harvestEvent.findUnique({ where: { id: input.harvestId }, include: { sales: { include: { lines: true } } } });
+    if (!harvest || harvest.batchId !== input.batchId) {
+      throw Object.assign(new Error('Harvest does not belong to this batch'), { status: 400 });
+    }
+    const alreadySold = harvest.sales.reduce((a, s) => a + s.lines.reduce((x, l) => x + l.weightKg, 0), 0);
+    const newWeight = input.lines.reduce((a, l) => a + l.weightKg, 0);
+    if (alreadySold + newWeight > harvest.liveWeightKg + 0.1) {
+      throw Object.assign(new Error('Sale weight exceeds harvested weight'), { status: 400 });
+    }
+  }
+
+  if (input.clientId) {
+    const existing = await prisma.sale.findUnique({ where: { clientId: input.clientId } });
+    if (existing) return existing;
+  }
+
+  const total = input.lines.reduce((a, l) => a + l.weightKg * l.unitPrice, 0);
   const dueDate = new Date(input.date);
   dueDate.setDate(dueDate.getDate() + input.paymentTermsDays);
   const invoiceNo = `INV-${input.batchId.slice(0, 6).toUpperCase()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
 
+  const needsApproval = userRole === 'FARM_HAND';
   const initialStatus = needsApproval ? 'PENDING_APPROVAL' : (input.paymentTermsDays === 0 ? 'PAID' : 'UNPAID');
-  const initialPaid = (!needsApproval && input.paymentTermsDays === 0) ? saleTotal : 0;
+  const initialPaid = (!needsApproval && input.paymentTermsDays === 0) ? total : 0;
 
-  return await prisma.$transaction(async (tx) => {
-    const sale = await tx.sale.create({
-      data: {
-        clientId: input.clientId ?? null, batchId: input.batchId, harvestId: input.harvestId ?? null,
-        buyerId: input.buyerId, invoiceNo, date: new Date(input.date), dueDate, totalAmount: saleTotal,
-        paidAmount: initialPaid, paymentTermsDays: input.paymentTermsDays, status: initialStatus,
-        lines: { create: input.lines.map((l: any) => ({ ...l, lineTotal: l.weightKg * l.unitPrice })) },
-      },
-    });
-    if (!needsApproval && input.paymentTermsDays === 0) {
-      await tx.payment.create({
-        data: { clientId: input.clientId ? `${input.clientId}-cash` : null, saleId: sale.id, date: new Date(input.date), amount: saleTotal, method: 'cash', recordedById: userId },
+  // FIX C2-R2: Move credit limit check INSIDE the transaction
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const outstanding = await tx.sale.aggregate({
+        where: { buyerId: buyer.id, status: { in: ['UNPAID', 'PARTIAL', 'OVERDUE'] } },
+        _sum: { totalAmount: true, paidAmount: true }
       });
+      const currentDebt = (outstanding._sum.totalAmount ?? 0) - (outstanding._sum.paidAmount ?? 0);
+      
+      if (buyer.creditLimit > 0 && (currentDebt + total) > buyer.creditLimit) {
+        throw Object.assign(new Error(`Credit limit exceeded. Limit: ₦${buyer.creditLimit}, Current Debt: ₦${currentDebt}`), { status: 400 });
+      }
+
+      const sale = await tx.sale.create({
+        data: {
+          clientId: input.clientId ?? null, batchId: input.batchId, harvestId: input.harvestId ?? null,
+          buyerId: input.buyerId, invoiceNo, date: new Date(input.date), dueDate, totalAmount: total,
+          paidAmount: initialPaid, paymentTermsDays: input.paymentTermsDays, status: initialStatus,
+          lines: { create: input.lines.map(l => ({ ...l, lineTotal: l.weightKg * l.unitPrice })) },
+        },
+      });
+      
+      if (!needsApproval && input.paymentTermsDays === 0) {
+        await tx.payment.create({
+          data: { clientId: input.clientId ? `${input.clientId}-cash` : null, saleId: sale.id, date: new Date(input.date), amount: total, method: 'cash', recordedById: userId },
+        });
+      }
+      
+      await audit('Sale', sale.id, 'create', userId, null, sale, undefined, tx);
+      return sale;
+    });
+  } catch (e: any) {
+    if (e.code === 'P2002' && input.clientId) {
+      const existing = await prisma.sale.findUnique({ where: { clientId: input.clientId } });
+      if (existing) return existing;
     }
-    await audit('Sale', sale.id, 'create', userId, null, sale, undefined, tx);
-    return sale;
-  });
+    throw e;
+  }
 }
 
-export async function recordPayment(input: any, userId: string, siteIds: string[]) {
+// RESTORED: The missing recordPayment function
+export async function recordPayment(
+  input: { clientId?: string; saleId: string; date: string; amount: number; method: string; reference?: string },
+  userId: string,
+  siteIds: string[],
+) {
   return await prisma.$transaction(async (tx) => {
     const rows = await tx.$queryRaw<Array<{ paidAmount: number; totalAmount: number; siteId: string; status: string }>>`
       SELECT s."paidAmount", s."totalAmount", p."siteId", s.status::text
@@ -58,8 +106,12 @@ export async function recordPayment(input: any, userId: string, siteIds: string[
     const sale = rows[0];
     if (!sale) throw Object.assign(new Error('Sale not found'), { status: 404 });
     if (!siteIds.includes(sale.siteId)) throw Object.assign(new Error('Forbidden'), { status: 403 });
-    if (sale.status === 'PENDING_APPROVAL' || sale.status === 'REJECTED') throw Object.assign(new Error('Cannot pay an unapproved sale'), { status: 400 });
-    if (sale.paidAmount + input.amount > sale.totalAmount + 0.01) throw Object.assign(new Error('Payment exceeds invoice balance'), { status: 400 });
+    if (sale.status === 'PENDING_APPROVAL' || sale.status === 'REJECTED') {
+      throw Object.assign(new Error('Cannot pay an unapproved or rejected sale'), { status: 400 });
+    }
+    if (sale.paidAmount + input.amount > sale.totalAmount + 0.01) {
+      throw Object.assign(new Error('Payment exceeds invoice balance'), { status: 400 });
+    }
 
     if (input.clientId) {
       const existing = await tx.payment.findUnique({ where: { clientId: input.clientId } });
@@ -68,7 +120,8 @@ export async function recordPayment(input: any, userId: string, siteIds: string[
 
     const p = await tx.payment.create({
       data: {
-        clientId: input.clientId ?? null, saleId: input.saleId, date: new Date(input.date), amount: input.amount,
+        clientId: input.clientId ?? null, saleId: input.saleId,
+        date: new Date(input.date), amount: input.amount,
         method: input.method, reference: input.reference, recordedById: userId,
       },
     });

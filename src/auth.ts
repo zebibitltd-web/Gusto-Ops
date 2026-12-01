@@ -11,13 +11,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   providers: [
     Credentials({
       credentials: { phone: {}, pin: {} },
-      async authorize(c: any) {
-        // Auto-prefix the country code
+      async authorize(c: any, request: any) {
         const phone = formatPhone(String(c?.phone ?? '').trim());
         const pin = String(c?.pin ?? '');
         if (!phone || !pin) return null;
 
-        const ip = (c?.headers?.get?.('x-forwarded-for') ?? '').split(',')[0].trim() || 'unknown';
+        // FIX C1: Properly extract IP from the request object
+        const ip = request?.headers?.get?.('x-forwarded-for')?.split(',')[0].trim() || 'unknown';
 
         const [phoneOk, ipOk] = await Promise.all([
           rateLimit(`login:ph:${phone}`, 5, 60_000),
