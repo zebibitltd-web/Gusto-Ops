@@ -50,14 +50,11 @@ export async function generateBatchTasks(batchId: string) {
       where: { batchId, type: 'WEIGH', dueAt: { gte: new Date(dueAt.getTime() - 86_400_000), lte: new Date(dueAt.getTime() + 86_400_000) } },
     });
     if (existing) continue;
-    
     await prisma.task.create({
       data: {
         siteId: batch.pond.siteId, pondId: batch.pondId, batchId,
-        title: `Weigh 20 fish — Day ${day}`,
-        description: 'Sample 20 fish. Record individual weights.',
-        type: 'WEIGH', dueAt,
-        status: isPast ? 'OVERDUE' : 'PENDING', // Changed from SKIPPED to OVERDUE
+        title: `Weigh 20 fish — Day ${day}`, description: 'Sample 20 fish.',
+        type: 'WEIGH', dueAt, status: isPast ? 'OVERDUE' : 'PENDING',
       },
     });
     if (!isPast) created++;
@@ -79,8 +76,13 @@ export async function sendTaskReminders() {
   });
   let sent = 0;
   for (const task of due) {
+    // FIX H5-R2: Include OWNERs (who have siteId = null) and the assigned user
     const recips = task.site.farm.users.filter(
-      u => u.whatsappOptIn && u.whatsappPhone && u.siteId === task.siteId && (u.role === 'MANAGER' || u.role === 'OWNER'),
+      u => u.whatsappOptIn && u.whatsappPhone && (
+        u.role === 'OWNER' || 
+        (u.siteId === task.siteId && u.role === 'MANAGER') ||
+        u.id === task.assignedToId
+      ),
     );
     if (recips.length === 0) continue;
     const urgency = task.dueAt < now ? '🔴 OVERDUE' : task.dueAt < new Date(now.getTime() + 12 * 3_600_000) ? '🟡 Due today' : '🟢 Due tomorrow';
@@ -113,7 +115,8 @@ export async function markOverdueTasks() {
     const recips = task.site.farm.users.filter(u => {
       if (!u.whatsappOptIn || !u.whatsappPhone) return false;
       if (u.id === task.assignedToId) return true;
-      if (u.siteId === task.siteId && (u.role === 'MANAGER' || u.role === 'OWNER')) return true;
+      if (u.role === 'OWNER') return true;
+      if (u.siteId === task.siteId && u.role === 'MANAGER') return true;
       return false;
     });
 
@@ -131,6 +134,5 @@ export async function markOverdueTasks() {
       await enqueueText(u.whatsappPhone!, msg, { userId: u.id, batchId: task.batchId ?? undefined });
     }
   }
-
   return toMark.length;
 }

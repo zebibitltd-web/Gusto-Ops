@@ -664,7 +664,7 @@ model WhatsAppMessage {
   status       WhatsAppStatus    @default(QUEUED)
   attempts     Int               @default(0)
   lastError    String?
-  providerId   String?
+  providerId   String?        @unique
   batchId      String?
   alertId      String?
   sentAt       DateTime?

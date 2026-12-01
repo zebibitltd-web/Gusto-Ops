@@ -10,11 +10,7 @@ export async function enqueueWithKey(endpoint: string, body: unknown, idempotenc
     photoBlobId = crypto.randomUUID();
     await db.put('photos', { id: photoBlobId, blob: photo.blob, createdAt: Date.now() });
   }
-  const entry: OutboxEntry = {
-    id: crypto.randomUUID(), endpoint, body, idempotencyKey,
-    createdAt: Date.now(), attempts: 0, photoBlobId,
-    photoFieldName: photo?.fieldName,
-  };
+  const entry: OutboxEntry = { id: crypto.randomUUID(), endpoint, body, idempotencyKey, createdAt: Date.now(), attempts: 0, photoBlobId, photoFieldName: photo?.fieldName };
   await db.put('outbox', entry);
   return entry;
 }
@@ -35,7 +31,12 @@ export async function markFailed(id: string, error: string) {
   if (!e) return;
   e.attempts++;
   e.lastError = error;
-  const permanent = /^HTTP 4\d{2}$/.test(error) || e.attempts >= 5;
+  
+  // FIX C3-R2: Do NOT delete on 401 (Auth), 403 (Forbidden), 408 (Timeout), or 429 (Rate Limit)
+  // Only delete if it's a true 400 (Bad Request) or we've tried 5 times.
+  const isAuthError = error.includes('401') || error.includes('403') || error.includes('429');
+  const permanent = (!isAuthError && /^HTTP 4\d{2}$/.test(error)) || e.attempts >= 5;
+  
   if (permanent) {
     await db.delete('outbox', id);
     if (e.photoBlobId) await db.delete('photos', e.photoBlobId);
