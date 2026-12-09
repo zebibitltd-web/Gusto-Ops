@@ -61,25 +61,38 @@ model SiteAccess {
 }
 
 model Pond {
-  id               String         @id @default(cuid())
-  siteId           String
-  site             Site           @relation(fields: [siteId], references: [id])
-  code             String
-  lengthFt         Float
-  widthFt          Float
-  depthFt          Float
-  surfaceM2        Float
-  volumeM3         Float
-  active           Boolean        @default(true)
-  monthlyRent      Float          @default(0)
-  monthlyPowerFlat Float          @default(0)
-  batches          Batch[]
-  taskTemplates    TaskTemplate[]
-  tasks            Task[]
-  expenses         Expense[]
-  bills            PondBill[]
+  id            String         @id @default(cuid())
+  siteId        String
+  site          Site           @relation(fields: [siteId], references: [id])
+  code          String
+  lengthFt      Float
+  widthFt       Float
+  depthFt       Float
+  surfaceM2     Float
+  volumeM3      Float
+  active        Boolean        @default(true)
+  status        String         @default("ACTIVE")
+  restingUntil  DateTime?
+  batches       Batch[]
+  taskTemplates TaskTemplate[]
+  tasks         Task[]
+  expenses      Expense[]
+  bills         PondBill[]
+  rates         PondRate[]
 
   @@unique([siteId, code])
+}
+
+model PondRate {
+  id            String   @id @default(cuid())
+  pondId        String
+  pond          Pond     @relation(fields: [pondId], references: [id])
+  type          String // RENT, POWER
+  amount        Float
+  effectiveFrom DateTime
+  createdAt     DateTime @default(now())
+
+  @@index([pondId, type, effectiveFrom])
 }
 
 enum Role {
@@ -127,6 +140,7 @@ enum BatchStatus {
 
 model Batch {
   id                 String           @id @default(cuid())
+  cohortCode         String?
   pondId             String
   pond               Pond             @relation(fields: [pondId], references: [id])
   stockingDate       DateTime
@@ -157,6 +171,7 @@ model Batch {
   transfersIn        BatchTransfer[]  @relation("TransfersIn")
   bills              PondBill[]
 
+  @@index([cohortCode])
   @@index([pondId, status])
 }
 
