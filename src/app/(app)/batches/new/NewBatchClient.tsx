@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useOnlineMutation } from '@/lib/offline/useMutation';
 
-interface PondOpt { id: string; code: string; siteCode: string; hasActiveBatch: boolean; }
+interface PondOpt { id: string; code: string; siteCode: string; hasActiveBatch: boolean; status: string; }
 interface FeedOpt { id: string; name: string; brand: string; proteinPct: number; }
 
 export function NewBatchClient({ ponds, feedProducts }: { ponds: PondOpt[], feedProducts: FeedOpt[] }) {
@@ -19,10 +19,21 @@ export function NewBatchClient({ ponds, feedProducts }: { ponds: PondOpt[], feed
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const selectedFeed = feedProducts.find(f => f.id === form.feedProductId);
+  const selectedPond = ponds.find(p => p.id === form.pondId);
+  const isResting = selectedPond?.status === 'RESTING';
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
+    
+    let forceOverride = false;
+    if (isResting) {
+      const confirm = window.confirm("⚠️ WARNING: This pond is currently RESTING. Stocking now will bypass the resting period. Are you sure?");
+      if (!confirm) return;
+      const reason = window.prompt("Please enter a reason for bypassing the resting period:");
+      if (!reason) return;
+      forceOverride = true;
+    }
+
     setBusy(true); setMsg(null);
     const res = await submit({
       pondId: form.pondId,
@@ -30,6 +41,7 @@ export function NewBatchClient({ ponds, feedProducts }: { ponds: PondOpt[], feed
       fingerlingsStocked: Number(form.fingerlingsStocked),
       avgStartWeightG: Number(form.avgStartWeightG),
       feedProductId: form.feedProductId,
+      forceOverrideResting: forceOverride,
     });
     setBusy(false);
     if (res.queued) { setMsg('Queued — will sync when online'); return; }
@@ -49,10 +61,11 @@ export function NewBatchClient({ ponds, feedProducts }: { ponds: PondOpt[], feed
         <select value={form.pondId} onChange={e => setForm({ ...form, pondId: e.target.value })} className="input" required>
           {ponds.map(p => (
             <option key={p.id} value={p.id} disabled={p.hasActiveBatch}>
-              {p.siteCode} · {p.code}{p.hasActiveBatch ? ' (has active batch)' : ''}
+              {p.siteCode} · {p.code} {p.status === 'RESTING' ? '(Resting)' : ''} {p.hasActiveBatch ? '(has active batch)' : ''}
             </option>
           ))}
         </select>
+        {isResting && <p className="text-xs text-amber-600 mt-1 font-medium">⚠️ This pond is resting. You will be prompted to override.</p>}
       </div>
       <div><label className="label">Stocking date</label><input type="date" value={form.stockingDate} onChange={e => setForm({ ...form, stockingDate: e.target.value })} className="input" required /></div>
       <div><label className="label">Fingerlings stocked</label><input type="number" value={form.fingerlingsStocked} onChange={e => setForm({ ...form, fingerlingsStocked: e.target.value })} className="input" required min={1} /></div>
@@ -62,20 +75,8 @@ export function NewBatchClient({ ponds, feedProducts }: { ponds: PondOpt[], feed
         <label className="label">Feed Product</label>
         <select value={form.feedProductId} onChange={e => setForm({ ...form, feedProductId: e.target.value })} className="input" required>
           <option value="">— Select Feed from Inventory —</option>
-          {feedProducts.map(f => (
-            <option key={f.id} value={f.id}>{f.brand} {f.name} ({f.proteinPct}%)</option>
-          ))}
+          {feedProducts.map(f => <option key={f.id} value={f.id}>{f.brand} {f.name} ({f.proteinPct}%)</option>)}
         </select>
-        {selectedFeed && (
-          <p className="text-xs text-teal-700 mt-1">
-            Selected: {selectedFeed.brand} {selectedFeed.name} · {selectedFeed.proteinPct}% Protein
-          </p>
-        )}
-        {feedProducts.length === 0 && (
-          <p className="text-xs text-rose-600 mt-1">
-            No feed products found. Add them in Admin Settings.
-          </p>
-        )}
       </div>
 
       <button className="btn w-full" disabled={busy}>{busy ? 'Creating…' : 'Create batch'}</button>

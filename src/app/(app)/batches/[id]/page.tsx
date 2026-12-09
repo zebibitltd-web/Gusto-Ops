@@ -38,10 +38,15 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
 
   return (
     <div className="space-y-6 animate-fade-in">
-<BackButton />
+      <BackButton />
+      
       <div className="page-header flex-col sm:flex-row items-start sm:items-center gap-4">
         <div>
-          <h1 className="page-title">{b.pond.code} · Day {day}</h1>
+          <div className="flex items-center gap-2 mb-1">
+            <h1 className="page-title">{b.pond.code} · Day {day}</h1>
+            {/* COHORT CODE DISPLAY */}
+            {b.cohortCode && <span className="badge-info">Cohort: {b.cohortCode}</span>}
+          </div>
           <p className="page-subtitle">
             {b.fingerlingsStocked} fish · {b.feedBrand} {b.proteinPct}% ·
             <span className={`ml-2 badge ${b.status === 'ACTIVE' ? 'badge-success' : b.status === 'HARVESTING' ? 'badge-warning' : 'badge-neutral'}`}>{b.status.toLowerCase()}</span>
@@ -103,39 +108,23 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
           <div className="overflow-x-auto">
             <table className="data-table">
               <thead>
-                <tr>
-                  <th>Day</th>
-                  <th className="text-right">Actual (g)</th>
-                  <th className="text-right">Target (g)</th>
-                  <th className="text-right">Interval SGR</th>
-                  <th className="text-right">Target SGR</th>
-                  <th className="text-center">Pace vs Plan</th>
-                </tr>
+                <tr><th>Day</th><th className="text-right">Actual (g)</th><th className="text-right">Target (g)</th><th className="text-right">Interval SGR</th><th className="text-right">Target SGR</th><th className="text-center">Pace vs Plan</th></tr>
               </thead>
               <tbody>
                 {b.checks.map((c, i) => {
                   const prev = b.checks[i - 1];
                   const intervalDays = prev ? c.dayNumber - prev.dayNumber : c.dayNumber;
-                  
-                  // Actual SGR for this interval
-                  const startActual = prev ? prev.meanWeightG : b.avgStartWeightG;
                   const intervalSgr = prev ? sgr(prev.meanWeightG, c.meanWeightG, intervalDays) : null;
                   
-                  // Target SGR for this exact interval
                   const startTarget = targetWeightForDay(prev ? prev.dayNumber : 1);
                   const endTarget = targetWeightForDay(c.dayNumber);
                   const targetSgr = sgr(startTarget, endTarget, intervalDays);
                   
-                  // Pace logic (allow 5% variance)
                   let paceBadge = null;
                   if (intervalSgr) {
-                    if (intervalSgr >= targetSgr * 1.05) {
-                      paceBadge = <span className="badge badge-info">Ahead 🔵</span>;
-                    } else if (intervalSgr >= targetSgr * 0.95) {
-                      paceBadge = <span className="badge badge-success">On Track 🟢</span>;
-                    } else {
-                      paceBadge = <span className="badge badge-danger">Lagging 🔴</span>;
-                    }
+                    if (intervalSgr >= targetSgr * 1.05) paceBadge = <span className="badge badge-info">Ahead 🔵</span>;
+                    else if (intervalSgr >= targetSgr * 0.95) paceBadge = <span className="badge badge-success">On Track 🟢</span>;
+                    else paceBadge = <span className="badge badge-danger">Lagging 🔴</span>;
                   }
 
                   return (
@@ -143,15 +132,9 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
                       <td>{c.dayNumber}</td>
                       <td className="text-right font-medium">{c.meanWeightG.toFixed(0)}</td>
                       <td className="text-right text-slate-500">{endTarget.toFixed(0)}</td>
-                      <td className="text-right text-teal-700 font-medium">
-                        {intervalSgr ? `${intervalSgr.toFixed(2)}%` : '—'}
-                      </td>
-                      <td className="text-right text-slate-500">
-                        {targetSgr.toFixed(2)}%
-                      </td>
-                      <td className="text-center">
-                        {paceBadge}
-                      </td>
+                      <td className="text-right text-teal-700 font-medium">{intervalSgr ? `${intervalSgr.toFixed(2)}%` : '—'}</td>
+                      <td className="text-right text-slate-500">{targetSgr.toFixed(2)}%</td>
+                      <td className="text-center">{paceBadge}</td>
                     </tr>
                   );
                 })}
@@ -161,7 +144,6 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
         )}
       </section>
 
-      {/* ... Rest of the page (Recent logs, Closeout) ... */}
       <section className="card p-5">
         <h2 className="font-semibold text-slate-900 mb-3">Recent logs</h2>
         {b.logs.length === 0 ? <p className="text-sm text-slate-500">No logs yet.</p> : (
