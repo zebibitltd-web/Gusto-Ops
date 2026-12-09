@@ -17,7 +17,7 @@ export interface SaleInput {
 }
 
 export async function createSale(input: SaleInput, userId: string, siteIds: string[], userRole: string) {
-  // If it's an OWN_FARM sale, it MUST have a batch and we check permissions
+  // 1. Validate Batch for Own Farm sales
   if (input.saleType === 'OWN_FARM') {
     if (!input.batchId) throw Object.assign(new Error('Batch is required for own farm sales'), { status: 400 });
     
@@ -37,13 +37,14 @@ export async function createSale(input: SaleInput, userId: string, siteIds: stri
       }
     }
   } else {
-    // For Aggregated/Brokered, ensure Referral Site belongs to Farm
+    // 2. Validate Referral Site for Aggregated/Brokered sales
     if (input.referralSiteId) {
       const site = await prisma.site.findUnique({ where: { id: input.referralSiteId } });
       if (!site || !siteIds.includes(site.id)) throw Object.assign(new Error('Invalid referral site'), { status: 403 });
     }
   }
 
+  // 3. Buyer Check
   const buyer = await prisma.buyer.findUnique({ where: { id: input.buyerId } });
   if (!buyer) throw Object.assign(new Error('Buyer not found'), { status: 404 });
 
@@ -52,6 +53,7 @@ export async function createSale(input: SaleInput, userId: string, siteIds: stri
     if (existing) return existing;
   }
 
+  // 4. Setup totals and dates
   const total = input.lines.reduce((a, l) => a + l.weightKg * l.unitPrice, 0);
   const dueDate = new Date(input.date);
   dueDate.setDate(dueDate.getDate() + input.paymentTermsDays);
@@ -63,6 +65,7 @@ export async function createSale(input: SaleInput, userId: string, siteIds: stri
 
   try {
     return await prisma.$transaction(async (tx) => {
+      // Credit Check
       const outstanding = await tx.sale.aggregate({
         where: { buyerId: buyer.id, status: { in: ['UNPAID', 'PARTIAL', 'OVERDUE'] } },
         _sum: { totalAmount: true, paidAmount: true }
@@ -73,6 +76,7 @@ export async function createSale(input: SaleInput, userId: string, siteIds: stri
         throw Object.assign(new Error(`Credit limit exceeded. Limit: ₦${buyer.creditLimit}, Current Debt: ₦${currentDebt}`), { status: 400 });
       }
 
+      // Create Sale
       const sale = await tx.sale.create({
         data: {
           clientId: input.clientId ?? null, 
@@ -86,3 +90,71 @@ export async function createSale(input: SaleInput, userId: string, siteIds: stri
           lines: { create: input.lines.map(l => ({ ...l, lineTotal: l.weightKg * l.unitPrice })) },
         },
       });
+      
+      // Cash payment if Terms = 0
+      if (!needsApproval && input.paymentTermsDays === 0) {
+        await tx.payment.create({
+          data: { clientId: input.clientId ? `${input.clientId}-cash` : null, saleId: sale.id, date: new Date(input.date), amount: total, method: 'cash', recordedById: userId },
+        });
+      }
+      
+      await audit('Sale', sale.id, 'create', userId, null, sale, undefined, tx);
+      return sale;
+    });
+  } catch (e: any) {
+    if (e.code === 'P2002' && input.clientId) {
+      const existing = await prisma.sale.findUnique({ where: { clientId: input.clientId } });
+      if (existing) return existing;
+    }
+    throw e;
+  }
+}
+
+// ============================================================
+// RESTORED RECORD PAYMENT FUNCTION (Fixes the unclosed bracket)
+// ============================================================
+export async function recordPayment(
+  input: { clientId?: string; saleId: string; date: string; amount: number; method: string; reference?: string },
+  userId: string,
+  siteIds: string[],
+) {
+  return await prisma.$transaction(async (tx) => {
+    const rows = await tx.$queryRaw<Array<{ paidAmount: number; totalAmount: number; siteId: string | null; status: string }>>`
+      SELECT s."paidAmount", s."totalAmount", p."siteId", s.status::text
+      FROM "Sale" s 
+      LEFT JOIN "Batch" b ON b.id = s."batchId" 
+      LEFT JOIN "Pond" p ON p.id = b."pondId"
+      WHERE s.id = ${input.saleId} FOR UPDATE OF s
+    `;
+    const sale = rows[0];
+    if (!sale) throw Object.assign(new Error('Sale not found'), { status: 404 });
+    
+    // Aggregated/Brokered sales might not have a siteId, so we check if it exists first.
+    if (sale.siteId && !siteIds.includes(sale.siteId)) throw Object.assign(new Error('Forbidden'), { status: 403 });
+    
+    if (sale.status === 'PENDING_APPROVAL' || sale.status === 'REJECTED') {
+      throw Object.assign(new Error('Cannot pay an unapproved or rejected sale'), { status: 400 });
+    }
+    if (sale.paidAmount + input.amount > sale.totalAmount + 0.01) {
+      throw Object.assign(new Error('Payment exceeds invoice balance'), { status: 400 });
+    }
+
+    if (input.clientId) {
+      const existing = await tx.payment.findUnique({ where: { clientId: input.clientId } });
+      if (existing) return existing;
+    }
+
+    const p = await tx.payment.create({
+      data: {
+        clientId: input.clientId ?? null, saleId: input.saleId,
+        date: new Date(input.date), amount: input.amount,
+        method: input.method, reference: input.reference, recordedById: userId,
+      },
+    });
+    const newPaid = sale.paidAmount + input.amount;
+    const status = newPaid >= sale.totalAmount - 0.01 ? 'PAID' : 'PARTIAL';
+    await tx.sale.update({ where: { id: input.saleId }, data: { paidAmount: newPaid, status } });
+    await audit('Payment', p.id, 'create', userId, null, p, undefined, tx);
+    return p;
+  });
+}
