@@ -10,14 +10,19 @@ import { Card } from '@/app/components/Card';
 import { AlertsList } from '@/app/components/AlertsList';
 import { CheckInButton } from '@/app/components/CheckInButton';
 import { DismissibleBanner } from '@/app/components/DismissibleBanner';
+import { SiteFilter } from '@/app/components/SiteFilter';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 
 export const dynamic = 'force-dynamic';
 
-export default async function Dashboard() {
+export default async function Dashboard({ searchParams }: { searchParams: Promise<{ site?: string }> }) {
+  const { site } = await searchParams;
   const scope = await getSessionScope();
   if (!scope) return null;
+
+  const sites = await prisma.site.findMany({ where: { farmId: scope.farmId, active: true }, orderBy: { name: 'asc' } });
+  const targetSiteIds = site && scope.siteIds.includes(site) ? [site] : scope.siteIds;
 
   const today = todayUTC();
   const yesterday = new Date(today);
@@ -36,7 +41,7 @@ export default async function Dashboard() {
   }
 
   const batches = await prisma.batch.findMany({
-    where: { status: { in: ['ACTIVE', 'HARVESTING'] }, pond: { site: { id: { in: scope.siteIds } } } },
+    where: { status: { in: ['ACTIVE', 'HARVESTING'] }, pond: { site: { id: { in: targetSiteIds } } } },
     include: {
       pond: { include: { site: true } },
       checks: { orderBy: { dayNumber: 'desc' }, take: 2 },
@@ -55,14 +60,24 @@ export default async function Dashboard() {
         where: { 
           status: { not: 'PENDING_APPROVAL' },
           OR: [
-            { batch: { pond: { site: { farmId: scope.farmId } } } },
-            { referralSite: { farmId: scope.farmId } }
+            { batch: { pond: { site: { id: { in: targetSiteIds } } } } },
+            { referralSiteId: { in: targetSiteIds } }
           ]
         }, 
         _sum: { totalAmount: true, paidAmount: true } 
       }),
-      prisma.expense.aggregate({ where: { farmId: scope.farmId, status: 'APPROVED' }, _sum: { amount: true } }),
-      prisma.inputReceipt.aggregate({ where: { site: { farmId: scope.farmId } }, _sum: { totalAmount: true } })
+      prisma.expense.aggregate({ 
+        where: { 
+          farmId: scope.farmId, 
+          status: 'APPROVED',
+          OR: [
+            { siteId: { in: targetSiteIds } },
+            { siteId: null }
+          ]
+        }, 
+        _sum: { amount: true } 
+      }),
+      prisma.inputReceipt.aggregate({ where: { site: { id: { in: targetSiteIds } } }, _sum: { totalAmount: true } })
     ]);
     financials = {
       totalRevenue: revenue._sum.totalAmount ?? 0,
@@ -90,9 +105,7 @@ export default async function Dashboard() {
               <div className="card p-6 bg-gradient-to-br from-teal-600 to-teal-800 text-white border-0 flex flex-col justify-center">
                 <h2 className="text-xl font-bold mb-1">Welcome to your shift!</h2>
                 <p className="text-teal-100 text-sm mb-4">Please check in to log your attendance for today.</p>
-                <div>
-                  <CheckInButton />
-                </div>
+                <div><CheckInButton /></div>
               </div>
             ) : (
               <div className="card p-6 bg-emerald-50 border-emerald-200 flex flex-col justify-center">
@@ -107,27 +120,26 @@ export default async function Dashboard() {
             <div className="card p-6 flex flex-col justify-center">
               <h3 className="font-semibold text-slate-900 text-lg">Need to log an expense?</h3>
               <p className="text-sm text-slate-500 mt-1 mb-4">Record diesel, transport, or repair costs.</p>
-              <div>
-                <Link href="/expenses" className="btn-secondary">Go to Expenses</Link>
-              </div>
+              <div><Link href="/expenses" className="btn-secondary">Go to Expenses</Link></div>
             </div>
           </div>
         </div>
       )}
 
-      <div className="page-header">
+      <div className="page-header flex-col sm:flex-row items-start sm:items-center gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Good day, {scope.role === 'OWNER' ? 'Boss' : scope.role === 'MANAGER' ? 'Manager' : 'Team'}.</h1>
           <p className="text-sm text-slate-500 mt-1">Here is your overview for today.</p>
         </div>
+        {scope.role !== 'FARM_HAND' && <SiteFilter sites={sites} />}
       </div>
 
       {financials && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
           <Card label="Revenue" value={`₦${financials.totalRevenue.toLocaleString('en-US')}`} sub={`₦${financials.collected.toLocaleString('en-US')} collected`} trend="up" />
-          <Card label="Expenses" value={`₦${financials.expenses.toLocaleString('en-US')}`} sub="Farm-wide operational" trend="down" />
+          <Card label="Expenses" value={`₦${financials.expenses.toLocaleString('en-US')}`} sub="Operational & Inputs" trend="down" />
           <Card label="Input Costs" value={`₦${financials.inputs.toLocaleString('en-US')}`} sub="Feed, fingerlings, etc." />
-          <Card label="Net Cash" value={`₦${(financials.collected - financials.expenses - financials.inputs).toLocaleString('en-US')}`} sub="Collected - Expenses - Inputs" />
+          <Card label="Net Cash" value={`₦${(financials.collected - financials.expenses - financials.inputs).toLocaleString('en-US')}`} sub="Collected - Costs" />
         </div>
       )}
 
@@ -158,13 +170,9 @@ export default async function Dashboard() {
               <section key={batch.id} className="bg-white border border-slate-200 rounded-2xl shadow-sm p-6 space-y-5 transition-all duration-200 hover:shadow-md">
                 <div className="flex items-center justify-between gap-4 flex-wrap border-b border-slate-100 pb-4">
                   <div>
-
                     <h2 className="text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
                       {batch.pond.site.code} · Pond {batch.pond.code} · Day {day}
-                      {/* FALLBACK ADDED HERE */}
-                      <span className="badge-info text-xs">
-                        {batch.cohortCode || `ID: ${batch.id.slice(0, 6).toUpperCase()}`}
-                      </span>
+                      {batch.cohortCode && <span className="badge-info text-xs">{batch.cohortCode}</span>}
                     </h2>
                     <p className="text-xs text-slate-500 mt-1">Stocked {new Date(batch.stockingDate).toISOString().split('T')[0]} · {batch.fingerlingsStocked} fish</p>
                   </div>
