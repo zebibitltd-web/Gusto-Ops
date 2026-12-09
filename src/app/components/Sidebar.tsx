@@ -3,10 +3,17 @@ import { prisma } from '@/lib/prisma';
 import { NavLinks } from './NavLinks';
 
 export async function Sidebar({ session }: { session: any }) {
-  const farm = await prisma.farm.findUnique({ 
-    where: { id: session.user.farmId }, 
-    select: { name: true, logoUrl: true } 
-  });
+  let farm = null;
+  
+  // FIX: Wrap in try/catch so Neon timeouts don't crash the whole layout
+  try {
+    farm = await prisma.farm.findUnique({ 
+      where: { id: session.user.farmId }, 
+      select: { name: true, logoUrl: true } 
+    });
+  } catch (error) {
+    console.error('Failed to load farm details in sidebar', error);
+  }
 
   return (
     <aside className="hidden md:flex flex-col w-64 bg-white border-r border-slate-200 h-screen sticky top-0 overflow-y-auto shrink-0">
