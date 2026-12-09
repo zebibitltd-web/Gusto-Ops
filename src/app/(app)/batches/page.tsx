@@ -67,10 +67,14 @@ export default async function BatchesPage({ searchParams }: { searchParams: Prom
                   <div className={`w-12 h-12 rounded-xl flex items-center justify-center text-lg font-bold flex-shrink-0 ${isActive ? 'bg-teal-50 text-teal-700' : 'bg-slate-100 text-slate-500'}`}>{b.pond.code}</div>
                   <div className="min-w-0">
                     <div className="font-semibold text-slate-900 truncate flex items-center gap-2">
+
                       {b.fingerlingsStocked} fish · {b.feedBrand} {b.proteinPct}%
-                      {/* DISPLAY COHORT CODE */}
-                      {b.cohortCode && <span className="badge-info text-[10px] px-1.5 py-0">{b.cohortCode}</span>}
-                    </div>
+                      {/* FALLBACK ADDED HERE */}
+                      <span className="badge-info text-[10px] px-1.5 py-0">
+                        {b.cohortCode || `ID: ${b.id.slice(0, 6).toUpperCase()}`}
+                      </span>                    
+
+</div>
                     <div className="text-xs text-slate-500 mt-0.5">Stocked {new Date(b.stockingDate).toISOString().split('T')[0]}{isActive && ` · Day ${day}`}</div>
                   </div>
                 </div>

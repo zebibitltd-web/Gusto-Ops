@@ -12,6 +12,7 @@ const schema = z.object({
   avgStartWeightG: z.number().positive(),
   feedProductId: z.string(),
   parentBatchId: z.string().optional(),
+  forceOverrideResting: z.boolean().optional(), // ADDED: Allows override
 });
 
 export async function POST(req: Request) {

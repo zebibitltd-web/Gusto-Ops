@@ -7,6 +7,7 @@ export async function createBatch(
   input: {
     pondId: string; stockingDate: string; fingerlingsStocked: number;
     avgStartWeightG: number; feedProductId: string; parentBatchId?: string;
+    forceOverrideResting?: boolean;
   },
   userId: string,
   siteIds: string[],
@@ -14,6 +15,10 @@ export async function createBatch(
   const pond = await prisma.pond.findUnique({ where: { id: input.pondId } });
   if (!pond) throw Object.assign(new Error('Pond not found'), { status: 404 });
   if (!siteIds.includes(pond.siteId)) throw Object.assign(new Error('Forbidden'), { status: 403 });
+
+  if (pond.status === 'RESTING' && !input.forceOverrideResting) {
+    throw Object.assign(new Error('Pond is currently resting. Override required.'), { status: 409 });
+  }
 
   const feed = await prisma.feedProduct.findUnique({ where: { id: input.feedProductId } });
   if (!feed) throw Object.assign(new Error('Feed product not found'), { status: 404 });
@@ -25,40 +30,27 @@ export async function createBatch(
     const active = await tx.batch.findFirst({ where: { pondId: pond.id, status: { in: ['ACTIVE', 'HARVESTING'] } } });
     if (active) throw Object.assign(new Error('Pond already has an active batch.'), { status: 409 });
 
+    // GENERATE COHORT CODE
+    const cohortCode = `C-${new Date().toISOString().slice(2,10).replace(/-/g,'')}-${pond.code}`;
+
     const b = await tx.batch.create({
       data: {
         pondId: input.pondId, stockingDate: new Date(input.stockingDate),
         fingerlingsStocked: input.fingerlingsStocked,
         avgStartWeightG: input.avgStartWeightG,
         feedProductId: input.feedProductId,
-        feedBrand: feed.brand,
-        proteinPct: feed.proteinPct,
+        feedBrand: feed.brand, proteinPct: feed.proteinPct,
         parentBatchId: input.parentBatchId ?? null,
+        cohortCode,
       },
     });
+
+    await tx.pond.update({ where: { id: pond.id }, data: { status: 'ACTIVE', restingUntil: null } });
     await audit('Batch', b.id, 'create', userId, null, b, undefined, tx);
     return b;
   });
 
   await generateBatchTasks(batch.id).catch(() => 0);
-
-  // RETROACTIVE LOGIC: Generate review task if batch is older than 1 day
-  if (daysSinceStocking > 0) {
-    const targetDay = daysSinceStocking + 1;
-    await prisma.task.create({
-      data: {
-        siteId: pond.siteId,
-        pondId: pond.id,
-        batchId: batch.id,
-        title: `Review retroactive batch (Stocked ${targetDay} days ago)`,
-        description: `Batch was added retroactively at ${input.avgStartWeightG}g. Check against the Day ${targetDay} target weight to see if growth is lagging.`,
-        type: 'CUSTOM',
-        dueAt: new Date(),
-        status: 'PENDING',
-      }
-    }).catch(() => {});
-  }
-
   return batch;
 }
 
