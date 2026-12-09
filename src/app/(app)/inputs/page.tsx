@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { redirect } from 'next/navigation';
 import { daysBetween } from '@/lib/utils/date';
 import { InputReceiptForm } from '@/app/components/forms/InputReceiptForm';
+import Link from 'next/link';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,30 +14,19 @@ export default async function InputsPage() {
 
   const [vendors, batches, feedProducts, receipts] = await Promise.all([
     prisma.vendor.findMany({ where: { farmId: scope.farmId, active: true }, orderBy: { name: 'asc' } }),
-    prisma.batch.findMany({
-      where: { pond: { siteId: { in: scope.siteIds } }, status: { in: ['ACTIVE', 'HARVESTING'] } },
-      include: { pond: true },
-      orderBy: { createdAt: 'desc' },
-    }),
-    prisma.feedProduct.findMany({
-      where: { farmId: scope.farmId },
-      orderBy: { name: 'asc' },
-    }),
-    prisma.inputReceipt.findMany({
-      where: { siteId: { in: scope.siteIds } },
-      include: { vendor: true, batch: { include: { pond: true } } },
-      orderBy: { deliveryDate: 'desc' },
-      take: 50,
-    }),
+    prisma.batch.findMany({ where: { pond: { siteId: { in: scope.siteIds } }, status: { in: ['ACTIVE', 'HARVESTING'] } }, include: { pond: true }, orderBy: { createdAt: 'desc' } }),
+    prisma.feedProduct.findMany({ where: { farmId: scope.farmId }, orderBy: { name: 'asc' } }),
+    prisma.inputReceipt.findMany({ where: { siteId: { in: scope.siteIds } }, include: { vendor: true, batch: { include: { pond: true } } }, orderBy: { deliveryDate: 'desc' }, take: 50 }),
   ]);
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      <div className="page-header">
+    <div className="space-y-6 max-w-5xl mx-auto animate-fade-in">
+      <div className="page-header flex justify-between items-center">
         <div>
           <h1 className="page-title">Inputs</h1>
-          <p className="page-subtitle">Vendor receipts for fingerlings, feed, medication, and supplies</p>
+          <p className="page-subtitle">Vendor receipts for fingerlings, feed, and supplies</p>
         </div>
+        <Link href="/dashboard" className="btn-secondary hidden md:block">Back to Dashboard</Link>
       </div>
 
       <section className="card p-6">
@@ -45,54 +35,53 @@ export default async function InputsPage() {
           siteId={scope.siteId || scope.siteIds[0] || ''}
           vendors={vendors.map(v => ({ id: v.id, name: v.name, type: v.type }))}
           batches={batches.map(b => ({ id: b.id, label: `${b.pond.code} · Day ${daysBetween(b.stockingDate, new Date()) + 1}` }))}
-          feedProducts={feedProducts.map(f => ({
-            id: f.id, 
-            name: f.name, 
-            brand: f.brand, 
-            proteinPct: f.proteinPct,
-            pelletSizeMm: f.pelletSizeMm ?? 0, 
-            kgPerBag: f.kgPerBag, 
-            costPerKg: f.costPerKg, 
-            stockKg: f.stockKg
-          }))}
+          feedProducts={feedProducts.map(f => ({ id: f.id, name: f.name, brand: f.brand, proteinPct: f.proteinPct, pelletSizeMm: f.pelletSizeMm ?? 0, kgPerBag: f.kgPerBag, costPerKg: f.costPerKg, stockKg: f.stockKg }))}
         />
       </section>
 
-      <section className="card p-6">
-        <h2 className="font-semibold text-slate-900 mb-4">Recent receipts</h2>
-        {receipts.length === 0 ? (
-          <p className="text-sm text-slate-500">No inputs recorded yet.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Date</th><th>Vendor</th><th>Item</th>
-                  <th className="text-right">Qty</th><th className="text-right">Total</th>
-                  <th>Batch</th><th>Status</th><th>Source</th>
+      <section className="space-y-4">
+        <h2 className="font-semibold text-slate-900">Recent receipts</h2>
+        
+        {/* MOBILE CARDS */}
+        <div className="md:hidden space-y-3">
+          {receipts.map(r => (
+            <div key={r.id} className="card p-4">
+              <div className="flex justify-between items-start mb-2">
+                <div>
+                  <div className="font-semibold text-slate-900">{r.itemName}</div>
+                  <div className="text-xs text-slate-500">{r.vendor.name} · {new Date(r.deliveryDate).toISOString().split('T')[0]}</div>
+                </div>
+                <span className={`badge ${r.paymentStatus === 'PAID' ? 'badge-success' : r.paymentStatus === 'PARTIAL' ? 'badge-warning' : 'badge-neutral'}`}>{r.paymentStatus}</span>
+              </div>
+              <div className="flex justify-between items-end mt-4 pt-3 border-t border-slate-100">
+                <div className="text-xs text-slate-500">{r.batch ? r.batch.pond.code : 'Unassigned'}</div>
+                <div className="text-right font-bold text-slate-900">₦{r.totalAmount.toLocaleString('en-US')}</div>
+              </div>
+            </div>
+          ))}
+          {receipts.length === 0 && <p className="text-center text-slate-500 py-6">No inputs recorded yet.</p>}
+        </div>
+
+        {/* DESKTOP TABLE */}
+        <div className="hidden md:block card overflow-hidden p-0">
+          <table className="data-table">
+            <thead><tr><th>Date</th><th>Vendor</th><th>Item</th><th className="text-right">Qty</th><th className="text-right">Total</th><th>Batch</th><th>Status</th><th>Source</th></tr></thead>
+            <tbody>
+              {receipts.map(r => (
+                <tr key={r.id}>
+                  <td>{new Date(r.deliveryDate).toISOString().split('T')[0]}</td>
+                  <td>{r.vendor.name}</td>
+                  <td>{r.itemType} — {r.itemName}</td>
+                  <td className="text-right">{r.quantity} {r.unit}</td>
+                  <td className="text-right">₦{r.totalAmount.toLocaleString('en-US')}</td>
+                  <td>{r.batch ? r.batch.pond.code : '—'}</td>
+                  <td><span className={`badge ${r.paymentStatus === 'PAID' ? 'badge-success' : r.paymentStatus === 'PARTIAL' ? 'badge-warning' : 'badge-neutral'}`}>{r.paymentStatus.toLowerCase()}</span></td>
+                  <td>{r.isBackfill ? <span className="badge-info">backfill</span> : 'live'}</td>
                 </tr>
-              </thead>
-              <tbody>
-                {receipts.map(r => (
-                  <tr key={r.id}>
-                    <td>{new Date(r.deliveryDate).toISOString().split('T')[0]}</td>
-                    <td>{r.vendor.name}</td>
-                    <td>{r.itemType} — {r.itemName}</td>
-                    <td className="text-right">{r.quantity} {r.unit}</td>
-                    <td className="text-right">₦{r.totalAmount.toLocaleString('en-US')}</td>
-                    <td>{r.batch ? r.batch.pond.code : '—'}</td>
-                    <td>
-                      <span className={`badge ${r.paymentStatus === 'PAID' ? 'badge-success' : r.paymentStatus === 'PARTIAL' ? 'badge-warning' : 'badge-neutral'}`}>
-                        {r.paymentStatus.toLowerCase()}
-                      </span>
-                    </td>
-                    <td>{r.isBackfill ? <span className="badge-info">backfill</span> : 'live'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
     </div>
   );

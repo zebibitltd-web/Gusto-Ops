@@ -6,6 +6,7 @@ import { daysBetween } from '@/lib/utils/date';
 import { sgr } from '@/lib/automation/metrics';
 import { targetWeightForDay } from '@/lib/automation/feed';
 import { DeleteBatchButton } from './DeleteBatchButton';
+import { BackButton } from '@/app/components/ui/BackButton';
 
 export default async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -37,6 +38,7 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
 
   return (
     <div className="space-y-6 animate-fade-in">
+<BackButton />
       <div className="page-header flex-col sm:flex-row items-start sm:items-center gap-4">
         <div>
           <h1 className="page-title">{b.pond.code} · Day {day}</h1>
