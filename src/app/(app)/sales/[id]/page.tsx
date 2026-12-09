@@ -5,7 +5,7 @@ import { PaymentForm } from '@/app/components/forms/PaymentForm';
 import { getActiveNotices } from '@/lib/notices';
 import { SaleApprovalActions } from './SaleApprovalActions';
 import { InvoiceButton } from './InvoiceButton';
-import { BackButton } from '@/app/components/ui/BackButton'; // <--- NEW IMPORT
+import { BackButton } from '@/app/components/ui/BackButton';
 
 export default async function SaleDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -14,9 +14,11 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
 
   const s = await prisma.sale.findUnique({
     where: { id },
-    include: { buyer: true, lines: true, payments: true, batch: { include: { pond: true } } },
+    include: { buyer: true, lines: true, payments: true, batch: { include: { pond: true } }, referralSite: true },
   });
-  if (!s || !scope.siteIds.includes(s.batch.pond.siteId)) notFound();
+  
+  const saleSiteId = s?.batch ? s.batch.pond.siteId : s?.referralSiteId;
+  if (!s || !saleSiteId || !scope.siteIds.includes(saleSiteId)) notFound();
 
   const farm = await prisma.farm.findUnique({ where: { id: scope.farmId } });
   const outstanding = s.totalAmount - s.paidAmount;
@@ -24,7 +26,6 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
 
   return (
     <div className="space-y-6 max-w-2xl animate-fade-in">
-      {/* NEW BACK BUTTON */}
       <BackButton />
 
       <div className="page-header">
@@ -53,10 +54,22 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
       <section className="card p-6">
         <h2 className="font-semibold text-slate-900 mb-3">Invoice summary</h2>
         <dl className="grid grid-cols-2 gap-3 text-sm">
-          <div><dt className="text-slate-500 text-xs">Pond</dt><dd className="text-slate-900">{s.batch.pond.code}</dd></div>
+          <div>
+            <dt className="text-slate-500 text-xs">Sale Type</dt>
+            <dd className="text-slate-900 capitalize">{s.saleType.replace('_', ' ').toLowerCase()}</dd>
+          </div>
+          <div>
+            <dt className="text-slate-500 text-xs">Source</dt>
+            <dd className="text-slate-900">
+              {s.batch ? `Pond ${s.batch.pond.code}` : (s.referralSite ? `Referral: ${s.referralSite.name}` : 'Trading')}
+            </dd>
+          </div>
           <div><dt className="text-slate-500 text-xs">Total</dt><dd className="text-slate-900 font-semibold">₦{s.totalAmount.toLocaleString('en-US')}</dd></div>
           <div><dt className="text-slate-500 text-xs">Paid</dt><dd className="text-slate-900">₦{s.paidAmount.toLocaleString('en-US')}</dd></div>
           <div><dt className="text-slate-500 text-xs">Outstanding</dt><dd className={outstanding > 0.01 ? 'text-rose-700 font-semibold' : 'text-emerald-700 font-semibold'}>₦{outstanding.toLocaleString('en-US')}</dd></div>
+          {s.brokerageFee > 0 && (
+            <div><dt className="text-purple-600 text-xs">Brokerage Fee</dt><dd className="text-purple-700 font-semibold">₦{s.brokerageFee.toLocaleString('en-US')}</dd></div>
+          )}
         </dl>
       </section>
 

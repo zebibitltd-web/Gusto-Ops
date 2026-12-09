@@ -18,24 +18,37 @@ export function InvoiceButton({ sale, farm }: { sale: any, farm: any }) {
     doc.setFontSize(10);
     doc.text(`Invoice No: ${sale.invoiceNo}`, 14, 52);
     doc.text(`Date: ${new Date(sale.date).toLocaleDateString('en-GB')}`, 14, 58);
+    
+    // FIX: Handle missing batch for trading sales
+    const sourceLabel = sale.batch ? `Pond: ${sale.batch.pond.code}` : (sale.referralSite ? `Referral: ${sale.referralSite.name}` : 'Trading');
+    doc.text(`Source: ${sourceLabel} (${sale.saleType})`, 14, 64);
+
     doc.text('Billed To:', 14, 78);
     doc.setFont('helvetica', 'bold'); doc.text(sale.buyer.name, 14, 84); doc.setFont('helvetica', 'normal');
+    if (sale.buyer.phone) doc.text(sale.buyer.phone, 14, 90);
 
     const tableData = sale.lines.map((l: any) => [l.gradeCode, `${l.weightKg} kg`, `NGN ${l.unitPrice.toLocaleString()}`, `NGN ${l.lineTotal.toLocaleString()}`]);
     autoTable(doc, { startY: 100, head: [['Grade', 'Weight', 'Unit Price', 'Total']], body: tableData, theme: 'striped', headStyles: { fillColor: [13, 148, 136] } });
 
     const finalY = (doc as any).lastAutoTable.finalY + 10;
-    doc.setFont('helvetica', 'bold'); doc.text(`Total: NGN ${sale.totalAmount.toLocaleString()}`, 14, finalY);
-    doc.setFont('helvetica', 'normal'); doc.text(`Paid: NGN ${sale.paidAmount.toLocaleString()}`, 14, finalY + 6);
-    doc.setTextColor(200, 0, 0); doc.text(`Balance Due: NGN ${(sale.totalAmount - sale.paidAmount).toLocaleString()}`, 14, finalY + 14);
+    doc.setFont('helvetica', 'bold'); doc.text(`Total Amount: NGN ${sale.totalAmount.toLocaleString()}`, 14, finalY);
+    doc.setFont('helvetica', 'normal'); doc.text(`Amount Paid: NGN ${sale.paidAmount.toLocaleString()}`, 14, finalY + 6);
+    
+    if (sale.brokerageFee > 0) {
+      doc.setTextColor(100, 50, 150); // Purple
+      doc.text(`Brokerage Fee (Farm Revenue): NGN ${sale.brokerageFee.toLocaleString()}`, 14, finalY + 12);
+      doc.setTextColor(200, 0, 0);
+      doc.text(`Balance Due: NGN ${(sale.totalAmount - sale.paidAmount).toLocaleString()}`, 14, finalY + 20);
+    } else {
+      doc.setTextColor(200, 0, 0);
+      doc.text(`Balance Due: NGN ${(sale.totalAmount - sale.paidAmount).toLocaleString()}`, 14, finalY + 14);
+    }
 
     const pdfBlob = doc.output('blob');
     const file = new File([pdfBlob], `${sale.invoiceNo}.pdf`, { type: 'application/pdf' });
 
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      try {
-        await navigator.share({ files: [file], title: `Invoice ${sale.invoiceNo}`, text: `Here is the invoice for ${sale.buyer.name}` });
-      } catch (err) {}
+      try { await navigator.share({ files: [file], title: `Invoice ${sale.invoiceNo}` }); } catch (err) {}
     } else {
       doc.save(`${sale.invoiceNo}.pdf`);
     }

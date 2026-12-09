@@ -8,7 +8,18 @@ export async function getFarmAnalytics() {
   if (scope.role === 'FARM_HAND') throw new Error('Unauthorized');
 
   const [sales, expenses, inputs, batches, harvests] = await Promise.all([
-    prisma.sale.aggregate({ where: { batch: { pond: { site: { id: { in: scope.siteIds } } } }, status: { not: 'PENDING_APPROVAL' } }, _sum: { totalAmount: true, paidAmount: true } }),
+    
+    prisma.sale.aggregate({ 
+      where: { 
+        status: { not: 'PENDING_APPROVAL' },
+        OR: [
+          { batch: { pond: { site: { id: { in: scope.siteIds } } } } },
+          { referralSite: { id: { in: scope.siteIds } } }
+        ]
+      }, 
+      _sum: { totalAmount: true, paidAmount: true } 
+    }),
+
     prisma.expense.aggregate({ where: { farmId: scope.farmId, status: 'APPROVED' }, _sum: { amount: true } }),
     prisma.inputReceipt.aggregate({ where: { site: { id: { in: scope.siteIds } } }, _sum: { totalAmount: true } }),
     prisma.batch.findMany({ where: { pond: { site: { id: { in: scope.siteIds } } }, status: { in: ['CLOSED', 'ARCHIVED'] } }, include: { closeOut: true } }),

@@ -51,7 +51,16 @@ export default async function Dashboard() {
   let financials = null;
   if (scope.role === 'OWNER' || scope.role === 'MANAGER') {
     const [revenue, expenses, inputCosts] = await Promise.all([
-      prisma.sale.aggregate({ where: { batch: { pond: { site: { farmId: scope.farmId } } }, status: { not: 'PENDING_APPROVAL' } }, _sum: { totalAmount: true, paidAmount: true } }),
+      prisma.sale.aggregate({ 
+        where: { 
+          status: { not: 'PENDING_APPROVAL' },
+          OR: [
+            { batch: { pond: { site: { farmId: scope.farmId } } } },
+            { referralSite: { farmId: scope.farmId } }
+          ]
+        }, 
+        _sum: { totalAmount: true, paidAmount: true } 
+      }),
       prisma.expense.aggregate({ where: { farmId: scope.farmId, status: 'APPROVED' }, _sum: { amount: true } }),
       prisma.inputReceipt.aggregate({ where: { site: { farmId: scope.farmId } }, _sum: { totalAmount: true } })
     ]);
