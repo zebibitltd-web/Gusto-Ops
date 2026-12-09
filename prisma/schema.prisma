@@ -24,6 +24,7 @@ model Farm {
   messageTemplates MessageTemplate[]
   vendors          Vendor[]
   expenses         Expense[]
+  memoThreads      MemoThread[]
 }
 
 model Site {
@@ -42,10 +43,10 @@ model Site {
   inputs        InputReceipt[]
   tasks         Task[]
   taskTemplates TaskTemplate[]
-  memos         Memo[]
   attendance    AttendanceLog[]
   expenses      Expense[]
   referralSales Sale[]          @relation("ReferralSite")
+  memoThreads   MemoThread[]
 
   @@unique([farmId, code])
   @@index([farmId, active])
@@ -126,8 +127,7 @@ model User {
   assignedTasks  Task[]            @relation("TaskAssignee")
   completedTasks Task[]            @relation("TaskCompleter")
   tasksCreated   Task[]            @relation("TaskCreator")
-  memosSent      Memo[]            @relation("MemoFrom")
-  memosReceived  Memo[]            @relation("MemoTo")
+  memosSent      MemoMessage[]     @relation("MemoSender")
   attendance     AttendanceLog[]
   expenses       Expense[]
 }
@@ -340,39 +340,40 @@ enum SaleType {
 }
 
 model Sale {
-  id               String        @id @default(cuid())
-  clientId         String?       @unique
-  saleType         SaleType      @default(OWN_FARM)
-  
+  id       String   @id @default(cuid())
+  clientId String?  @unique
+  saleType SaleType @default(OWN_FARM)
+
   // Batch is now optional (Aggregated/Brokered sales don't have a batch)
-  batchId          String?
-  batch            Batch?        @relation(fields: [batchId], references: [id])
-  
-  harvestId        String?
-  harvest          HarvestEvent? @relation(fields: [harvestId], references: [id])
-  
-  buyerId          String
-  buyer            Buyer         @relation(fields: [buyerId], references: [id])
-  
+  batchId String?
+  batch   Batch?  @relation(fields: [batchId], references: [id])
+
+  harvestId String?
+  harvest   HarvestEvent? @relation(fields: [harvestId], references: [id])
+
+  buyerId String
+  buyer   Buyer  @relation(fields: [buyerId], references: [id])
+
   // Referral tracking
-  referralSiteId   String?
-  referralSite     Site?         @relation("ReferralSite", fields: [referralSiteId], references: [id])
-  
-  brokerageFee     Float         @default(0)
-  
-  invoiceNo        String        @unique
+  referralSiteId String?
+  referralSite   Site?   @relation("ReferralSite", fields: [referralSiteId], references: [id])
+
+  brokerageFee Float @default(0)
+
+  invoiceNo        String     @unique
   date             DateTime
   totalAmount      Float
-  paidAmount       Float         @default(0)
-  paymentTermsDays Int           @default(0)
-  status           SaleStatus    @default(UNPAID)
+  paidAmount       Float      @default(0)
+  paymentTermsDays Int        @default(0)
+  status           SaleStatus @default(UNPAID)
   dueDate          DateTime
   approvedById     String?
   approvedAt       DateTime?
   rejectionReason  String?
   lines            SaleLine[]
   payments         Payment[]
-  createdAt        DateTime      @default(now())
+  createdAt        DateTime   @default(now())
+
   @@index([status, dueDate])
   @@index([buyerId])
 }
@@ -843,21 +844,33 @@ model MessageTemplate {
   @@unique([farmId, key, channel])
 }
 
-model Memo {
-  id         String    @id @default(cuid())
-  fromUserId String
-  fromUser   User      @relation("MemoFrom", fields: [fromUserId], references: [id])
-  toUserId   String?
-  toUser     User?     @relation("MemoTo", fields: [toUserId], references: [id])
-  siteId     String
-  site       Site      @relation(fields: [siteId], references: [id])
-  title      String
-  body       String
-  readAt     DateTime?
-  createdAt  DateTime  @default(now())
+model MemoThread {
+  id          String        @id @default(cuid())
+  farmId      String
+  farm        Farm          @relation(fields: [farmId], references: [id])
+  siteId      String?
+  site        Site?         @relation(fields: [siteId], references: [id])
+  title       String
+  targetRole  String        @default("ALL") // ALL, OWNER, MANAGER, FARM_HAND
+  createdById String
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  messages    MemoMessage[]
 
-  @@index([toUserId, readAt])
-  @@index([fromUserId, createdAt])
+  @@index([farmId, updatedAt])
+}
+
+model MemoMessage {
+  id         String     @id @default(cuid())
+  threadId   String
+  thread     MemoThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  fromUserId String
+  fromUser   User       @relation("MemoSender", fields: [fromUserId], references: [id])
+  body       String
+  readBy     String[]   @default([]) // Array of User IDs who read this message
+  createdAt  DateTime   @default(now())
+
+  @@index([threadId, createdAt])
 }
 
 model AttendanceLog {
