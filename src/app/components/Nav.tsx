@@ -10,16 +10,15 @@ export async function Nav() {
   if (!session?.user) return null;
 
   return (
-    // FIXED: Added bg-white/80 and backdrop-blur-md for the frosted glass effect
-    <header className="sticky top-0 z-30 w-full bg-white/80 backdrop-blur-md border-b border-slate-200/80 shadow-sm shrink-0 transition-all duration-300">
+    // FIXED: Bumped z-index to z-50, increased opacity and blur for true glass effect
+    <header className="sticky top-0 z-50 w-full bg-white/70 backdrop-blur-lg border-b border-slate-200/80 shadow-sm shrink-0 transition-all duration-300">
       <div className="h-16 flex items-center justify-between px-4 sm:px-6 gap-4">
         
         {/* Mobile Only: Hamburger Menu + Logo */}
-        <div className="flex items-center gap-2 md:hidden">
+        <div className="flex items-center gap-3 md:hidden">
           <MobileMenu user={session.user} />
           <Link href="/dashboard" className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-xl bg-teal-600 flex items-center justify-center text-white font-bold text-sm">G</div>
-            <span className="font-bold text-slate-900">Gusto Ops</span>
           </Link>
         </div>
 
@@ -27,10 +26,13 @@ export async function Nav() {
         <div className="hidden md:block" />
 
         {/* Right Side Actions */}
-        <div className="flex items-center gap-3 sm:gap-4">
-          <NotificationBell />
+        <div className="flex items-center gap-4">
           <OfflineBadge />
-          <UserMenu user={session.user as any} />
+          <NotificationBell />
+          {/* Hide UserMenu on mobile, since it's in the hamburger drawer */}
+          <div className="hidden md:block border-l border-slate-200 pl-4">
+            <UserMenu user={session.user as any} />
+          </div>
         </div>
       </div>
     </header>

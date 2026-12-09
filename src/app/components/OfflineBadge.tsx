@@ -18,11 +18,16 @@ export function OfflineBadge() {
     return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); clearInterval(iv); };
   }, []);
 
-  if (online && pending === 0) {
-    return <span className="flex items-center gap-1.5 text-xs text-emerald-700"><span className="w-2 h-2 rounded-full bg-emerald-500" />Online</span>;
-  }
-  if (!online) {
-    return <span className="flex items-center gap-1.5 text-xs text-amber-700"><span className="w-2 h-2 rounded-full bg-amber-500" />Offline{pending > 0 ? ` · ${pending}` : ''}</span>;
-  }
-  return <span className="flex items-center gap-1.5 text-xs text-sky-700"><span className="w-2 h-2 rounded-full bg-sky-500" />Syncing {pending}</span>;
+  const isGreen = online && pending === 0;
+  const isAmber = !online;
+  
+  return (
+    <div className="flex items-center gap-1.5 text-xs font-medium cursor-default">
+      <span className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${isGreen ? 'bg-emerald-500' : isAmber ? 'bg-amber-500' : 'bg-sky-500'}`} />
+      {/* Hide text on mobile, show on desktop */}
+      <span className={`hidden sm:inline ${isGreen ? 'text-emerald-700' : isAmber ? 'text-amber-700' : 'text-sky-700'}`}>
+        {isGreen ? 'Online' : isAmber ? 'Offline' : `Syncing ${pending}`}
+      </span>
+    </div>
+  );
 }
