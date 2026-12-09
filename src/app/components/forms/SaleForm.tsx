@@ -4,19 +4,51 @@ import { useOnlineMutation } from '@/lib/offline/useMutation';
 
 interface Line { gradeCode: string; weightKg: number; unitPrice: number; }
 interface Buyer { id: string; name: string; }
+interface BatchOpt { id: string; label: string; }
+interface SiteOpt { id: string; name: string; }
 
-export function SaleForm({ batchId, buyers }: { batchId: string, buyers: Buyer[] }) {
+export function SaleForm({ batches, buyers, sites }: { batches: BatchOpt[], buyers: Buyer[], sites: SiteOpt[] }) {
   const { submit, online, pending } = useOnlineMutation<{ id: string; invoiceNo: string }>('/api/sales');
-  const [form, setForm] = useState({ buyerId: buyers[0]?.id ?? '', date: new Date().toISOString().slice(0, 10), paymentTermsDays: 0 });
+  
+  const [form, setForm] = useState({ 
+    saleType: 'OWN_FARM' as 'OWN_FARM' | 'AGGREGATED' | 'BROKERED',
+    batchId: batches[0]?.id ?? '', 
+    referralSiteId: sites[0]?.id ?? '',
+    brokerageFee: '',
+    buyerId: buyers[0]?.id ?? '', 
+    date: new Date().toISOString().slice(0, 10), 
+    paymentTermsDays: 0 
+  });
+  
   const [lines, setLines] = useState<Line[]>([{ gradeCode: '0.8-1.0', weightKg: 0, unitPrice: 1300 }]);
   const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const updateLine = (i: number, patch: Partial<Line>) => setLines(ls => ls.map((l, j) => j === i ? { ...l, ...patch } : l));
   const total = lines.reduce((a, l) => a + l.weightKg * l.unitPrice, 0);
 
+  const isOwnFarm = form.saleType === 'OWN_FARM';
+  const isBrokered = form.saleType === 'BROKERED';
+
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const res = await submit({ batchId, ...form, lines: lines.filter(l => l.weightKg > 0) });
+    setBusy(true); setMsg(null);
+
+    // Validation
+    if (isOwnFarm && !form.batchId) {
+      setMsg('Please select a batch for Own Farm sales.');
+      setBusy(false);
+      return;
+    }
+
+    const res = await submit({ 
+      ...form, 
+      batchId: isOwnFarm ? form.batchId : undefined,
+      referralSiteId: !isOwnFarm ? form.referralSiteId : undefined,
+      brokerageFee: isBrokered ? Number(form.brokerageFee) : undefined,
+      lines: lines.filter(l => l.weightKg > 0) 
+    });
+    setBusy(false);
     setMsg(res.queued ? `Queued offline (${pending + 1})` : res.error ? `Error: ${res.error}` : `Sale ${res.data?.invoiceNo} created`);
   }
 
@@ -24,15 +56,56 @@ export function SaleForm({ batchId, buyers }: { batchId: string, buyers: Buyer[]
     <form onSubmit={onSubmit} className="card p-6 space-y-4">
       <div className="text-xs text-slate-500">{online ? 'Online' : 'Offline — queued'}</div>
       
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="sm:col-span-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        {/* SALE TYPE SELECTOR */}
+        <div className="sm:col-span-2">
+          <label className="label">Sale Type</label>
+          <select 
+            value={form.saleType} 
+            onChange={e => setForm({ ...form, saleType: e.target.value as any })} 
+            className="input font-medium text-teal-800 bg-teal-50/50"
+          >
+            <option value="OWN_FARM">Own Farm (Selling our own harvested fish)</option>
+            <option value="AGGREGATED">Aggregated (Buying from others & reselling)</option>
+            <option value="BROKERED">Brokered (Taking a commission/fee)</option>
+          </select>
+        </div>
+
+        {/* CONDITIONAL BATCH OR REFERRAL SITE */}
+        {isOwnFarm ? (
+          <div>
+            <label className="label">Batch</label>
+            <select value={form.batchId} onChange={e => setForm({ ...form, batchId: e.target.value })} className="input" required>
+              {batches.map(b => <option key={b.id} value={b.id}>{b.label}</option>)}
+            </select>
+          </div>
+        ) : (
+          <div>
+            <label className="label">Referral Site</label>
+            <select value={form.referralSiteId} onChange={e => setForm({ ...form, referralSiteId: e.target.value })} className="input" required>
+              {sites.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          </div>
+        )}
+
+        <div>
           <label className="label">Buyer</label>
           <select value={form.buyerId} onChange={e => setForm({ ...form, buyerId: e.target.value })} className="input" required>
             {buyers.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
           </select>
         </div>
+
         <div><label className="label">Date</label><input type="date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} className="input" required /></div>
         <div><label className="label">Terms (days, 0 = cash)</label><input type="number" min={0} value={form.paymentTermsDays} onChange={e => setForm({ ...form, paymentTermsDays: Number(e.target.value) })} className="input" /></div>
+        
+        {/* BROKERAGE FEE FIELD */}
+        {isBrokered && (
+          <div className="sm:col-span-2 rounded-xl bg-purple-50 border border-purple-200 p-4">
+            <label className="label text-purple-900">Brokerage Fee (₦) *</label>
+            <input required type="number" placeholder="Enter your commission" value={form.brokerageFee} onChange={e => setForm({ ...form, brokerageFee: e.target.value })} className="input border-purple-300 focus:border-purple-500 focus:ring-purple-500/20" />
+            <p className="text-xs text-purple-700 mt-2">This is the amount you keep. The rest of the invoice total will be tracked as a liability to the external farmer.</p>
+          </div>
+        )}
       </div>
 
       <div className="border-t border-slate-100 pt-4">
@@ -59,10 +132,16 @@ export function SaleForm({ batchId, buyers }: { batchId: string, buyers: Buyer[]
             </div>
           ))}
         </div>
-        <p className="text-sm font-medium text-slate-900 mt-3 text-right">Total: <strong className="text-lg text-teal-700">₦{total.toLocaleString('en-US')}</strong></p>
+        
+        <div className="mt-3 text-right">
+          <p className="text-sm font-medium text-slate-900">Invoice Total: <strong className="text-lg text-teal-700">₦{total.toLocaleString('en-US')}</strong></p>
+          {isBrokered && Number(form.brokerageFee) > 0 && (
+            <p className="text-xs text-purple-700 mt-1">Your Revenue: ₦{Number(form.brokerageFee).toLocaleString('en-US')}</p>
+          )}
+        </div>
       </div>
 
-      <button className="btn w-full">Create sale</button>
+      <button className="btn w-full" disabled={busy}>{busy ? 'Processing…' : 'Create sale'}</button>
       {msg && <p className="text-sm text-teal-800">{msg}</p>}
     </form>
   );

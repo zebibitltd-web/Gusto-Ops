@@ -45,6 +45,7 @@ model Site {
   memos         Memo[]
   attendance    AttendanceLog[]
   expenses      Expense[]
+  referralSales Sale[]          @relation("ReferralSite")
 
   @@unique([farmId, code])
   @@index([farmId, active])
@@ -332,15 +333,33 @@ enum SaleStatus {
   REJECTED
 }
 
+enum SaleType {
+  OWN_FARM
+  AGGREGATED
+  BROKERED
+}
+
 model Sale {
   id               String        @id @default(cuid())
   clientId         String?       @unique
-  batchId          String
-  batch            Batch         @relation(fields: [batchId], references: [id])
+  saleType         SaleType      @default(OWN_FARM)
+  
+  // Batch is now optional (Aggregated/Brokered sales don't have a batch)
+  batchId          String?
+  batch            Batch?        @relation(fields: [batchId], references: [id])
+  
   harvestId        String?
   harvest          HarvestEvent? @relation(fields: [harvestId], references: [id])
+  
   buyerId          String
   buyer            Buyer         @relation(fields: [buyerId], references: [id])
+  
+  // Referral tracking
+  referralSiteId   String?
+  referralSite     Site?         @relation("ReferralSite", fields: [referralSiteId], references: [id])
+  
+  brokerageFee     Float         @default(0)
+  
   invoiceNo        String        @unique
   date             DateTime
   totalAmount      Float
@@ -354,7 +373,6 @@ model Sale {
   lines            SaleLine[]
   payments         Payment[]
   createdAt        DateTime      @default(now())
-
   @@index([status, dueDate])
   @@index([buyerId])
 }
@@ -497,6 +515,7 @@ enum InputItemType {
   PACKAGING
   ICE
   TRANSPORT
+  LIVE_FISH
   OTHER
 }
 

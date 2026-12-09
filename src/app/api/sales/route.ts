@@ -1,4 +1,3 @@
-import { apiError } from '@/lib/api-error';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getSessionScope } from '@/lib/sites';
@@ -7,7 +6,10 @@ import { createSale } from '@/server/services/sale.service';
 export const runtime = 'nodejs';
 
 const schema = z.object({
-  batchId: z.string(),
+  saleType: z.enum(['OWN_FARM', 'AGGREGATED', 'BROKERED']).default('OWN_FARM'),
+  batchId: z.string().optional(),
+  referralSiteId: z.string().optional(),
+  brokerageFee: z.number().nonnegative().optional(),
   buyerId: z.string(),
   harvestId: z.string().optional(),
   date: z.string(),
@@ -32,7 +34,7 @@ export async function POST(req: Request) {
       scope.userId, scope.siteIds, scope.role
     );
     return NextResponse.json(data);
-  } catch (e) {
-    return apiError(e);
+  } catch (e: any) {
+    return NextResponse.json({ error: e.message }, { status: e.status ?? 500 });
   }
 }
