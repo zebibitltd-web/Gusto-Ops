@@ -88,7 +88,8 @@ export function PondsClient({ sites }: { sites: any[] }) {
                   {/* INLINE RATE FORM */}
                   {isEditing ? (
                     <form onSubmit={handleSaveRate} className="bg-white p-3 rounded border border-teal-200 mb-2 space-y-2">
-                      <div className="text-xs font-semibold text-teal-800 mb-1">Set {editingRate.type} Rate</div>
+                      {/* FIX: Added ? to editingRate */}
+                      <div className="text-xs font-semibold text-teal-800 mb-1">Set {editingRate?.type} Rate</div>
                       <input required type="number" placeholder="Amount (₦)" value={rateAmount} onChange={e => setRateAmount(e.target.value)} className="input py-1 text-sm" />
                       <input required type="date" value={rateDate} onChange={e => setRateDate(e.target.value)} className="input py-1 text-sm" />
                       <div className="flex gap-2">
