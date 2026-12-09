@@ -6,45 +6,87 @@ import { audit } from '@/lib/audit';
 import { ok, err, type ActionResult } from '@/lib/types/action-result';
 import { revalidatePath } from 'next/cache';
 
-const schema = z.object({
-  siteId: z.string(),
-  toUserId: z.string().nullable().optional(),
-  title: z.string().min(1).max(200),
-  body: z.string().min(1).max(2000),
-});
-
-export async function createMemo(input: unknown): Promise<ActionResult<{ id: string }>> {
+export async function createMemoThread(input: unknown): Promise<ActionResult<{ id: string }>> {
   const scope = await getSessionScope();
   if (!scope) return err('unauthorized', 'Sign in');
 
+  const schema = z.object({
+    siteId: z.string().optional().nullable(),
+    title: z.string().min(1).max(120),
+    targetRole: z.enum(['ALL', 'OWNER', 'MANAGER', 'FARM_HAND']).default('ALL'),
+    firstMessage: z.string().min(1).max(2000),
+  });
+  
   const p = schema.safeParse(input);
   if (!p.success) return err('validation', p.error.issues[0].message);
-  if (!scope.siteIds.includes(p.data.siteId)) return err('forbidden', 'Wrong site');
+  if (p.data.siteId && !scope.siteIds.includes(p.data.siteId)) return err('forbidden', 'Wrong site');
 
-  if (p.data.toUserId) {
-    const target = await prisma.user.findUnique({ where: { id: p.data.toUserId } });
-    if (!target || target.farmId !== scope.farmId || !target.active) return err('validation', 'Invalid recipient');
-    if (scope.role === 'FARM_HAND' && target.role === 'FARM_HAND') return err('forbidden', 'Can only send memos to Manager or Owner');
-  }
-
-  const memo = await prisma.memo.create({
-    data: {
-      fromUserId: scope.userId, toUserId: p.data.toUserId ?? null,
-      siteId: p.data.siteId, title: p.data.title, body: p.data.body,
-    },
-  });
-  await audit('Memo', memo.id, 'create', scope.userId, null, null);
-  revalidatePath('/memos');
-  return ok({ id: memo.id });
+  try {
+    const thread = await prisma.memoThread.create({
+      data: {
+        farmId: scope.farmId,
+        siteId: p.data.siteId || null,
+        title: p.data.title,
+        targetRole: p.data.targetRole,
+        createdById: scope.userId,
+        messages: {
+          create: {
+            fromUserId: scope.userId,
+            body: p.data.firstMessage,
+            readBy: [scope.userId]
+          }
+        }
+      }
+    });
+    await audit('MemoThread', thread.id, 'create', scope.userId, null, null);
+    revalidatePath('/memos');
+    return ok({ id: thread.id });
+  } catch (e) { return err('db_error', 'Internal error'); }
 }
 
-export async function markMemoRead(memoId: string): Promise<ActionResult<{ id: string }>> {
+export async function sendMemoMessage(input: { threadId: string, body: string }): Promise<ActionResult<{ id: string }>> {
   const scope = await getSessionScope();
   if (!scope) return err('unauthorized', 'Sign in');
-  const memo = await prisma.memo.findUnique({ where: { id: memoId } });
-  if (!memo || memo.toUserId !== scope.userId) return err('not_found', 'Memo not found');
-  
-  await prisma.memo.update({ where: { id: memoId }, data: { readAt: new Date() } });
-  revalidatePath('/memos');
-  return ok({ id: memoId });
+
+  const thread = await prisma.memoThread.findUnique({ where: { id: input.threadId } });
+  if (!thread || thread.farmId !== scope.farmId) return err('not_found', 'Thread not found');
+
+  try {
+    await prisma.$transaction([
+      prisma.memoMessage.create({
+        data: {
+          threadId: input.threadId,
+          fromUserId: scope.userId,
+          body: input.body,
+          readBy: [scope.userId]
+        }
+      }),
+      prisma.memoThread.update({
+        where: { id: input.threadId },
+        data: { updatedAt: new Date() }
+      })
+    ]);
+    revalidatePath('/memos');
+    return ok({ id: input.threadId });
+  } catch (e) { return err('db_error', 'Internal error'); }
+}
+
+export async function markThreadRead(threadId: string): Promise<ActionResult<{ ok: true }>> {
+  const scope = await getSessionScope();
+  if (!scope) return err('unauthorized', 'Sign in');
+
+  try {
+    const unread = await prisma.memoMessage.findMany({
+      where: { threadId, NOT: { readBy: { has: scope.userId } } }
+    });
+
+    for (const msg of unread) {
+      await prisma.memoMessage.update({
+        where: { id: msg.id },
+        data: { readBy: { push: scope.userId } }
+      });
+    }
+    revalidatePath('/memos');
+    return ok({ ok: true });
+  } catch (e) { return err('db_error', 'Internal error'); }
 }

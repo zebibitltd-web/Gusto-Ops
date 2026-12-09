@@ -1,7 +1,7 @@
 import { getSessionScope } from '@/lib/sites';
 import { prisma } from '@/lib/prisma';
 import { redirect } from 'next/navigation';
-import { MemoList } from './MemoList';
+import { MemoClient } from './MemoClient';
 
 export const dynamic = 'force-dynamic';
 
@@ -9,28 +9,35 @@ export default async function MemosPage() {
   const scope = await getSessionScope();
   if (!scope) redirect('/login');
 
-  const memos = await prisma.memo.findMany({
-    where: {
+  // Fetch threads relevant to the user's role and farm
+  const threads = await prisma.memoThread.findMany({
+    where: { 
+      farmId: scope.farmId,
       OR: [
-        { toUserId: scope.userId },
-        { fromUserId: scope.userId },
-        { siteId: { in: scope.siteIds }, toUserId: null }
+        { targetRole: 'ALL' },
+        { targetRole: scope.role }
       ]
     },
-    include: { fromUser: { select: { name: true, role: true } }, toUser: { select: { name: true, role: true } } },
-    orderBy: { createdAt: 'desc' },
-    take: 50,
+    include: {
+      messages: {
+        orderBy: { createdAt: 'desc' },
+        take: 1,
+        include: { fromUser: { select: { name: true } } }
+      }
+    },
+    orderBy: { updatedAt: 'desc' },
   });
 
+  const sites = await prisma.site.findMany({ where: { farmId: scope.farmId }, select: { id: true, name: true } });
+
   return (
-    <div className="space-y-6 animate-fade-in max-w-4xl mx-auto">
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">Memos</h1>
-          <p className="page-subtitle">Internal notes and requests</p>
-        </div>
-      </div>
-      <MemoList memos={memos} currentUserId={scope.userId} siteIds={scope.siteIds} />
+    <div className="h-[calc(100vh-8rem)] animate-fade-in">
+      <MemoClient 
+        initialThreads={threads} 
+        currentUserId={scope.userId} 
+        sites={sites} 
+        role={scope.role}
+      />
     </div>
   );
 }
