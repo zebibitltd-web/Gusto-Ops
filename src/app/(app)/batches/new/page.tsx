@@ -31,7 +31,8 @@ export default async function NewBatchPage() {
         </div>
       </div>
       <NewBatchClient
-        ponds={ponds.map(p => ({ id: p.id, code: p.code, siteCode: p.site.code, hasActiveBatch: p.batches.length > 0 }))}
+        // FIX: We are now passing the status property
+        ponds={ponds.map(p => ({ id: p.id, code: p.code, siteCode: p.site.code, hasActiveBatch: p.batches.length > 0, status: p.status }))}
         feedProducts={feedProducts}
       />
     </div>
