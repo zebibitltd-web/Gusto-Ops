@@ -17,7 +17,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function Dashboard() {
   const scope = await getSessionScope();
-  if (!scope) redirect('/login');
+  if (!scope) return null;
 
   const today = todayUTC();
   const yesterday = new Date(today);
@@ -149,7 +149,11 @@ export default async function Dashboard() {
               <section key={batch.id} className="bg-white border border-slate-200 rounded-2xl shadow-sm p-6 space-y-5 transition-all duration-200 hover:shadow-md">
                 <div className="flex items-center justify-between gap-4 flex-wrap border-b border-slate-100 pb-4">
                   <div>
-                    <h2 className="text-lg font-bold text-slate-900 tracking-tight">{batch.pond.site.code} · Pond {batch.pond.code} · Day {day}</h2>
+                    <h2 className="text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
+                      {batch.pond.site.code} · Pond {batch.pond.code} · Day {day}
+                      {/* DISPLAY COHORT CODE */}
+                      {batch.cohortCode && <span className="badge-info text-xs">{batch.cohortCode}</span>}
+                    </h2>
                     <p className="text-xs text-slate-500 mt-1">Stocked {new Date(batch.stockingDate).toISOString().split('T')[0]} · {batch.fingerlingsStocked} fish</p>
                   </div>
                   <div className="flex gap-2 flex-wrap">

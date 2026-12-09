@@ -40,7 +40,7 @@ export async function computeCloseOut(batchId: string, userId: string, siteIds: 
   const gain = harvestedKg + mortalityBiomass - initialBiomass;
   const finalFcr = gain > 0 ? fcr(totalFeed, gain) : 0;
   const revenue = b.sales.reduce((a, s) => a + s.totalAmount, 0) + (b.onboarding?.priorRevenue ?? 0);
-
+  
   const expectedKg = (survivors * mean) / 1000;
   const gapKg = expectedKg - (harvestedKg + wastageKg);
 
@@ -62,6 +62,15 @@ export async function computeCloseOut(batchId: string, userId: string, siteIds: 
     await tx.batch.update({
       where: { id: batchId },
       data: { status: 'CLOSED', closedAt: co.closeDate },
+    });
+
+    // NEW: Set Pond to RESTING for 14 days
+    await tx.pond.update({
+      where: { id: b.pondId },
+      data: { 
+        status: 'RESTING', 
+        restingUntil: new Date(new Date().getTime() + 14 * 24 * 60 * 60 * 1000) 
+      },
     });
 
     await tx.task.updateMany({
