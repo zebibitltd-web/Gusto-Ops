@@ -8,6 +8,11 @@ export function PondsClient({ sites }: { sites: any[] }) {
   const [form, setForm] = useState({ siteId: sites[0]?.id ?? '', code: '', lengthFt: '', widthFt: '', depthFt: '' });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  
+  // State for inline rate editing
+  const [editingRate, setEditingRate] = useState<{ pondId: string, type: 'RENT'|'POWER' } | null>(null);
+  const [rateAmount, setRateAmount] = useState('');
+  const [rateDate, setRateDate] = useState(new Date().toISOString().slice(0,10));
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -20,13 +25,14 @@ export function PondsClient({ sites }: { sites: any[] }) {
     else { setForm({ ...form, code: '', lengthFt: '', widthFt: '', depthFt: '' }); router.refresh(); }
   }
 
-  async function handleAddRate(pondId: string, type: 'RENT' | 'POWER') {
-    const amount = prompt(`Enter new Monthly ${type} Rate (₦):`);
-    if (!amount) return;
-    const effectiveFrom = prompt(`Effective from date (YYYY-MM-DD):`, new Date().toISOString().slice(0,10));
-    if (!effectiveFrom) return;
-    const res = await setPondRate({ pondId, type, amount: Number(amount), effectiveFrom });
-    if (res.ok) router.refresh(); else alert(res.message);
+  async function handleSaveRate(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingRate || !rateAmount) return;
+    setBusy(true);
+    const res = await setPondRate({ pondId: editingRate.pondId, type: editingRate.type, amount: Number(rateAmount), effectiveFrom: rateDate });
+    setBusy(false);
+    if (res.ok) { setEditingRate(null); setRateAmount(''); router.refresh(); } 
+    else alert(res.message);
   }
 
   async function handleForceActive(pondId: string) {
@@ -60,6 +66,10 @@ export function PondsClient({ sites }: { sites: any[] }) {
             {site.ponds.map((p: any) => {
               const rentRate = p.rates.find((r: any) => r.type === 'RENT');
               const powerRate = p.rates.find((r: any) => r.type === 'POWER');
+              
+              // Are we currently editing a rate for this specific pond?
+              const isEditing = editingRate?.pondId === p.id;
+
               return (
                 <div key={p.id} className="border border-slate-200 rounded-lg p-4 bg-slate-50 flex flex-col justify-between">
                   <div className="flex justify-between items-start mb-2">
@@ -74,13 +84,26 @@ export function PondsClient({ sites }: { sites: any[] }) {
                     <div className="flex justify-between"><span>Rent:</span> <strong>{rentRate ? `₦${rentRate.amount.toLocaleString()}` : 'Not Set'}</strong></div>
                     <div className="flex justify-between"><span>Power:</span> <strong>{powerRate ? `₦${powerRate.amount.toLocaleString()}` : 'Not Set'}</strong></div>
                   </div>
-                  
-                  <div className="flex flex-wrap gap-2 border-t border-slate-200 pt-2 mt-auto">
-                    <button onClick={() => handleAddRate(p.id, 'RENT')} className="text-xs text-sky-600 hover:underline">Set Rent</button>
-                    <button onClick={() => handleAddRate(p.id, 'POWER')} className="text-xs text-sky-600 hover:underline">Set Power</button>
-                    {p.status === 'RESTING' && <button onClick={() => handleForceActive(p.id)} className="text-xs text-amber-600 hover:underline">Force Active</button>}
-                    {p.batches.length === 0 && p.status !== 'RESTING' && <button onClick={async () => { if(confirm('Delete?')) { await deletePond(p.id); router.refresh(); } }} className="text-xs text-rose-600 hover:underline">Delete</button>}
-                  </div>
+
+                  {/* INLINE RATE FORM */}
+                  {isEditing ? (
+                    <form onSubmit={handleSaveRate} className="bg-white p-3 rounded border border-teal-200 mb-2 space-y-2">
+                      <div className="text-xs font-semibold text-teal-800 mb-1">Set {editingRate.type} Rate</div>
+                      <input required type="number" placeholder="Amount (₦)" value={rateAmount} onChange={e => setRateAmount(e.target.value)} className="input py-1 text-sm" />
+                      <input required type="date" value={rateDate} onChange={e => setRateDate(e.target.value)} className="input py-1 text-sm" />
+                      <div className="flex gap-2">
+                        <button type="submit" disabled={busy} className="btn-sm flex-1">Save</button>
+                        <button type="button" onClick={() => setEditingRate(null)} className="btn-sm bg-slate-200 flex-1">Cancel</button>
+                      </div>
+                    </form>
+                  ) : (
+                    <div className="flex flex-wrap gap-2 border-t border-slate-200 pt-2 mt-auto">
+                      <button onClick={() => { setEditingRate({ pondId: p.id, type: 'RENT' }); setRateAmount(rentRate?.amount || ''); }} className="text-xs text-sky-600 hover:underline">Set Rent</button>
+                      <button onClick={() => { setEditingRate({ pondId: p.id, type: 'POWER' }); setRateAmount(powerRate?.amount || ''); }} className="text-xs text-sky-600 hover:underline">Set Power</button>
+                      {p.status === 'RESTING' && <button onClick={() => handleForceActive(p.id)} className="text-xs text-amber-600 hover:underline">Force Active</button>}
+                      {p.batches.length === 0 && p.status !== 'RESTING' && <button onClick={async () => { if(confirm('Delete?')) { await deletePond(p.id); router.refresh(); } }} className="text-xs text-rose-600 hover:underline">Delete</button>}
+                    </div>
+                  )}
                 </div>
               );
             })}
