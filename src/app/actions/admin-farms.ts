@@ -51,6 +51,17 @@ export async function updateSite(input: { siteId: string, name: string, code: st
   }
 }
 
+export async function toggleSiteActive(input: { siteId: string; active: boolean }): Promise<ActionResult<{ id: string }>> {
+  const g = await requireOwner();
+  if ('error' in g) return err(g.error, 'Owner only');
+  try {
+    await prisma.site.update({ where: { id: input.siteId, farmId: g.farmId }, data: { active: input.active } });
+    await audit('Site', input.siteId, input.active ? 'activate' : 'deactivate', g.userId, null, null);
+    revalidatePath('/admin/farms');
+    return ok({ id: input.siteId });
+  } catch (e: any) { return err('db_error', 'Internal error'); }
+}
+
 export async function deleteSite(siteId: string): Promise<ActionResult<{ id: string }>> {
   const g = await requireOwner();
   if ('error' in g) return err(g.error, 'Owner only');
@@ -65,29 +76,25 @@ export async function deleteSite(siteId: string): Promise<ActionResult<{ id: str
   } catch (e) { return err('db_error', 'Internal error'); }
 }
 
-export async function toggleSiteActive(input: { siteId: string; active: boolean }): Promise<ActionResult<{ id: string }>> {
-  const g = await requireOwner();
-  if ('error' in g) return err(g.error, 'Owner only');
-  try {
-    await prisma.site.update({ where: { id: input.siteId, farmId: g.farmId }, data: { active: input.active } });
-    await audit('Site', input.siteId, input.active ? 'activate' : 'deactivate', g.userId, null, null);
-    revalidatePath('/admin/farms');
-    return ok({ id: input.siteId });
-  } catch (e: any) { return err('db_error', 'Internal error'); }
-}
-
 export async function createPond(input: unknown): Promise<ActionResult<{ id: string }>> {
   const g = await requireManagerOrOwner();
   if ('error' in g) return err(g.error, 'Manager or Owner only');
   const schema = z.object({ siteId: z.string(), code: z.string().min(1).max(20), lengthFt: z.number().positive(), widthFt: z.number().positive(), depthFt: z.number().positive() });
   const p = schema.safeParse(input);
   if (!p.success) return err('validation', p.error.issues[0].message);
+  
   const site = await prisma.site.findFirst({ where: { id: p.data.siteId, farmId: g.farmId } });
   if (!site) return err('not_found', 'Site not found in your farm');
   const surfaceM2 = p.data.lengthFt * p.data.widthFt * 0.092903;
   const volumeM3 = surfaceM2 * p.data.depthFt * 0.3048;
+  
   try {
-    const pond = await prisma.pond.create({ data: { siteId: p.data.siteId, code: p.data.code.toUpperCase(), lengthFt: p.data.lengthFt, widthFt: p.data.widthFt, depthFt: p.data.depthFt, surfaceM2, volumeM3 } });
+    const pond = await prisma.pond.create({ 
+      data: { 
+        siteId: p.data.siteId, code: p.data.code.toUpperCase(), lengthFt: p.data.lengthFt, widthFt: p.data.widthFt, depthFt: p.data.depthFt, 
+        surfaceM2, volumeM3 
+      } 
+    });
     await audit('Pond', pond.id, 'create', g.userId, null, pond);
     revalidatePath('/admin/farms'); revalidatePath('/ponds');
     return ok({ id: pond.id });
@@ -107,6 +114,33 @@ export async function deletePond(pondId: string): Promise<ActionResult<{ id: str
     await prisma.pond.delete({ where: { id: pondId } });
     await audit('Pond', pondId, 'delete', g.userId, null, null);
     revalidatePath('/ponds'); revalidatePath('/admin/farms');
+    return ok({ id: pondId });
+  } catch (e) { return err('db_error', 'Internal error'); }
+}
+
+// --- NEW PHASE 11 ACTIONS ---
+
+export async function setPondRate(input: { pondId: string, type: 'RENT'|'POWER', amount: number, effectiveFrom: string }): Promise<ActionResult<{ id: string }>> {
+  const g = await requireManagerOrOwner();
+  if ('error' in g) return err(g.error, 'Manager or Owner only');
+  
+  try {
+    const rate = await prisma.pondRate.create({
+      data: { pondId: input.pondId, type: input.type, amount: input.amount, effectiveFrom: new Date(input.effectiveFrom) }
+    });
+    revalidatePath('/ponds');
+    return ok({ id: rate.id });
+  } catch (e) { return err('db_error', 'Internal error'); }
+}
+
+export async function forceEndResting(pondId: string, reason: string): Promise<ActionResult<{ id: string }>> {
+  const g = await requireManagerOrOwner();
+  if ('error' in g) return err(g.error, 'Manager or Owner only');
+  
+  try {
+    await prisma.pond.update({ where: { id: pondId, site: { farmId: g.farmId } }, data: { status: 'ACTIVE', restingUntil: null } });
+    await audit('Pond', pondId, 'force_end_resting', g.userId, null, { reason });
+    revalidatePath('/ponds');
     return ok({ id: pondId });
   } catch (e) { return err('db_error', 'Internal error'); }
 }
