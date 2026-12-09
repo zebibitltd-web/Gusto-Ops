@@ -10,7 +10,8 @@ export async function Nav() {
   if (!session?.user) return null;
 
   return (
-    <header className="sticky top-0 z-30 w-full bg-white border-b border-slate-200 shadow-sm shrink-0">
+    // FIXED: Added bg-white/80 and backdrop-blur-md for the frosted glass effect
+    <header className="sticky top-0 z-30 w-full bg-white/80 backdrop-blur-md border-b border-slate-200/80 shadow-sm shrink-0 transition-all duration-300">
       <div className="h-16 flex items-center justify-between px-4 sm:px-6 gap-4">
         
         {/* Mobile Only: Hamburger Menu + Logo */}
