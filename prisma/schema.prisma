@@ -143,6 +143,8 @@ model Batch {
   parentBatch        Batch?           @relation("BatchLineage", fields: [parentBatchId], references: [id])
   children           Batch[]          @relation("BatchLineage")
   createdAt          DateTime         @default(now())
+  cohortCode         String?
+  @@index([cohortCode])
   logs               DailyLog[]
   checks             GrowthCheck[]
   harvests           HarvestEvent[]
@@ -841,4 +843,14 @@ model AttendanceLog {
 
   @@unique([userId, date])
   @@index([siteId, date])
+}
+model PondRate {
+  id            String   @id @default(cuid())
+  pondId        String
+  pond          Pond     @relation(fields: [pondId], references: [id])
+  type          String   // RENT, POWER
+  amount        Float
+  effectiveFrom DateTime
+  createdAt     DateTime @default(now())
+  @@index([pondId, type, effectiveFrom])
 }
