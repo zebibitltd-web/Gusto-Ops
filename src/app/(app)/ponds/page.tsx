@@ -12,7 +12,14 @@ export default async function PondsPage() {
 
   const sites = await prisma.site.findMany({
     where: { farmId: scope.farmId, active: true },
-    include: { ponds: { include: { batches: { where: { status: { in: ['ACTIVE', 'HARVESTING'] } }, take: 1 } } } },
+    include: { 
+      ponds: { 
+        include: { 
+          batches: { where: { status: { in: ['ACTIVE', 'HARVESTING'] } }, take: 1 },
+          rates: { orderBy: { effectiveFrom: 'desc' }, take: 2 }
+        } 
+      } 
+    },
     orderBy: { code: 'asc' },
   });
 
