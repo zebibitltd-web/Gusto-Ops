@@ -53,39 +53,34 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
   const notices = await getActiveNotices({ farmId: scope.farmId, type: 'DASHBOARD_BANNER', roles: [scope.role as any] }).catch(() => []);
 
-  let financials = null;
-  if (scope.role === 'OWNER' || scope.role === 'MANAGER') {
-    const [revenue, expenses, inputCosts] = await Promise.all([
-      prisma.sale.aggregate({ 
-        where: { 
-          status: { not: 'PENDING_APPROVAL' },
-          OR: [
-            { batch: { pond: { site: { id: { in: targetSiteIds } } } } },
-            { referralSiteId: { in: targetSiteIds } }
-          ]
-        }, 
-        _sum: { totalAmount: true, paidAmount: true } 
-      }),
-      prisma.expense.aggregate({ 
-        where: { 
-          farmId: scope.farmId, 
-          status: 'APPROVED',
-          OR: [
-            { siteId: { in: targetSiteIds } },
-            { siteId: null }
-          ]
-        }, 
-        _sum: { amount: true } 
-      }),
-      prisma.inputReceipt.aggregate({ where: { site: { id: { in: targetSiteIds } } }, _sum: { totalAmount: true } })
-    ]);
-    financials = {
-      totalRevenue: revenue._sum.totalAmount ?? 0,
-      collected: revenue._sum.paidAmount ?? 0,
-      expenses: expenses._sum?.amount ?? 0,
-      inputs: inputCosts._sum.totalAmount ?? 0,
-    };
-  }
+  // Calculate Operations Metrics
+  let totalBiomass = 0;
+  let totalFeedNeeded = 0;
+  let totalAlerts = 0;
+
+  const batchStats = batches.map(batch => {
+    const day = daysBetween(batch.stockingDate, new Date()) + 1;
+    const totalDeaths = batch.logs.reduce((a, l) => a + l.deaths, 0);
+    const totalFeed = batch.logs.reduce((a, l) => a + (l.feedActualKg ?? 0), 0);
+    const survivors = Math.max(batch.fingerlingsStocked - batch.fishTransferredOut - totalDeaths, 0);
+    const latest = batch.checks[0];
+    const prev = batch.checks[1];
+    const mean = latest?.meanWeightG ?? batch.avgStartWeightG;
+    
+    const bKg = biomassKg(survivors, mean);
+    const intervalSgr = latest && prev ? sgr(prev.meanWeightG, latest.meanWeightG, latest.dayNumber - prev.dayNumber) : 0;
+    const gainKg = bKg - (batch.fingerlingsStocked * batch.avgStartWeightG) / 1000;
+    const cumFcr = gainKg > 0 ? fcr(totalFeed, gainKg) : 0;
+    
+    const plan = plannedFeedForDay(day);
+    const rec = recommendedFeedKg({ survivors, meanWeightG: mean, day });
+    
+    totalBiomass += bKg;
+    totalFeedNeeded += rec.kg;
+    totalAlerts += batch.alerts.length;
+
+    return { batch, day, survivors, mean, bKg, intervalSgr, cumFcr, plan, rec };
+  });
 
   return (
     <div className="space-y-6 animate-fade-in max-w-7xl mx-auto">
@@ -99,7 +94,6 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               <strong>Absence Recorded:</strong> You did not check in yesterday. Please ensure you check in daily.
             </DismissibleBanner>
           )}
-
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {needsCheckIn ? (
               <div className="card p-6 bg-gradient-to-br from-teal-600 to-teal-800 text-white border-0 flex flex-col justify-center">
@@ -116,7 +110,6 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                 <p className="text-emerald-700 text-sm mb-4">You are marked present for today. Have a great shift!</p>
               </div>
             )}
-            
             <div className="card p-6 flex flex-col justify-center">
               <h3 className="font-semibold text-slate-900 text-lg">Need to log an expense?</h3>
               <p className="text-sm text-slate-500 mt-1 mb-4">Record diesel, transport, or repair costs.</p>
@@ -128,44 +121,29 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
       <div className="page-header flex-col sm:flex-row items-start sm:items-center gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Good day, {scope.role === 'OWNER' ? 'Boss' : scope.role === 'MANAGER' ? 'Manager' : 'Team'}.</h1>
-          <p className="text-sm text-slate-500 mt-1">Here is your overview for today.</p>
+          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Operations Dashboard</h1>
+          <p className="text-sm text-slate-500 mt-1">Live overview of pond health and daily tasks.</p>
         </div>
         {scope.role !== 'FARM_HAND' && <SiteFilter sites={sites} />}
       </div>
 
-      {financials && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-          <Card label="Revenue" value={`₦${financials.totalRevenue.toLocaleString('en-US')}`} sub={`₦${financials.collected.toLocaleString('en-US')} collected`} trend="up" />
-          <Card label="Expenses" value={`₦${financials.expenses.toLocaleString('en-US')}`} sub="Operational & Inputs" trend="down" />
-          <Card label="Input Costs" value={`₦${financials.inputs.toLocaleString('en-US')}`} sub="Feed, fingerlings, etc." />
-          <Card label="Net Cash" value={`₦${(financials.collected - financials.expenses - financials.inputs).toLocaleString('en-US')}`} sub="Collected - Costs" />
-        </div>
-      )}
+      {/* OPERATIONS METRICS */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+        <Card label="Active Batches" value={batches.length.toString()} sub="Currently in ponds" />
+        <Card label="Total Biomass" value={`${totalBiomass.toFixed(1)} kg`} sub="Estimated live weight" />
+        <Card label="Feed Needed Today" value={`${totalFeedNeeded.toFixed(1)} kg`} sub="Across all meals" />
+        <Card label="Open Alerts" value={totalAlerts.toString()} sub="Requires attention" trend={totalAlerts > 0 ? 'down' : 'neutral'} />
+      </div>
 
-      {batches.length === 0 ? (
+      {batchStats.length === 0 ? (
         <div className="card p-12 text-center flex flex-col items-center justify-center">
           <h3 className="text-lg font-semibold text-slate-900">No active batches</h3>
           {scope.role !== 'FARM_HAND' && <Link href="/batches/new" className="btn mt-5">Create Batch</Link>}
         </div>
       ) : (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-          {batches.map(batch => {
-            const day = daysBetween(batch.stockingDate, new Date()) + 1;
-            const totalDeaths = batch.logs.reduce((a, l) => a + l.deaths, 0);
-            const totalFeed = batch.logs.reduce((a, l) => a + (l.feedActualKg ?? 0), 0);
-            const survivors = Math.max(batch.fingerlingsStocked - batch.fishTransferredOut - totalDeaths, 0);
-            const latest = batch.checks[0];
-            const prev = batch.checks[1];
-            const mean = latest?.meanWeightG ?? batch.avgStartWeightG;
-            const bKg = biomassKg(survivors, mean);
-            const intervalSgr = latest && prev ? sgr(prev.meanWeightG, latest.meanWeightG, latest.dayNumber - prev.dayNumber) : 0;
-            const gainKg = bKg - (batch.fingerlingsStocked * batch.avgStartWeightG) / 1000;
-            const cumFcr = gainKg > 0 ? fcr(totalFeed, gainKg) : 0;
-            const plan = plannedFeedForDay(day);
-            const rec = recommendedFeedKg({ survivors, meanWeightG: mean, day });
+          {batchStats.map(({ batch, day, survivors, mean, bKg, intervalSgr, cumFcr, plan, rec }) => {
             const openAlerts = batch.alerts.length;
-
             return (
               <section key={batch.id} className="bg-white border border-slate-200 rounded-2xl shadow-sm p-6 space-y-5 transition-all duration-200 hover:shadow-md">
                 <div className="flex items-center justify-between gap-4 flex-wrap border-b border-slate-100 pb-4">

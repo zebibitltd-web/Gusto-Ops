@@ -26,6 +26,7 @@ export function UserMenu({ user }: { user: any }) {
       <div 
         className="absolute right-4 top-16 w-56 bg-white border border-slate-200 rounded-2xl shadow-xl py-1.5 animate-slide-down"
         onClick={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()} // FIX: Stops document listener from closing menu before click
       >
         <div className="px-4 py-3 border-b border-slate-100">
           <div className="font-semibold text-slate-900 truncate">{user.name}</div>
@@ -45,14 +46,12 @@ export function UserMenu({ user }: { user: any }) {
             <svg className="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
             Sync Status
           </Link>
-          
           {user.role !== 'FARM_HAND' && (
             <Link href="/team/performance" onClick={() => setOpen(false)} className="flex items-center gap-2.5 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 hover:text-teal-700 rounded-lg transition-colors">
               <svg className="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" /></svg>
               Team Performance
             </Link>
           )}
-          
           {user.role === 'OWNER' && (
             <>
               <div className="w-full h-px bg-slate-100 my-1.5" />
@@ -82,8 +81,6 @@ export function UserMenu({ user }: { user: any }) {
         </div>
         <svg className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
       </button>
-
-      {/* RENDER VIA PORTAL TO ESCAPE THE BACKDROP-BLUR TRAP */}
       {mounted && open && createPortal(dropdown, document.body)}
     </div>
   );

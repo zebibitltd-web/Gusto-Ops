@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { createPond, deletePond, setPondRate, forceEndResting } from '@/app/actions/admin-farms';
 import { useRouter } from 'next/navigation';
+import { Dialog } from '@/app/components/ui/Dialog';
 
 export function PondsClient({ sites }: { sites: any[] }) {
   const router = useRouter();
@@ -9,10 +10,11 @@ export function PondsClient({ sites }: { sites: any[] }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   
-  // State for inline rate editing
-  const [editingRate, setEditingRate] = useState<{ pondId: string, type: 'RENT'|'POWER' } | null>(null);
+  const [editingRate, setEditingRate] = useState<{ pondId: string, type: 'RENT'|'POWER', currentRate?: number } | null>(null);
   const [rateAmount, setRateAmount] = useState('');
   const [rateDate, setRateDate] = useState(new Date().toISOString().slice(0,10));
+
+  const [expandedPond, setExpandedPond] = useState<string | null>(null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -60,49 +62,75 @@ export function PondsClient({ sites }: { sites: any[] }) {
       </form>
 
       {sites.map(site => (
-        <div key={site.id} className="card p-5">
-          <h3 className="font-semibold text-slate-900 mb-3">{site.name} ({site.code})</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+        <div key={site.id} className="card overflow-hidden">
+          <div className="p-4 bg-slate-50 border-b border-slate-200">
+            <h3 className="font-semibold text-slate-900">{site.name} ({site.code})</h3>
+          </div>
+          
+          {/* DESKTOP TABLE */}
+          <div className="hidden md:block overflow-x-auto">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Pond</th><th>Size</th><th>Status</th><th>Current Batch</th>
+                  <th className="text-right">Rent</th><th className="text-right">Power</th>
+                  <th className="text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {site.ponds.map((p: any) => {
+                  const rentRate = p.rates.find((r: any) => r.type === 'RENT');
+                  const powerRate = p.rates.find((r: any) => r.type === 'POWER');
+                  return (
+                    <tr key={p.id}>
+                      <td className="font-bold">{p.code}</td>
+                      <td className="text-xs">{p.lengthFt}x{p.widthFt}x{p.depthFt} ft</td>
+                      <td><span className={`badge ${p.batches.length > 0 ? 'badge-warning' : p.status === 'RESTING' ? 'badge-info' : 'badge-success'}`}>{p.status}</span></td>
+                      <td>{p.batches[0] ? <span className="text-xs font-medium">{p.batches[0].cohortCode || 'Active'}</span> : '—'}</td>
+                      <td className="text-right">{rentRate ? `₦${rentRate.amount.toLocaleString()}` : '—'}</td>
+                      <td className="text-right">{powerRate ? `₦${powerRate.amount.toLocaleString()}` : '—'}</td>
+                      <td className="text-right space-x-2">
+                        <button onClick={() => { setEditingRate({ pondId: p.id, type: 'RENT', currentRate: rentRate?.amount }); setRateAmount(rentRate?.amount || ''); }} className="text-xs text-sky-600 hover:underline">Set Rent</button>
+                        <button onClick={() => { setEditingRate({ pondId: p.id, type: 'POWER', currentRate: powerRate?.amount }); setRateAmount(powerRate?.amount || ''); }} className="text-xs text-sky-600 hover:underline">Set Power</button>
+                        {p.status === 'RESTING' && <button onClick={() => handleForceActive(p.id)} className="text-xs text-amber-600 hover:underline">Force Active</button>}
+                        {p.batches.length === 0 && p.status !== 'RESTING' && <button onClick={async () => { if(confirm('Delete?')) { await deletePond(p.id); router.refresh(); } }} className="text-xs text-rose-600 hover:underline">Delete</button>}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* MOBILE LIST */}
+          <div className="md:hidden divide-y divide-slate-100">
             {site.ponds.map((p: any) => {
               const rentRate = p.rates.find((r: any) => r.type === 'RENT');
               const powerRate = p.rates.find((r: any) => r.type === 'POWER');
-              
-              // Are we currently editing a rate for this specific pond?
-              const isEditing = editingRate?.pondId === p.id;
-
+              const isExpanded = expandedPond === p.id;
               return (
-                <div key={p.id} className="border border-slate-200 rounded-lg p-4 bg-slate-50 flex flex-col justify-between">
-                  <div className="flex justify-between items-start mb-2">
-                    <div className="font-bold text-slate-900">{p.code}</div>
-                    <span className={`badge ${p.batches.length > 0 ? 'badge-warning' : p.status === 'RESTING' ? 'badge-info' : 'badge-success'}`}>
-                      {p.status}
-                    </span>
+                <div key={p.id} className="bg-white">
+                  <div className="p-4 flex items-center justify-between cursor-pointer" onClick={() => setExpandedPond(isExpanded ? null : p.id)}>
+                    <div>
+                      <div className="font-bold text-slate-900">{p.code}</div>
+                      <div className="text-xs text-slate-500">{p.lengthFt}x{p.widthFt}x{p.depthFt} ft</div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className={`badge ${p.batches.length > 0 ? 'badge-warning' : p.status === 'RESTING' ? 'badge-info' : 'badge-success'}`}>{p.status}</span>
+                      <svg className={`w-4 h-4 text-slate-400 transition-transform ${isExpanded ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
+                    </div>
                   </div>
-                  <div className="text-xs text-slate-500 mb-3">{p.lengthFt}x{p.widthFt}x{p.depthFt} ft</div>
-                  
-                  <div className="text-xs space-y-1 mb-3 bg-white p-2 rounded border border-slate-100">
-                    <div className="flex justify-between"><span>Rent:</span> <strong>{rentRate ? `₦${rentRate.amount.toLocaleString()}` : 'Not Set'}</strong></div>
-                    <div className="flex justify-between"><span>Power:</span> <strong>{powerRate ? `₦${powerRate.amount.toLocaleString()}` : 'Not Set'}</strong></div>
-                  </div>
-
-                  {/* INLINE RATE FORM */}
-                  {isEditing ? (
-                    <form onSubmit={handleSaveRate} className="bg-white p-3 rounded border border-teal-200 mb-2 space-y-2">
-                      {/* FIX: Added ? to editingRate */}
-                      <div className="text-xs font-semibold text-teal-800 mb-1">Set {editingRate?.type} Rate</div>
-                      <input required type="number" placeholder="Amount (₦)" value={rateAmount} onChange={e => setRateAmount(e.target.value)} className="input py-1 text-sm" />
-                      <input required type="date" value={rateDate} onChange={e => setRateDate(e.target.value)} className="input py-1 text-sm" />
-                      <div className="flex gap-2">
-                        <button type="submit" disabled={busy} className="btn-sm flex-1">Save</button>
-                        <button type="button" onClick={() => setEditingRate(null)} className="btn-sm bg-slate-200 flex-1">Cancel</button>
+                  {isExpanded && (
+                    <div className="px-4 pb-4 space-y-3 bg-slate-50 border-t border-slate-100 pt-3">
+                      <div className="flex justify-between text-xs text-slate-600"><span>Current Cohort:</span> <strong>{p.batches[0]?.cohortCode || 'Empty'}</strong></div>
+                      <div className="flex justify-between text-xs text-slate-600"><span>Rent:</span> <strong>{rentRate ? `₦${rentRate.amount.toLocaleString()}` : 'Not Set'}</strong></div>
+                      <div className="flex justify-between text-xs text-slate-600"><span>Power:</span> <strong>{powerRate ? `₦${powerRate.amount.toLocaleString()}` : 'Not Set'}</strong></div>
+                      <div className="flex gap-3 pt-2 border-t border-slate-200">
+                        <button onClick={() => { setEditingRate({ pondId: p.id, type: 'RENT' }); setRateAmount(rentRate?.amount || ''); }} className="text-xs text-sky-600 font-medium">Set Rent</button>
+                        <button onClick={() => { setEditingRate({ pondId: p.id, type: 'POWER' }); setRateAmount(powerRate?.amount || ''); }} className="text-xs text-sky-600 font-medium">Set Power</button>
+                        {p.status === 'RESTING' && <button onClick={() => handleForceActive(p.id)} className="text-xs text-amber-600 font-medium">Force Active</button>}
+                        {p.batches.length === 0 && p.status !== 'RESTING' && <button onClick={async () => { if(confirm('Delete?')) { await deletePond(p.id); router.refresh(); } }} className="text-xs text-rose-600 font-medium">Delete</button>}
                       </div>
-                    </form>
-                  ) : (
-                    <div className="flex flex-wrap gap-2 border-t border-slate-200 pt-2 mt-auto">
-                      <button onClick={() => { setEditingRate({ pondId: p.id, type: 'RENT' }); setRateAmount(rentRate?.amount || ''); }} className="text-xs text-sky-600 hover:underline">Set Rent</button>
-                      <button onClick={() => { setEditingRate({ pondId: p.id, type: 'POWER' }); setRateAmount(powerRate?.amount || ''); }} className="text-xs text-sky-600 hover:underline">Set Power</button>
-                      {p.status === 'RESTING' && <button onClick={() => handleForceActive(p.id)} className="text-xs text-amber-600 hover:underline">Force Active</button>}
-                      {p.batches.length === 0 && p.status !== 'RESTING' && <button onClick={async () => { if(confirm('Delete?')) { await deletePond(p.id); router.refresh(); } }} className="text-xs text-rose-600 hover:underline">Delete</button>}
                     </div>
                   )}
                 </div>
@@ -111,6 +139,14 @@ export function PondsClient({ sites }: { sites: any[] }) {
           </div>
         </div>
       ))}
+
+      <Dialog isOpen={!!editingRate} onClose={() => setEditingRate(null)} title={`Set ${editingRate?.type} Rate`}>
+        <form onSubmit={handleSaveRate} className="space-y-4">
+          <div><label className="label">Amount (₦)</label><input required type="number" value={rateAmount} onChange={e => setRateAmount(e.target.value)} className="input" placeholder="e.g. 50000" /></div>
+          <div><label className="label">Effective From</label><input required type="date" value={rateDate} onChange={e => setRateDate(e.target.value)} className="input" /></div>
+          <button type="submit" disabled={busy} className="btn w-full">{busy ? 'Saving…' : 'Save Rate'}</button>
+        </form>
+      </Dialog>
     </div>
   );
 }
