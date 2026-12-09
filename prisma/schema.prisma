@@ -9,21 +9,21 @@ datasource db {
 }
 
 model Farm {
-  id             String            @id @default(cuid())
-  name           String
-  location       String?
-  timezone       String            @default("Africa/Lagos")
-  logoUrl        String?
-  createdAt      DateTime          @default(now())
-  sites          Site[]
-  users          User[]
-  buyers         Buyer[]
-  feedProducts   FeedProduct[]
-  configs        Config[]
-  notices        Notice[]
+  id               String            @id @default(cuid())
+  name             String
+  location         String?
+  timezone         String            @default("Africa/Lagos")
+  logoUrl          String?
+  createdAt        DateTime          @default(now())
+  sites            Site[]
+  users            User[]
+  buyers           Buyer[]
+  feedProducts     FeedProduct[]
+  configs          Config[]
+  notices          Notice[]
   messageTemplates MessageTemplate[]
-  vendors        Vendor[]
-  expenses       Expense[]
+  vendors          Vendor[]
+  expenses         Expense[]
 }
 
 model Site {
@@ -45,6 +45,7 @@ model Site {
   memos         Memo[]
   attendance    AttendanceLog[]
   expenses      Expense[]
+
   @@unique([farmId, code])
   @@index([farmId, active])
 }
@@ -55,23 +56,29 @@ model SiteAccess {
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   siteId String
   site   Site   @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
   @@unique([userId, siteId])
 }
 
 model Pond {
-  id            String         @id @default(cuid())
-  siteId        String
-  site          Site           @relation(fields: [siteId], references: [id])
-  code          String
-  lengthFt      Float
-  widthFt       Float
-  depthFt       Float
-  surfaceM2     Float
-  volumeM3      Float
-  batches       Batch[]
-  taskTemplates TaskTemplate[]
-  tasks         Task[]
-  expenses      Expense[]
+  id               String         @id @default(cuid())
+  siteId           String
+  site             Site           @relation(fields: [siteId], references: [id])
+  code             String
+  lengthFt         Float
+  widthFt          Float
+  depthFt          Float
+  surfaceM2        Float
+  volumeM3         Float
+  active           Boolean        @default(true)
+  monthlyRent      Float          @default(0)
+  monthlyPowerFlat Float          @default(0)
+  batches          Batch[]
+  taskTemplates    TaskTemplate[]
+  tasks            Task[]
+  expenses         Expense[]
+  bills            PondBill[]
+
   @@unique([siteId, code])
 }
 
@@ -82,31 +89,31 @@ enum Role {
 }
 
 model User {
-  id             String        @id @default(cuid())
+  id             String            @id @default(cuid())
   farmId         String
-  farm           Farm          @relation(fields: [farmId], references: [id])
+  farm           Farm              @relation(fields: [farmId], references: [id])
   siteId         String?
-  site           Site?         @relation(fields: [siteId], references: [id])
+  site           Site?             @relation(fields: [siteId], references: [id])
   name           String
-  phone          String        @unique
+  phone          String            @unique
   role           Role
   pinHash        String
-  mustChangePin  Boolean       @default(true)
+  mustChangePin  Boolean           @default(true)
   whatsappPhone  String?
-  whatsappOptIn  Boolean       @default(true)
-  active         Boolean       @default(true)
-  createdAt      DateTime      @default(now())
+  whatsappOptIn  Boolean           @default(true)
+  active         Boolean           @default(true)
+  createdAt      DateTime          @default(now())
   logs           DailyLog[]
   checks         GrowthCheck[]
   harvests       HarvestEvent[]
   payments       Payment[]
   messages       WhatsAppMessage[]
   siteAccess     SiteAccess[]
-  assignedTasks  Task[]        @relation("TaskAssignee")
-  completedTasks Task[]        @relation("TaskCompleter")
-  tasksCreated   Task[]        @relation("TaskCreator")
-  memosSent      Memo[]        @relation("MemoFrom")
-  memosReceived  Memo[]        @relation("MemoTo")
+  assignedTasks  Task[]            @relation("TaskAssignee")
+  completedTasks Task[]            @relation("TaskCompleter")
+  tasksCreated   Task[]            @relation("TaskCreator")
+  memosSent      Memo[]            @relation("MemoFrom")
+  memosReceived  Memo[]            @relation("MemoTo")
   attendance     AttendanceLog[]
   expenses       Expense[]
 }
@@ -124,11 +131,11 @@ model Batch {
   pond               Pond             @relation(fields: [pondId], references: [id])
   stockingDate       DateTime
   fingerlingsStocked Int
-  fishTransferredOut Int @default(0)
+  fishTransferredOut Int              @default(0)
   avgStartWeightG    Float
-  feedBrand          String
   feedProductId      String?
   feedProduct        FeedProduct?     @relation(fields: [feedProductId], references: [id])
+  feedBrand          String
   proteinPct         Float
   status             BatchStatus      @default(ACTIVE)
   closedAt           DateTime?
@@ -148,6 +155,8 @@ model Batch {
   onboarding         BatchOnboarding?
   transfersOut       BatchTransfer[]  @relation("TransfersOut")
   transfersIn        BatchTransfer[]  @relation("TransfersIn")
+  bills              PondBill[]
+
   @@index([pondId, status])
 }
 
@@ -179,6 +188,7 @@ model BatchTransfer {
   reason        String?
   recordedById  String
   createdAt     DateTime @default(now())
+
   @@index([fromBatchId])
   @@index([toBatchId])
 }
@@ -189,10 +199,10 @@ enum Meal {
 }
 
 model DailyLog {
-  id            String    @id @default(cuid())
+  id            String       @id @default(cuid())
   batchId       String
-  batch         Batch     @relation(fields: [batchId], references: [id], onDelete: Cascade)
-  date          DateTime  @db.Date
+  batch         Batch        @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  date          DateTime     @db.Date
   meal          Meal
   pelletSizeMm  Float
   feedTargetKg  Float
@@ -204,13 +214,14 @@ model DailyLog {
   tanMgL        Float?
   doMgL         Float?
   waterTempC    Float?
-  deaths        Int       @default(0)
+  deaths        Int          @default(0)
   notes         String?
   photoUrl      String?
   enteredById   String
-  enteredBy     User      @relation(fields: [enteredById], references: [id])
-  enteredAt     DateTime  @default(now())
+  enteredBy     User         @relation(fields: [enteredById], references: [id])
+  enteredAt     DateTime     @default(now())
   syncedAt      DateTime?
+
   @@unique([batchId, date, meal])
   @@index([batchId, date])
 }
@@ -228,6 +239,7 @@ model GrowthCheck {
   checkedById       String
   checkedBy         User     @relation(fields: [checkedById], references: [id])
   checkedAt         DateTime @default(now())
+
   @@unique([batchId, dayNumber])
 }
 
@@ -237,10 +249,10 @@ enum HarvestType {
 }
 
 model HarvestEvent {
-  id                    String         @id @default(cuid())
-  clientId              String?        @unique
+  id                    String        @id @default(cuid())
+  clientId              String?       @unique
   batchId               String
-  batch                 Batch          @relation(fields: [batchId], references: [id])
+  batch                 Batch         @relation(fields: [batchId], references: [id])
   date                  DateTime
   type                  HarvestType
   method                String?
@@ -248,18 +260,19 @@ model HarvestEvent {
   liveWeightKg          Float
   deliveredWeightKg     Float?
   avgWeightG            Float
-  harvestMortalityCount Int            @default(0)
-  cullWeightKg          Float          @default(0)
+  harvestMortalityCount Int           @default(0)
+  cullWeightKg          Float         @default(0)
   notes                 String?
   photoUrl              String?
   enteredById           String
-  enteredBy             User           @relation(fields: [enteredById], references: [id])
+  enteredBy             User          @relation(fields: [enteredById], references: [id])
   approvedById          String?
   approvedAt            DateTime?
   lines                 HarvestLine[]
   sales                 Sale[]
   costs                 HarvestCost[]
-  createdAt             DateTime       @default(now())
+  createdAt             DateTime      @default(now())
+
   @@index([batchId, date])
 }
 
@@ -284,13 +297,13 @@ model HarvestCost {
 }
 
 model Buyer {
-  id          String @id @default(cuid())
+  id          String  @id @default(cuid())
   farmId      String
-  farm        Farm   @relation(fields: [farmId], references: [id])
+  farm        Farm    @relation(fields: [farmId], references: [id])
   name        String
   phone       String?
   type        String
-  creditLimit Float  @default(0)
+  creditLimit Float   @default(0)
   active      Boolean @default(true)
   sales       Sale[]
 }
@@ -326,6 +339,7 @@ model Sale {
   lines            SaleLine[]
   payments         Payment[]
   createdAt        DateTime      @default(now())
+
   @@index([status, dueDate])
   @@index([buyerId])
 }
@@ -352,6 +366,7 @@ model Payment {
   recordedById String
   recordedBy   User     @relation(fields: [recordedById], references: [id])
   createdAt    DateTime @default(now())
+
   @@index([saleId])
 }
 
@@ -366,20 +381,65 @@ model CostRecord {
   createdAt DateTime @default(now())
 }
 
+model Expense {
+  id           String        @id @default(cuid())
+  farmId       String
+  farm         Farm          @relation(fields: [farmId], references: [id])
+  siteId       String?
+  site         Site?         @relation(fields: [siteId], references: [id])
+  pondId       String?
+  pond         Pond?         @relation(fields: [pondId], references: [id])
+  category     String
+  amount       Float
+  note         String?
+  date         DateTime
+  recordedById String
+  recordedBy   User          @relation(fields: [recordedById], references: [id])
+  createdAt    DateTime      @default(now())
+  status       ExpenseStatus @default(PENDING)
+  approvedById String?
+  approvedAt   DateTime?
+
+  @@index([farmId, date])
+}
+
+enum ExpenseStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model PondBill {
+  id        String   @id @default(cuid())
+  pondId    String
+  pond      Pond     @relation(fields: [pondId], references: [id])
+  batchId   String?
+  batch     Batch?   @relation(fields: [batchId], references: [id])
+  month     String
+  type      String
+  amount    Float
+  status    String   @default("PENDING")
+  dueDate   DateTime
+  createdAt DateTime @default(now())
+
+  @@unique([pondId, month, type])
+  @@index([month, status])
+}
+
 model FeedProduct {
-  id         String @id @default(cuid())
-  farmId     String
-  farm       Farm   @relation(fields: [farmId], references: [id])
-  name       String
-  brand      String @default("Generic")
-  proteinPct Float
-  kgPerBag   Float
-  costPerKg  Float
-  stockKg    Float  @default(0)
-  pelletSizeMm Float @default(0)
-  inputReceipts  InputReceipt[]
-  dailyLogs      DailyLog[]
-  batches        Batch[]
+  id            String         @id @default(cuid())
+  farmId        String
+  farm          Farm           @relation(fields: [farmId], references: [id])
+  name          String
+  brand         String         @default("Generic")
+  proteinPct    Float
+  kgPerBag      Float
+  costPerKg     Float
+  stockKg       Float          @default(0)
+  pelletSizeMm  Float          @default(0)
+  inputReceipts InputReceipt[]
+  dailyLogs     DailyLog[]
+  batches       Batch[]
 }
 
 enum VendorType {
@@ -408,6 +468,7 @@ model Vendor {
   active    Boolean        @default(true)
   createdAt DateTime       @default(now())
   inputs    InputReceipt[]
+
   @@index([farmId, type])
   @@index([siteId])
 }
@@ -458,8 +519,9 @@ model InputReceipt {
   source        String             @default("receipt")
   dueDate       DateTime?
   feedProductId String?
-  feedProduct   FeedProduct? @relation(fields: [feedProductId], references: [id])
+  feedProduct   FeedProduct?       @relation(fields: [feedProductId], references: [id])
   payments      InputPayment[]
+
   @@index([siteId, deliveryDate])
   @@index([batchId])
   @@index([vendorId])
@@ -475,6 +537,7 @@ model InputPayment {
   reference    String?
   recordedById String
   createdAt    DateTime     @default(now())
+
   @@index([inputId])
 }
 
@@ -524,39 +587,41 @@ model TaskTemplate {
   active        Boolean        @default(true)
   createdAt     DateTime       @default(now())
   tasks         Task[]
+
   @@index([siteId, active])
 }
 
 model Task {
-  id             String        @id @default(cuid())
-  templateId     String?
-  template       TaskTemplate? @relation(fields: [templateId], references: [id])
-  siteId         String
-  site           Site          @relation(fields: [siteId], references: [id])
-  pondId         String?
-  pond           Pond?         @relation(fields: [pondId], references: [id])
-  batchId        String?
-  batch          Batch?        @relation(fields: [batchId], references: [id])
-  title          String
-  description    String?
-  type           TaskType
-  dueAt          DateTime
-  assignedToId   String?
-  assignedTo     User?         @relation("TaskAssignee", fields: [assignedToId], references: [id])
-  status         TaskStatus    @default(PENDING)
-  completedAt    DateTime?
-  completedById  String?
-  completedBy    User?         @relation("TaskCompleter", fields: [completedById], references: [id])
-  notes          String?
-  photoUrl       String?
-  reminderSentAt DateTime?
-  createdAt      DateTime      @default(now())
-  createdById    String?
-  createdBy      User?         @relation("TaskCreator", fields: [createdById], references: [id])
-  updatedAt      DateTime      @updatedAt @default(now())
+  id              String        @id @default(cuid())
+  templateId      String?
+  template        TaskTemplate? @relation(fields: [templateId], references: [id])
+  siteId          String
+  site            Site          @relation(fields: [siteId], references: [id])
+  pondId          String?
+  pond            Pond?         @relation(fields: [pondId], references: [id])
+  batchId         String?
+  batch           Batch?        @relation(fields: [batchId], references: [id])
+  title           String
+  description     String?
+  type            TaskType
+  dueAt           DateTime
+  assignedToId    String?
+  assignedTo      User?         @relation("TaskAssignee", fields: [assignedToId], references: [id])
+  status          TaskStatus    @default(PENDING)
+  completedAt     DateTime?
+  completedById   String?
+  completedBy     User?         @relation("TaskCompleter", fields: [completedById], references: [id])
+  notes           String?
+  photoUrl        String?
+  reminderSentAt  DateTime?
+  createdAt       DateTime      @default(now())
+  createdById     String?
+  createdBy       User?         @relation("TaskCreator", fields: [createdById], references: [id])
+  updatedAt       DateTime      @default(now()) @updatedAt
   dependsOnTaskId String?
   dependsOn       Task?         @relation("TaskDependency", fields: [dependsOnTaskId], references: [id])
   dependentTasks  Task[]        @relation("TaskDependency")
+
   @@unique([templateId, dueAt])
   @@index([siteId, status, dueAt])
   @@index([assignedToId, status])
@@ -597,15 +662,15 @@ model Alert {
 }
 
 model BatchCloseOut {
-  id                  String   @id @default(cuid())
-  batchId             String   @unique
-  batch               Batch    @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  id                  String    @id @default(cuid())
+  batchId             String    @unique
+  batch               Batch     @relation(fields: [batchId], references: [id], onDelete: Cascade)
   closeDate           DateTime
   totalHarvestedKg    Float
   totalRevenue        Float
   totalCost           Float
   finalFcr            Float
-  wastageKg           Float   @default(0)
+  wastageKg           Float     @default(0)
   finalSurvivalPct    Float
   costPerKg           Float
   breakEvenPrice      Float
@@ -613,7 +678,7 @@ model BatchCloseOut {
   closedById          String
   approvedById        String?
   approvedAt          DateTime?
-  createdAt           DateTime @default(now())
+  createdAt           DateTime  @default(now())
 }
 
 model Config {
@@ -622,6 +687,7 @@ model Config {
   farm      Farm   @relation(fields: [farmId], references: [id])
   key       String
   valueJson Json
+
   @@unique([farmId, key])
 }
 
@@ -635,6 +701,7 @@ model AuditLog {
   userId     String?
   ip         String?
   createdAt  DateTime @default(now())
+
   @@index([entity, entityId])
 }
 
@@ -664,12 +731,13 @@ model WhatsAppMessage {
   status       WhatsAppStatus    @default(QUEUED)
   attempts     Int               @default(0)
   lastError    String?
-  providerId   String?        @unique
+  providerId   String?           @unique
   batchId      String?
   alertId      String?
   sentAt       DateTime?
   createdAt    DateTime          @default(now())
   nextRetryAt  DateTime          @default(now())
+
   @@index([status, nextRetryAt])
   @@index([toPhone, createdAt])
 }
@@ -679,6 +747,7 @@ model CronRun {
   job       String
   dateKey   String
   createdAt DateTime @default(now())
+
   @@unique([job, dateKey])
 }
 
@@ -689,6 +758,7 @@ model AlertDelivery {
   recipient String
   status    WhatsAppStatus
   createdAt DateTime       @default(now())
+
   @@unique([alertId, channel, recipient])
 }
 
@@ -721,6 +791,7 @@ model Notice {
   endsAt      DateTime?
   createdAt   DateTime   @default(now())
   createdById String
+
   @@index([farmId, type, active])
 }
 
@@ -734,61 +805,40 @@ model MessageTemplate {
   enabled   Boolean  @default(true)
   approved  Boolean  @default(false)
   updatedAt DateTime @updatedAt
+
   @@unique([farmId, key, channel])
 }
 
 model Memo {
-  id           String   @id @default(cuid())
-  fromUserId   String
-  fromUser     User     @relation("MemoFrom", fields: [fromUserId], references: [id])
-  toUserId     String?
-  toUser       User?    @relation("MemoTo", fields: [toUserId], references: [id])
-  siteId       String
-  site         Site     @relation(fields: [siteId], references: [id])
-  title        String
-  body         String
-  readAt       DateTime?
-  createdAt    DateTime @default(now())
+  id         String    @id @default(cuid())
+  fromUserId String
+  fromUser   User      @relation("MemoFrom", fields: [fromUserId], references: [id])
+  toUserId   String?
+  toUser     User?     @relation("MemoTo", fields: [toUserId], references: [id])
+  siteId     String
+  site       Site      @relation(fields: [siteId], references: [id])
+  title      String
+  body       String
+  readAt     DateTime?
+  createdAt  DateTime  @default(now())
+
   @@index([toUserId, readAt])
   @@index([fromUserId, createdAt])
 }
 
 model AttendanceLog {
-  id           String   @id @default(cuid())
+  id           String    @id @default(cuid())
   userId       String
-  user         User     @relation(fields: [userId], references: [id])
+  user         User      @relation(fields: [userId], references: [id])
   siteId       String
-  site         Site     @relation(fields: [siteId], references: [id])
-  date         DateTime @db.Date
+  site         Site      @relation(fields: [siteId], references: [id])
+  date         DateTime  @db.Date
   checkInAt    DateTime?
   checkOutAt   DateTime?
   notes        String?
   recordedById String
-  createdAt    DateTime @default(now())
+  createdAt    DateTime  @default(now())
+
   @@unique([userId, date])
   @@index([siteId, date])
-}
-
-model Expense {
-  id           String   @id @default(cuid())
-  farmId       String
-  farm         Farm     @relation(fields: [farmId], references: [id])
-  siteId       String?
-  pondId       String?
-  pond         Pond?    @relation(fields: [pondId], references: [id])
-  site         Site?    @relation(fields: [siteId], references: [id])
-  category     String
-  amount       Float
-  note         String?
-  date         DateTime
-  recordedById String
-  recordedBy   User     @relation(fields: [recordedById], references: [id])
-  createdAt    DateTime @default(now())
-  status       ExpenseStatus @default(APPROVED)
-  @@index([farmId, date])
-}
-enum ExpenseStatus {
-  PENDING
-  APPROVED
-  REJECTED
 }
