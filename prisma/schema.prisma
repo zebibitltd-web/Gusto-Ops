@@ -83,6 +83,7 @@ model Pond {
   rates         PondRate[]
 
   @@unique([siteId, code])
+  @@index([siteId])
 }
 
 model PondRate {
@@ -194,9 +195,9 @@ model BatchOnboarding {
 model BatchTransfer {
   id            String   @id @default(cuid())
   fromBatchId   String
-  fromBatch     Batch    @relation("TransfersOut", fields: [fromBatchId], references: [id], onDelete: Cascade)
+  fromBatch     Batch    @relation("TransfersOut", fields: [fromBatchId], references: [id], onDelete: Restrict)
   toBatchId     String
-  toBatch       Batch    @relation("TransfersIn", fields: [toBatchId], references: [id], onDelete: Cascade)
+  toBatch       Batch    @relation("TransfersIn", fields: [toBatchId], references: [id], onDelete: Restrict)
   transferDate  DateTime
   fishCount     Int
   totalWeightKg Float
@@ -240,6 +241,7 @@ model DailyLog {
 
   @@unique([batchId, date, meal])
   @@index([batchId, date])
+  @@index([batchId])
 }
 
 model GrowthCheck {
@@ -257,6 +259,7 @@ model GrowthCheck {
   checkedAt         DateTime @default(now())
 
   @@unique([batchId, dayNumber])
+  @@index([batchId])
 }
 
 enum HarvestType {
@@ -290,6 +293,7 @@ model HarvestEvent {
   createdAt             DateTime      @default(now())
 
   @@index([batchId, date])
+  @@index([batchId])
 }
 
 model HarvestLine {
@@ -322,6 +326,8 @@ model Buyer {
   creditLimit Float   @default(0)
   active      Boolean @default(true)
   sales       Sale[]
+
+  @@index([farmId])
 }
 
 enum SaleStatus {
@@ -346,7 +352,7 @@ model Sale {
 
   // Batch is now optional (Aggregated/Brokered sales don't have a batch)
   batchId String?
-  batch   Batch?  @relation(fields: [batchId], references: [id])
+  batch   Batch?  @relation(fields: [batchId], references: [id], onDelete: SetNull)
 
   harvestId String?
   harvest   HarvestEvent? @relation(fields: [harvestId], references: [id])
@@ -376,6 +382,8 @@ model Sale {
 
   @@index([status, dueDate])
   @@index([buyerId])
+  @@index([status])
+  @@index([batchId])
 }
 
 model SaleLine {
@@ -448,7 +456,7 @@ model PondBill {
   pondId    String
   pond      Pond     @relation(fields: [pondId], references: [id])
   batchId   String?
-  batch     Batch?   @relation(fields: [batchId], references: [id])
+  batch     Batch?   @relation(fields: [batchId], references: [id], onDelete: SetNull)
   month     String
   type      String
   amount    Float
@@ -474,6 +482,8 @@ model FeedProduct {
   inputReceipts InputReceipt[]
   dailyLogs     DailyLog[]
   batches       Batch[]
+
+  @@index([farmId])
 }
 
 enum VendorType {
@@ -505,6 +515,7 @@ model Vendor {
 
   @@index([farmId, type])
   @@index([siteId])
+  @@index([farmId])
 }
 
 enum InputItemType {
@@ -534,7 +545,7 @@ model InputReceipt {
   vendorId      String
   vendor        Vendor             @relation(fields: [vendorId], references: [id])
   batchId       String?
-  batch         Batch?             @relation(fields: [batchId], references: [id])
+  batch         Batch?             @relation(fields: [batchId], references: [id], onDelete: SetNull)
   itemType      InputItemType
   itemName      String
   quantity      Float
@@ -560,6 +571,7 @@ model InputReceipt {
   @@index([siteId, deliveryDate])
   @@index([batchId])
   @@index([vendorId])
+  @@index([siteId])
 }
 
 model InputPayment {
@@ -635,7 +647,7 @@ model Task {
   pondId          String?
   pond            Pond?         @relation(fields: [pondId], references: [id])
   batchId         String?
-  batch           Batch?        @relation(fields: [batchId], references: [id])
+  batch           Batch?        @relation(fields: [batchId], references: [id], onDelete: SetNull)
   title           String
   description     String?
   type            TaskType
@@ -661,6 +673,8 @@ model Task {
   @@index([siteId, status, dueAt])
   @@index([assignedToId, status])
   @@index([batchId, dueAt])
+  @@index([siteId])
+  @@index([status])
 }
 
 enum AlertType {
@@ -775,6 +789,7 @@ model WhatsAppMessage {
 
   @@index([status, nextRetryAt])
   @@index([toPhone, createdAt])
+  @@index([status])
 }
 
 model CronRun {
