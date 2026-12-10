@@ -9,12 +9,12 @@ export const runtime = 'nodejs';
 const schema = z.object({
   batchId: z.string(), date: z.string(), meal: z.enum(['AM', 'PM']),
   feedProductId: z.string().optional(),
-  feedActualKg: z.number().nonnegative().max(100),
+  feedActualKg: z.number().nonnegative().max(1000),
   ph: z.number().min(0).max(14).optional(),
   tanMgL: z.number().nonnegative().max(100).optional(),
   doMgL: z.number().nonnegative().max(30).optional(),
   flowHp: z.number().nonnegative().optional(),
-  deaths: z.number().int().nonnegative().max(10000).default(0),
+  deaths: z.number().int().nonnegative().max(50000).default(0),
   notes: z.string().max(500).optional(),
   photoUrl: z.string().url().startsWith("https://res.cloudinary.com/").optional(),
 });

@@ -81,12 +81,16 @@ export async function POST(req: Request) {
         .catch(() => null);
       if (existing) continue;
 
-      await prisma.whatsAppMessage.create({
-        data: {
-          direction: 'INBOUND', toPhone: from, kind: 'text', body: text,
-          status: 'DELIVERED', sentAt: new Date(), providerId: waId,
-        },
-      }).catch(() => {});
+      try {
+        await prisma.whatsAppMessage.create({
+          data: {
+            direction: 'INBOUND', toPhone: from, kind: 'text', body: text,
+            status: 'DELIVERED', sentAt: new Date(), providerId: waId,
+          },
+        });
+      } catch (e: any) {
+        if (e.code !== 'P2002') console.error('[webhook] DB error:', e);
+      }
 
       if (/^(hi|help)$/i.test(text.trim())) {
         await prisma.whatsAppMessage.create({
