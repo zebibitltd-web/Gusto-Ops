@@ -10,11 +10,10 @@ export function PondsClient({ sites }: { sites: any[] }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   
+  // Rate editing state
   const [editingRate, setEditingRate] = useState<{ pondId: string, type: 'RENT'|'POWER', currentRate?: number } | null>(null);
   const [rateAmount, setRateAmount] = useState('');
   const [rateDate, setRateDate] = useState(new Date().toISOString().slice(0,10));
-
-  const [expandedPond, setExpandedPond] = useState<string | null>(null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -45,94 +44,142 @@ export function PondsClient({ sites }: { sites: any[] }) {
   }
 
   return (
-    <div className="space-y-6">
-      <form onSubmit={handleSubmit} className="card p-5 space-y-3">
-        <h2 className="font-semibold text-slate-900">Add New Pond</h2>
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-          <select value={form.siteId} onChange={e => setForm({...form, siteId: e.target.value})} className="input">
-            {sites.map(s => <option key={s.id} value={s.id}>{s.code} - {s.name}</option>)}
-          </select>
-          <input required placeholder="Pond Code (e.g. P2)" value={form.code} onChange={e => setForm({...form, code: e.target.value})} className="input uppercase" />
-          <input required type="number" placeholder="Length (ft)" value={form.lengthFt} onChange={e => setForm({...form, lengthFt: e.target.value})} className="input" />
-          <input required type="number" placeholder="Width (ft)" value={form.widthFt} onChange={e => setForm({...form, widthFt: e.target.value})} className="input" />
-          <input required type="number" step="0.1" placeholder="Depth (ft)" value={form.depthFt} onChange={e => setForm({...form, depthFt: e.target.value})} className="input" />
-        </div>
-        <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Add Pond'}</button>
-        {msg && <p className="text-sm text-rose-600">{msg}</p>}
-      </form>
+    <div className="space-y-8">
+      {/* Add New Pond Form */}
+      <details className="card p-5 group [&_summary::-webkit-details-marker]:hidden">
+        <summary className="flex cursor-pointer items-center justify-between font-semibold text-slate-900">
+          <span>Add New Pond</span>
+          <span className="transition group-open:rotate-180">
+            <svg fill="none" height="24" shapeRendering="geometricPrecision" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" viewBox="0 0 24 24" width="24"><path d="M6 9l6 6 6-6"></path></svg>
+          </span>
+        </summary>
+        <form onSubmit={handleSubmit} className="mt-4 space-y-3 border-t border-slate-100 pt-4">
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+            <select value={form.siteId} onChange={e => setForm({...form, siteId: e.target.value})} className="input">
+              {sites.map(s => <option key={s.id} value={s.id}>{s.code} - {s.name}</option>)}
+            </select>
+            <input required placeholder="Pond Code (e.g. P2)" value={form.code} onChange={e => setForm({...form, code: e.target.value})} className="input uppercase" />
+            <input required type="number" placeholder="Length (ft)" value={form.lengthFt} onChange={e => setForm({...form, lengthFt: e.target.value})} className="input" />
+            <input required type="number" placeholder="Width (ft)" value={form.widthFt} onChange={e => setForm({...form, widthFt: e.target.value})} className="input" />
+            <input required type="number" step="0.1" placeholder="Depth (ft)" value={form.depthFt} onChange={e => setForm({...form, depthFt: e.target.value})} className="input" />
+          </div>
+          <div className="flex items-center gap-4">
+            <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Add Pond'}</button>
+            {msg && <p className="text-sm text-rose-600">{msg}</p>}
+          </div>
+        </form>
+      </details>
 
+      {/* Sites and Grids */}
       {sites.map(site => (
-        <div key={site.id} className="card overflow-hidden">
-          <div className="p-4 bg-slate-50 border-b border-slate-200">
-            <h3 className="font-semibold text-slate-900">{site.name} ({site.code})</h3>
-          </div>
-          
-          {/* DESKTOP TABLE */}
-          <div className="hidden md:block overflow-x-auto">
-            <div className="overflow-x-auto w-full"><table className="data-table">
-              <thead>
-                <tr>
-                  <th>Pond</th><th>Size</th><th>Status</th><th>Current Batch</th>
-                  <th className="text-right">Rent</th><th className="text-right">Power</th>
-                  <th className="text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {site.ponds.map((p: any) => {
-                  const rentRate = p.rates.find((r: any) => r.type === 'RENT');
-                  const powerRate = p.rates.find((r: any) => r.type === 'POWER');
-                  return (
-                    <tr key={p.id}>
-                      <td className="font-bold">{p.code}</td>
-                      <td className="text-xs">{p.lengthFt}x{p.widthFt}x{p.depthFt} ft</td>
-                      <td><span className={`badge ${p.batches.length > 0 ? 'badge-warning' : p.status === 'RESTING' ? 'badge-info' : 'badge-success'}`}>{p.status}</span></td>
-                      <td>{p.batches[0] ? <span className="text-xs font-medium">{p.batches[0].cohortCode || 'Active'}</span> : '—'}</td>
-                      <td className="text-right">{rentRate ? `₦${rentRate.amount.toLocaleString()}` : '—'}</td>
-                      <td className="text-right">{powerRate ? `₦${powerRate.amount.toLocaleString()}` : '—'}</td>
-                      <td className="text-right space-x-2">
-                        <button onClick={() => { setEditingRate({ pondId: p.id, type: 'RENT', currentRate: rentRate?.amount }); setRateAmount(rentRate?.amount || ''); }} className="text-xs text-sky-600 hover:underline">Set Rent</button>
-                        <button onClick={() => { setEditingRate({ pondId: p.id, type: 'POWER', currentRate: powerRate?.amount }); setRateAmount(powerRate?.amount || ''); }} className="text-xs text-sky-600 hover:underline">Set Power</button>
-                        {p.status === 'RESTING' && <button onClick={() => handleForceActive(p.id)} className="text-xs text-amber-600 hover:underline">Force Active</button>}
-                        {p.batches.length === 0 && p.status !== 'RESTING' && <button onClick={async () => { if(confirm('Delete?')) { await deletePond(p.id); router.refresh(); } }} className="text-xs text-rose-600 hover:underline">Delete</button>}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table></div>
+        <div key={site.id} className="space-y-4">
+          <div className="flex items-center gap-3">
+            <h2 className="text-xl font-bold text-slate-900">{site.name}</h2>
+            <span className="bg-slate-100 text-slate-600 text-xs px-2 py-1 rounded-md font-medium uppercase tracking-wider">{site.code}</span>
           </div>
 
-          {/* MOBILE LIST */}
-          <div className="md:hidden divide-y divide-slate-100">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
             {site.ponds.map((p: any) => {
+              const activeBatch = p.batches[0];
+              const isActive = !!activeBatch;
+              const isResting = p.status === 'RESTING';
+              
               const rentRate = p.rates.find((r: any) => r.type === 'RENT');
               const powerRate = p.rates.find((r: any) => r.type === 'POWER');
-              const isExpanded = expandedPond === p.id;
+
+              // Calculate batch age (assuming stockingDate exists on the batch)
+              let dayNum = 0;
+              let targetDays = 133;
+              let progressPct = 0;
+              if (activeBatch && activeBatch.stockingDate) {
+                const start = new Date(activeBatch.stockingDate).getTime();
+                const now = new Date().getTime();
+                dayNum = Math.max(1, Math.floor((now - start) / (1000 * 60 * 60 * 24)) + 1);
+                progressPct = Math.min(100, (dayNum / targetDays) * 100);
+              }
+
+              // Color-coded top border
+              let borderColor = 'bg-slate-300'; // Empty
+              if (isActive) borderColor = 'bg-emerald-500';
+              else if (isResting) borderColor = 'bg-sky-500';
+
               return (
-                <div key={p.id} className="bg-white">
-                  <div className="p-4 flex items-center justify-between cursor-pointer" onClick={() => setExpandedPond(isExpanded ? null : p.id)}>
-                    <div>
-                      <div className="font-bold text-slate-900">{p.code}</div>
-                      <div className="text-xs text-slate-500">{p.lengthFt}x{p.widthFt}x{p.depthFt} ft</div>
+                <div key={p.id} className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden flex flex-col transition-all hover:shadow-md">
+                  <div className={`h-1.5 w-full ${borderColor}`}></div>
+                  
+                  <div className="p-5 flex-1 flex flex-col">
+                    {/* Header */}
+                    <div className="flex justify-between items-start mb-2">
+                      <div>
+                        <h3 className="text-xl font-bold text-slate-900">{p.code}</h3>
+                        <p className="text-xs text-slate-500">{p.lengthFt}x{p.widthFt}x{p.depthFt} ft</p>
+                      </div>
+                      <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
+                        isActive ? 'bg-emerald-100 text-emerald-800' : 
+                        isResting ? 'bg-sky-100 text-sky-800' : 
+                        'bg-slate-100 text-slate-600'
+                      }`}>
+                        {p.status}
+                      </span>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <span className={`badge ${p.batches.length > 0 ? 'badge-warning' : p.status === 'RESTING' ? 'badge-info' : 'badge-success'}`}>{p.status}</span>
-                      <svg className={`w-4 h-4 text-slate-400 transition-transform ${isExpanded ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
+
+                    {/* Cohort & Progress */}
+                    <div className="mt-4 mb-5 flex-1">
+                      {activeBatch ? (
+                        <div className="space-y-2">
+                          <div className="flex justify-between text-sm">
+                            <span className="text-slate-500">Cohort</span>
+                            <span className="font-semibold text-slate-900">{activeBatch.cohortCode || 'Active'}</span>
+                          </div>
+                          <div>
+                            <div className="flex justify-between text-xs text-slate-500 mb-1">
+                              <span>Day {dayNum}</span>
+                              <span>{targetDays} days</span>
+                            </div>
+                            <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+                              <div className="bg-emerald-500 h-2 rounded-full" style={{ width: `${progressPct}%` }}></div>
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="h-full flex items-center justify-center text-sm text-slate-400 italic py-2">
+                          {isResting ? 'Pond is resting' : 'Pond is empty'}
+                        </div>
+                      )}
                     </div>
-                  </div>
-                  {isExpanded && (
-                    <div className="px-4 pb-4 space-y-3 bg-slate-50 border-t border-slate-100 pt-3">
-                      <div className="flex justify-between text-xs text-slate-600"><span>Current Cohort:</span> <strong>{p.batches[0]?.cohortCode || 'Empty'}</strong></div>
-                      <div className="flex justify-between text-xs text-slate-600"><span>Rent:</span> <strong>{rentRate ? `₦${rentRate.amount.toLocaleString()}` : 'Not Set'}</strong></div>
-                      <div className="flex justify-between text-xs text-slate-600"><span>Power:</span> <strong>{powerRate ? `₦${powerRate.amount.toLocaleString()}` : 'Not Set'}</strong></div>
-                      <div className="flex gap-3 pt-2 border-t border-slate-200">
-                        <button onClick={() => { setEditingRate({ pondId: p.id, type: 'RENT' }); setRateAmount(rentRate?.amount || ''); }} className="text-xs text-sky-600 font-medium">Set Rent</button>
-                        <button onClick={() => { setEditingRate({ pondId: p.id, type: 'POWER' }); setRateAmount(powerRate?.amount || ''); }} className="text-xs text-sky-600 font-medium">Set Power</button>
-                        {p.status === 'RESTING' && <button onClick={() => handleForceActive(p.id)} className="text-xs text-amber-600 font-medium">Force Active</button>}
-                        {p.batches.length === 0 && p.status !== 'RESTING' && <button onClick={async () => { if(confirm('Delete?')) { await deletePond(p.id); router.refresh(); } }} className="text-xs text-rose-600 font-medium">Delete</button>}
+
+                    {/* Rates */}
+                    <div className="grid grid-cols-2 gap-2 text-xs border-t border-slate-100 pt-4 mb-4">
+                      <div>
+                        <span className="text-slate-500 block mb-0.5">Rent</span>
+                        <span className="font-medium text-slate-900">{rentRate ? `₦${rentRate.amount.toLocaleString()}` : '—'}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block mb-0.5">Power</span>
+                        <span className="font-medium text-slate-900">{powerRate ? `₦${powerRate.amount.toLocaleString()}` : '—'}</span>
                       </div>
                     </div>
-                  )}
+                  </div>
+
+                  {/* Actions */}
+                  <div className="bg-slate-50 border-t border-slate-200 p-3 flex flex-wrap gap-2">
+                    {activeBatch ? (
+                      <>
+                        <button onClick={() => router.push(`/logs?batchId=${activeBatch.id}`)} className="flex-1 bg-white border border-slate-300 text-slate-700 px-3 py-1.5 rounded-md text-xs font-medium hover:bg-slate-100 shadow-sm text-center">Log Feed</button>
+                        <button onClick={() => router.push(`/batches/${activeBatch.id}`)} className="flex-1 bg-white border border-slate-300 text-slate-700 px-3 py-1.5 rounded-md text-xs font-medium hover:bg-slate-100 shadow-sm text-center">Weigh</button>
+                      </>
+                    ) : (
+                      <button onClick={() => router.push(`/batches/new?pondId=${p.id}`)} className="flex-1 bg-teal-600 text-white px-3 py-1.5 rounded-md text-xs font-medium hover:bg-teal-700 shadow-sm text-center">Stock Pond</button>
+                    )}
+                    
+                    <button onClick={() => { setEditingRate({ pondId: p.id, type: 'RENT' }); setRateAmount(rentRate?.amount || ''); }} className="bg-white border border-slate-300 text-slate-700 px-3 py-1.5 rounded-md text-xs font-medium hover:bg-slate-100 shadow-sm" title="Edit Rates">₦</button>
+                    
+                    {isResting && <button onClick={() => handleForceActive(p.id)} className="bg-amber-100 text-amber-800 px-3 py-1.5 rounded-md text-xs font-medium hover:bg-amber-200 shadow-sm" title="Force Active">Override</button>}
+                    
+                    {!isActive && !isResting && (
+                      <button onClick={async () => { if(confirm('Delete this pond?')) { await deletePond(p.id); router.refresh(); } }} className="bg-rose-50 text-rose-600 px-3 py-1.5 rounded-md text-xs font-medium hover:bg-rose-100 shadow-sm border border-rose-200" title="Delete">Delete</button>
+                    )}
+                  </div>
                 </div>
               );
             })}
@@ -140,6 +187,7 @@ export function PondsClient({ sites }: { sites: any[] }) {
         </div>
       ))}
 
+      {/* Edit Rate Dialog */}
       <Dialog isOpen={!!editingRate} onClose={() => setEditingRate(null)} title={`Set ${editingRate?.type} Rate`}>
         <form onSubmit={handleSaveRate} className="space-y-4">
           <div><label className="label">Amount (₦)</label><input required type="number" value={rateAmount} onChange={e => setRateAmount(e.target.value)} className="input" placeholder="e.g. 50000" /></div>
