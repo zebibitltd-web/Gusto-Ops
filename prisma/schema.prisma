@@ -888,6 +888,7 @@ model MemoMessage {
   body       String
   readBy     String[]   @default([]) // Array of User IDs who read this message
   createdAt  DateTime   @default(now())
+  reactions  Json?      @default("{}") // e.g. { "👍": ["userId1"], "✅": ["userId2"] }
 
   @@index([threadId, createdAt])
 }

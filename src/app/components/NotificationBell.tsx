@@ -10,7 +10,7 @@ export function NotificationBell() {
 
   useEffect(() => {
     getNotifications().then(setData);
-    const interval = setInterval(() => getNotifications().then(setData), 60000); // Poll every 60s
+    const interval = setInterval(() => getNotifications().then(setData), 15000); // Poll every 15s
     function handleClickOutside(event: MouseEvent) { if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false); }
     document.addEventListener("mousedown", handleClickOutside);
     return () => { clearInterval(interval); document.removeEventListener("mousedown", handleClickOutside); };

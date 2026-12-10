@@ -99,6 +99,7 @@ export async function sendMemoMessage(input: { threadId: string, body: string })
       })
     ]);
     
+	revalidatePath('/', 'layout'); // Forces the notification bell to re-fetch
     revalidatePath('/memos');
     return ok({ id: input.threadId });
   } catch (e) { 
@@ -137,4 +138,26 @@ export async function markThreadRead(threadId: string): Promise<ActionResult<{ o
   } catch (e) { 
     return err('db_error', 'Internal error'); 
   }
+}
+
+export async function toggleMemoReaction(messageId: string, emoji: string): Promise<ActionResult<{ ok: true }>> {
+  const scope = await getSessionScope();
+  if (!scope) return err('unauthorized', 'Sign in');
+
+  const msg = await prisma.memoMessage.findUnique({ 
+    where: { id: messageId }, include: { thread: { select: { farmId: true } } } 
+  });
+  if (!msg || msg.thread.farmId !== scope.farmId) return err('not_found', 'Message not found');
+
+  const currentReactions = (msg.reactions as Record<string, string[]>) || {};
+  const users = currentReactions[emoji] || [];
+  
+  if (users.includes(scope.userId)) {
+    currentReactions[emoji] = users.filter((id: string) => id !== scope.userId);
+  } else {
+    currentReactions[emoji] = [...users, scope.userId];
+  }
+
+  await prisma.memoMessage.update({ where: { id: messageId }, data: { reactions: currentReactions } });
+  return ok({ ok: true });
 }

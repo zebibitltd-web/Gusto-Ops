@@ -2,40 +2,34 @@
 import { useRouter } from 'next/navigation';
 import { EmptyState } from '@/app/components/EmptyState';
 import { useState, useTransition } from 'react';
-import { createMemoThread, sendMemoMessage, markThreadRead, getThreadMessages } from '@/app/actions/memos';
+import { createMemoThread, sendMemoMessage, markThreadRead, getThreadMessages, toggleMemoReaction } from '@/app/actions/memos';
 
 type Site = { id: string; name: string };
 type Thread = {
-  id: string;
-  title: string;
-  targetRole: string;
-  updatedAt: Date;
+  id: string; title: string; targetRole: string; updatedAt: Date; createdById: string;
   messages: { body: string; createdAt: Date; fromUser: { name: string } }[];
 };
-type Message = { id: string; body: string; createdAt: Date; fromUser: { name: string } };
+type Message = { id: string; body: string; createdAt: Date; fromUser: { name: string }, reactions?: Record<string, string[]> };
 
 export function MemoClient({ 
-  initialThreads, 
-  currentUserId, 
-  sites, 
-  role 
+  initialThreads, currentUserId, sites, role 
 }: { 
-  initialThreads: Thread[]; 
-  currentUserId: string; 
-  sites: Site[]; 
-  role: string; 
+  initialThreads: Thread[]; currentUserId: string; sites: Site[]; role: string; 
 }) {
-  const [threads, setThreads] = useState(initialThreads);
+  const [tab, setTab] = useState<'inbox' | 'sent'>('inbox');
   const [selectedThread, setSelectedThread] = useState<Thread | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [isComposeOpen, setIsComposeOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
   const router = useRouter();
 
-  // Compose form state
   const [title, setTitle] = useState('');
   const [targetRole, setTargetRole] = useState('ALL');
   const [body, setBody] = useState('');
+
+  const displayThreads = initialThreads.filter(t => 
+    tab === 'inbox' ? t.createdById !== currentUserId : t.createdById === currentUserId
+  );
 
   async function handleOpenThread(thread: Thread) {
     setSelectedThread(thread);
@@ -43,8 +37,8 @@ export function MemoClient({
       const res = await getThreadMessages(thread.id);
       if (res.ok && res.data) {
         setMessages(res.data);
-        // Mark as read silently
         markThreadRead(thread.id);
+        router.refresh(); // Clear bell count
       }
     });
   }
@@ -54,12 +48,9 @@ export function MemoClient({
     startTransition(async () => {
       const res = await createMemoThread({ title, targetRole, firstMessage: body });
       if (res.ok) {
-        setIsComposeOpen(false);
-        setTitle(''); setBody('');
-        router.refresh(); // Replaces window.location.reload()
-      } else {
-        alert(res.message || 'Failed to create');
-      }
+        setIsComposeOpen(false); setTitle(''); setBody('');
+        router.refresh();
+      } else alert(res.message || 'Failed to create');
     });
   }
 
@@ -76,116 +67,117 @@ export function MemoClient({
     });
   }
 
-  // --- RENDER THREAD VIEW ---
+  async function handleReact(msgId: string, emoji: string) {
+    // Optimistic UI update
+    setMessages(prev => prev.map(m => {
+      if (m.id !== msgId) return m;
+      const reactions = { ...(m.reactions || {}) };
+      const users = reactions[emoji] || [];
+      if (users.includes(currentUserId)) {
+        reactions[emoji] = users.filter(id => id !== currentUserId);
+      } else {
+        reactions[emoji] = [...users, currentUserId];
+      }
+      return { ...m, reactions };
+    }));
+    await toggleMemoReaction(msgId, emoji);
+  }
+
   if (selectedThread) {
     return (
-      <div className="flex flex-col h-full bg-white rounded-lg shadow">
-        <div className="p-4 border-b flex justify-between items-center bg-gray-50">
+      <div className="flex flex-col h-[calc(100vh-6rem)] bg-white rounded-xl shadow-sm border border-slate-200">
+        <div className="p-4 border-b flex justify-between items-center bg-slate-50 rounded-t-xl">
           <div>
-            <h2 className="text-lg font-bold">{selectedThread.title}</h2>
-            <p className="text-sm text-gray-500">Target: {selectedThread.targetRole}</p>
+            <h2 className="text-lg font-bold text-slate-900">{selectedThread.title}</h2>
+            <p className="text-xs text-slate-500 font-medium mt-0.5">Target: {selectedThread.targetRole}</p>
           </div>
-          <button onClick={() => setSelectedThread(null)} className="text-gray-500 hover:text-gray-800 font-semibold text-sm">
-            ← Back to Memos
-          </button>
+          <button onClick={() => setSelectedThread(null)} className="text-slate-500 hover:text-slate-800 font-semibold text-sm px-3 py-1.5 hover:bg-slate-200 rounded-md transition-colors">← Back</button>
         </div>
         
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        <div className="flex-1 overflow-y-auto p-4 space-y-6 bg-slate-50/50">
           {messages.map((m) => (
             <div key={m.id} className={`flex flex-col ${m.fromUser.name === 'You' ? 'items-end' : 'items-start'}`}>
-              <span className="text-xs text-gray-500 mb-1">{m.fromUser.name} • {new Date(m.createdAt).toLocaleString()}</span>
-              <div className="bg-gray-100 p-3 rounded-lg max-w-[80%] text-sm text-gray-800">
-                {m.body}
+              <span className="text-[11px] font-medium text-slate-500 mb-1 px-1">{m.fromUser.name} • {new Date(m.createdAt).toLocaleString('en-GB', { hour: '2-digit', minute:'2-digit', day: 'numeric', month:'short' })}</span>
+              <div className="relative group max-w-[85%]">
+                <div className={`p-3.5 rounded-2xl text-sm whitespace-pre-wrap ${m.fromUser.name === 'You' ? 'bg-teal-600 text-white rounded-tr-sm' : 'bg-white border border-slate-200 text-slate-800 rounded-tl-sm shadow-sm'}`}>
+                  {m.body}
+                </div>
+                {/* Reactions Bar */}
+                <div className={`flex gap-1 mt-1 ${m.fromUser.name === 'You' ? 'justify-end' : 'justify-start'}`}>
+                  {Object.entries(m.reactions || {}).map(([emoji, users]) => {
+                    if (!users || users.length === 0) return null;
+                    const hasReacted = users.includes(currentUserId);
+                    return (
+                      <button key={emoji} onClick={() => handleReact(m.id, emoji)} className={`text-xs px-1.5 py-0.5 rounded-full border ${hasReacted ? 'bg-teal-50 border-teal-200 text-teal-700' : 'bg-white border-slate-200 text-slate-500'}`}>
+                        {emoji} {users.length}
+                      </button>
+                    );
+                  })}
+                  <div className="opacity-0 group-hover:opacity-100 transition-opacity flex gap-1 bg-white border border-slate-200 rounded-full px-1.5 py-0.5 shadow-sm">
+                    {['👍', '✅', '⚠️'].map(e => <button key={e} onClick={() => handleReact(m.id, e)} className="text-xs hover:scale-125 transition-transform">{e}</button>)}
+                  </div>
+                </div>
               </div>
             </div>
           ))}
         </div>
 
-        <form onSubmit={handleReply} className="p-4 border-t flex gap-2 bg-gray-50">
-          <input 
-            type="text" 
-            value={body} 
-            onChange={e => setBody(e.target.value)} 
-            placeholder="Type a reply..." 
-            className="flex-1 border rounded-md px-3 py-2 text-sm"
-            disabled={isPending}
+        <form onSubmit={handleReply} className="p-4 border-t bg-white rounded-b-xl flex gap-3">
+          <textarea 
+            value={body} onChange={e => setBody(e.target.value)} placeholder="Write a reply..." 
+            className="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-teal-500 focus:border-teal-500 outline-none resize-none" rows={2} disabled={isPending}
           />
-          <button type="submit" disabled={isPending || !body.trim()} className="bg-teal-600 text-white px-4 py-2 rounded-md text-sm font-medium hover:bg-teal-700 disabled:opacity-50">
-            Send
-          </button>
+          <button type="submit" disabled={isPending || !body.trim()} className="bg-teal-600 text-white px-5 py-2 rounded-lg text-sm font-medium hover:bg-teal-700 disabled:opacity-50 self-end shadow-sm">Reply</button>
         </form>
       </div>
     );
   }
 
-  // --- RENDER LIST VIEW ---
   return (
     <div className="h-full flex flex-col">
       <div className="flex justify-between items-center mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Memos</h1>
-          <p className="text-sm text-gray-500">Internal notes and requests</p>
+          <h1 className="text-2xl font-bold text-slate-900">Memos</h1>
+          <p className="text-sm text-slate-500">Internal notes and requests</p>
         </div>
-        <button onClick={() => setIsComposeOpen(true)} className="bg-teal-600 text-white px-4 py-2 rounded-md text-sm font-medium hover:bg-teal-700">
-          + New Memo
-        </button>
+        <button onClick={() => setIsComposeOpen(true)} className="bg-teal-600 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-teal-700 shadow-sm transition-colors">+ Compose</button>
       </div>
 
-      {/* Compose Modal */}
+      <div className="flex gap-1 border-b border-slate-200 mb-4">
+        <button onClick={() => setTab('inbox')} className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${tab === 'inbox' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>Inbox</button>
+        <button onClick={() => setTab('sent')} className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${tab === 'sent' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>Sent</button>
+      </div>
+
       {isComposeOpen && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-lg p-6 w-full max-w-md shadow-xl">
-            <h2 className="text-xl font-bold mb-4">New Memo</h2>
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl p-6 w-full max-w-lg shadow-2xl animate-fade-in">
+            <h2 className="text-xl font-bold text-slate-900 mb-4">New Memo</h2>
             <form onSubmit={handleCreate} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium mb-1">Title</label>
-                <input type="text" required value={title} onChange={e => setTitle(e.target.value)} className="w-full border rounded-md px-3 py-2 text-sm" />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">Send To</label>
-                <select value={targetRole} onChange={e => setTargetRole(e.target.value)} className="w-full border rounded-md px-3 py-2 text-sm">
-                  <option value="ALL">All Staff</option>
-                  <option value="OWNER">Owners Only</option>
-                  <option value="MANAGER">Managers Only</option>
-                  <option value="FARM_HAND">Farm Hands Only</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">Message</label>
-                <textarea required rows={4} value={body} onChange={e => setBody(e.target.value)} className="w-full border rounded-md px-3 py-2 text-sm" />
-              </div>
+              <div><label className="label">Subject</label><input type="text" required value={title} onChange={e => setTitle(e.target.value)} className="input" placeholder="E.g., Shift Handover Notes" /></div>
+              <div><label className="label">Send To</label><select value={targetRole} onChange={e => setTargetRole(e.target.value)} className="input"><option value="ALL">All Staff</option><option value="OWNER">Owners</option><option value="MANAGER">Managers</option><option value="FARM_HAND">Farm Hands</option></select></div>
+              <div><label className="label">Message</label><textarea required rows={5} value={body} onChange={e => setBody(e.target.value)} className="input resize-none" placeholder="Type your message..." /></div>
               <div className="flex justify-end gap-2 mt-6">
-                <button type="button" onClick={() => setIsComposeOpen(false)} className="px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 rounded-md">Cancel</button>
-                <button type="submit" disabled={isPending} className="bg-teal-600 text-white px-4 py-2 rounded-md text-sm font-medium hover:bg-teal-700 disabled:opacity-50">Send Memo</button>
+                <button type="button" onClick={() => setIsComposeOpen(false)} className="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-lg">Cancel</button>
+                <button type="submit" disabled={isPending} className="bg-teal-600 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-teal-700 disabled:opacity-50">Send Memo</button>
               </div>
             </form>
           </div>
         </div>
       )}
 
-      {/* List */}
-      <div className="flex-1 bg-white rounded-lg shadow overflow-hidden">
-        
-{threads.length === 0 ? (
-          <div className="h-full flex items-center justify-center text-gray-500 text-sm">
-            No memos yet.
-          </div>
+      <div className="flex-1 bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+        {displayThreads.length === 0 ? (
+          <div className="h-full flex items-center justify-center p-8"><EmptyState title={tab === 'inbox' ? 'Inbox is empty' : 'No sent memos'} message={tab === 'inbox' ? 'Memos sent to you will appear here.' : 'Memos you send will appear here.'} icon="✉️" /></div>
         ) : (
-
-
-          <ul className="divide-y divide-gray-100">
-            {threads.map(t => (
-              <li key={t.id} onClick={() => handleOpenThread(t)} className="p-4 hover:bg-gray-50 cursor-pointer transition-colors">
+          <ul className="divide-y divide-slate-100">
+            {displayThreads.map(t => (
+              <li key={t.id} onClick={() => handleOpenThread(t)} className="p-4 hover:bg-slate-50 cursor-pointer transition-colors">
                 <div className="flex justify-between items-start mb-1">
-                  <h3 className="font-semibold text-gray-900 text-sm">{t.title}</h3>
-                  <span className="text-xs text-gray-400">{new Date(t.updatedAt).toLocaleDateString()}</span>
+                  <h3 className="font-semibold text-slate-900 text-sm">{t.title}</h3>
+                  <span className="text-xs text-slate-400">{new Date(t.updatedAt).toLocaleDateString()}</span>
                 </div>
-                <p className="text-sm text-gray-500 line-clamp-1">
-                  {t.messages[0]?.fromUser.name}: {t.messages[0]?.body}
-                </p>
-                <span className="inline-block mt-2 bg-teal-50 text-teal-700 text-xs px-2 py-0.5 rounded-full font-medium">
-                  {t.targetRole === 'ALL' ? 'All Staff' : t.targetRole}
-                </span>
+                <p className="text-sm text-slate-500 line-clamp-1">{t.messages[0]?.fromUser.name}: {t.messages[0]?.body}</p>
+                <span className="inline-block mt-2 bg-slate-100 text-slate-600 text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-md font-bold">{t.targetRole === 'ALL' ? 'All Staff' : t.targetRole}</span>
               </li>
             ))}
           </ul>
