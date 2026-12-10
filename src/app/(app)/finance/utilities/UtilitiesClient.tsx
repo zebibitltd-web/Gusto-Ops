@@ -1,5 +1,5 @@
-import { EmptyState } from '@/app/components/EmptyState';
 'use client';
+import { EmptyState } from '@/app/components/EmptyState';
 import { useState } from 'react';
 import { generateMonthlyBills, logSharedUtility, markBillPaid } from '@/app/actions/utilities';
 import { useRouter } from 'next/navigation';
