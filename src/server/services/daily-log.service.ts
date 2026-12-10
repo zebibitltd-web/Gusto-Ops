@@ -23,11 +23,12 @@ export async function submitLog(input: LogInput, userId: string, siteIds: string
   const day = baseline.dayNumber;
   const plan = plannedFeedForDay(day);
   const feedTarget = input.meal === 'AM' ? plan.amKg : plan.pmKg;
+  const safeDate = new Date(`${input.date}T12:00:00.000Z`);
 
   const log = await prisma.$transaction(async (tx) => {
     // FIX H2-R2: Read existing log INSIDE the transaction to prevent race conditions
     const existing = await tx.dailyLog.findUnique({
-      where: { batchId_date_meal: { batchId: input.batchId, date: new Date(input.date), meal: input.meal } },
+      where: { batchId_date_meal: { batchId: input.batchId, date: safeDate, meal: input.meal } },
       select: { deaths: true, feedActualKg: true, feedProductId: true },
     });
     const priorDeaths = existing?.deaths ?? 0;
@@ -36,9 +37,9 @@ export async function submitLog(input: LogInput, userId: string, siteIds: string
     const survivorsAfterToday = Math.max(baseline.survivors - deathDelta, 0);
 
     const l = await tx.dailyLog.upsert({
-      where: { batchId_date_meal: { batchId: input.batchId, date: new Date(input.date), meal: input.meal } },
+      where: { batchId_date_meal: { batchId: input.batchId, date: safeDate, meal: input.meal } },
       create: {
-        batchId: input.batchId, date: new Date(input.date), meal: input.meal,
+        batchId: input.batchId, date: safeDate, meal: input.meal,
         pelletSizeMm: plan.pelletMm, feedTargetKg: feedTarget, feedActualKg: input.feedActualKg,
         feedProductId: input.feedProductId ?? null, ph: input.ph ?? null, tanMgL: input.tanMgL ?? null,
         doMgL: input.doMgL ?? null, flowHp: input.flowHp ?? null, deaths: input.deaths,

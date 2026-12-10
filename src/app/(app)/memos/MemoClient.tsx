@@ -1,4 +1,5 @@
 'use client';
+import { useRouter } from 'next/navigation';
 
 import { useState, useTransition } from 'react';
 import { createMemoThread, sendMemoMessage, markThreadRead, getThreadMessages } from '@/app/actions/memos';
@@ -29,6 +30,7 @@ export function MemoClient({
   const [messages, setMessages] = useState<Message[]>([]);
   const [isComposeOpen, setIsComposeOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
+  const router = useRouter();
 
   // Compose form state
   const [title, setTitle] = useState('');
@@ -54,7 +56,7 @@ export function MemoClient({
       if (res.ok) {
         setIsComposeOpen(false);
         setTitle(''); setBody('');
-        window.location.reload(); // Quickest way to refresh the server component data
+        router.refresh(); // Replaces window.location.reload()
       } else {
         alert(res.message || 'Failed to create');
       }
