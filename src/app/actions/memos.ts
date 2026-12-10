@@ -1,4 +1,5 @@
 'use server';
+
 import { z } from 'zod';
 import { getSessionScope } from '@/lib/sites';
 import { prisma } from '@/lib/prisma';
@@ -38,20 +39,51 @@ export async function createMemoThread(input: unknown): Promise<ActionResult<{ i
         }
       }
     });
+    
     await audit('MemoThread', thread.id, 'create', scope.userId, null, null);
     revalidatePath('/memos');
     return ok({ id: thread.id });
-  } catch (e) { return err('db_error', 'Internal error'); }
+  } catch (e) { 
+    return err('db_error', 'Internal error'); 
+  }
+}
+
+export async function getThreadMessages(threadId: string): Promise<ActionResult<any[]>> {
+  const scope = await getSessionScope();
+  if (!scope) return err('unauthorized', 'Sign in');
+
+  try {
+    const thread = await prisma.memoThread.findUnique({ where: { id: threadId } });
+    if (!thread || thread.farmId !== scope.farmId) return err('not_found', 'Thread not found');
+
+    const messages = await prisma.memoMessage.findMany({
+      where: { threadId },
+      orderBy: { createdAt: 'asc' },
+      include: { 
+        fromUser: { select: { name: true } } 
+      }
+    });
+
+    return ok(messages);
+  } catch (e) {
+    return err('db_error', 'Failed to fetch messages');
+  }
 }
 
 export async function sendMemoMessage(input: { threadId: string, body: string }): Promise<ActionResult<{ id: string }>> {
   const scope = await getSessionScope();
   if (!scope) return err('unauthorized', 'Sign in');
 
-  const thread = await prisma.memoThread.findUnique({ where: { id: input.threadId } });
-  if (!thread || thread.farmId !== scope.farmId) return err('not_found', 'Thread not found');
-
   try {
+    const thread = await prisma.memoThread.findUnique({ where: { id: input.threadId } });
+    if (!thread || thread.farmId !== scope.farmId) return err('not_found', 'Thread not found');
+    
+    // AUTHZ FIX: Only allow sending if you created it, or it's targeted at your role/ALL
+    const canReply = thread.createdById === scope.userId || 
+                     thread.targetRole === 'ALL' || 
+                     thread.targetRole === scope.role;
+    if (!canReply) return err('forbidden', 'You do not have access to reply to this thread');
+
     await prisma.$transaction([
       prisma.memoMessage.create({
         data: {
@@ -66,9 +98,12 @@ export async function sendMemoMessage(input: { threadId: string, body: string })
         data: { updatedAt: new Date() }
       })
     ]);
+    
     revalidatePath('/memos');
     return ok({ id: input.threadId });
-  } catch (e) { return err('db_error', 'Internal error'); }
+  } catch (e) { 
+    return err('db_error', 'Internal error'); 
+  }
 }
 
 export async function markThreadRead(threadId: string): Promise<ActionResult<{ ok: true }>> {
@@ -76,17 +111,30 @@ export async function markThreadRead(threadId: string): Promise<ActionResult<{ o
   if (!scope) return err('unauthorized', 'Sign in');
 
   try {
+    // AUTHZ FIX: Verify thread belongs to the farm before allowing modifications
+    const thread = await prisma.memoThread.findUnique({ where: { id: threadId } });
+    if (!thread || thread.farmId !== scope.farmId) return err('not_found', 'Thread not found');
+
     const unread = await prisma.memoMessage.findMany({
-      where: { threadId, NOT: { readBy: { has: scope.userId } } }
+      where: { threadId, NOT: { readBy: { has: scope.userId } } },
+      select: { id: true }
     });
 
-    for (const msg of unread) {
-      await prisma.memoMessage.update({
-        where: { id: msg.id },
-        data: { readBy: { push: scope.userId } }
-      });
+    if (unread.length > 0) {
+      // Update all unread messages in parallel
+      await Promise.all(
+        unread.map(msg => 
+          prisma.memoMessage.update({
+            where: { id: msg.id },
+            data: { readBy: { push: scope.userId } }
+          })
+        )
+      );
     }
+    
     revalidatePath('/memos');
     return ok({ ok: true });
-  } catch (e) { return err('db_error', 'Internal error'); }
+  } catch (e) { 
+    return err('db_error', 'Internal error'); 
+  }
 }
