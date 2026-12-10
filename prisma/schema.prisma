@@ -707,6 +707,7 @@ model Alert {
   actualValue      Float?
   acknowledgedById String?
   acknowledgedAt   DateTime?
+  actionTaken      String?
   createdAt        DateTime  @default(now())
 }
 
