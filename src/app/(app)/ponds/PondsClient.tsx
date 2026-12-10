@@ -69,7 +69,7 @@ export function PondsClient({ sites }: { sites: any[] }) {
           
           {/* DESKTOP TABLE */}
           <div className="hidden md:block overflow-x-auto">
-            <table className="data-table">
+            <div className="overflow-x-auto w-full"><table className="data-table">
               <thead>
                 <tr>
                   <th>Pond</th><th>Size</th><th>Status</th><th>Current Batch</th>
@@ -99,7 +99,7 @@ export function PondsClient({ sites }: { sites: any[] }) {
                   );
                 })}
               </tbody>
-            </table>
+            </table></div>
           </div>
 
           {/* MOBILE LIST */}

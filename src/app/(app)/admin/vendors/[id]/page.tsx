@@ -36,7 +36,7 @@ export default async function VendorDetail({ params }: { params: Promise<{ id: s
 
       <section className="card p-5">
         <h2 className="font-semibold text-slate-900 mb-3">Purchase History</h2>
-        <table className="data-table">
+        <div className="overflow-x-auto w-full"><table className="data-table">
           <thead><tr><th>Date</th><th>Item</th><th>Qty</th><th className="text-right">Amount</th><th>Status</th></tr></thead>
           <tbody>
             {vendor.inputs.map(i => (
@@ -49,7 +49,7 @@ export default async function VendorDetail({ params }: { params: Promise<{ id: s
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       </section>
     </div>
   );

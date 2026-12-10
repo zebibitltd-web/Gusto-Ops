@@ -132,7 +132,7 @@ export function TasksClient({
       ) : (
         <div className="card overflow-hidden p-0">
           <div className="overflow-x-auto">
-            <table className="data-table">
+            <div className="overflow-x-auto w-full"><table className="data-table">
               <thead>
                 <tr>
                   <th>Task</th><th>Pond</th><th>Due</th><th>Assignee</th><th>Status</th><th></th>
@@ -155,7 +155,7 @@ export function TasksClient({
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           </div>
         </div>
       )}

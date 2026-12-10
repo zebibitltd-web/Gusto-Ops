@@ -78,7 +78,7 @@ export function ExpensesClient({ initialExpenses, ponds, role }: { initialExpens
 
       {/* DESKTOP TABLE */}
       <div className="hidden md:block card overflow-hidden">
-        <table className="data-table">
+        <div className="overflow-x-auto w-full"><table className="data-table">
           <thead><tr><th>Date</th><th>Category</th><th>Allocation</th><th>Logged By</th><th>Status</th><th className="text-right">Amount</th>{isManager && <th className="text-right">Actions</th>}</tr></thead>
           <tbody>
             {filtered.map(e => (
@@ -102,7 +102,7 @@ export function ExpensesClient({ initialExpenses, ponds, role }: { initialExpens
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       </div>
     </div>
   );

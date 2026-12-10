@@ -149,7 +149,7 @@ export function TemplatesClient({
         {templates.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500">No templates yet.</div>
         ) : (
-          <table className="data-table">
+          <div className="overflow-x-auto w-full"><table className="data-table">
             <thead>
               <tr>
                 <th>Title</th>
@@ -185,7 +185,7 @@ export function TemplatesClient({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
       </div>
     </div>

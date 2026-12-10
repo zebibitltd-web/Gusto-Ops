@@ -32,7 +32,7 @@ export default async function PerformancePage() {
       </div>
 
       <div className="card overflow-hidden p-0">
-        <table className="data-table">
+        <div className="overflow-x-auto w-full"><table className="data-table">
           <thead>
             <tr><th>Name</th><th className="text-right">Attendance</th><th className="text-right">Tasks Done</th><th className="text-right">Logs Submitted</th></tr>
           </thead>
@@ -50,7 +50,7 @@ export default async function PerformancePage() {
             })}
             {team.length === 0 && <tr><td colSpan={4} className="text-center py-4 text-slate-500">No farm hands active.</td></tr>}
           </tbody>
-        </table>
+        </table></div>
       </div>
     </div>
   );

@@ -40,7 +40,7 @@ export default async function BuyerDetail({ params }: { params: Promise<{ id: st
 
       <section className="card p-5">
         <h2 className="font-semibold text-slate-900 mb-3">Purchase History</h2>
-        <table className="data-table">
+        <div className="overflow-x-auto w-full"><table className="data-table">
           <thead><tr><th>Invoice</th><th>Date</th><th className="text-right">Amount</th><th className="text-right">Paid</th><th>Status</th></tr></thead>
           <tbody>
             {buyer.sales.map(s => (
@@ -53,7 +53,7 @@ export default async function BuyerDetail({ params }: { params: Promise<{ id: st
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       </section>
     </div>
   );

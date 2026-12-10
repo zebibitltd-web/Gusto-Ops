@@ -70,7 +70,7 @@ export default async function SalesPage() {
       </div>
 
       <div className="hidden md:block card overflow-hidden p-0">
-        <table className="data-table">
+        <div className="overflow-x-auto w-full"><table className="data-table">
           <thead><tr><th>Invoice</th><th>Date</th><th>Buyer</th><th>Source</th><th className="text-right">Total</th><th className="text-right">Paid</th><th>Status</th></tr></thead>
           <tbody>
             {sales.map(s => {
@@ -90,7 +90,7 @@ export default async function SalesPage() {
               );
             })}
           </tbody>
-        </table>
+        </table></div>
       </div>
     </div>
   );

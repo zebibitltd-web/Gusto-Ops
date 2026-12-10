@@ -68,7 +68,7 @@ export function UsersClient({ users, sites, currentUserId }: { users: any[], sit
 
       <div className="card overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="data-table">
+          <div className="overflow-x-auto w-full"><table className="data-table">
             <thead><tr><th>Name</th><th>Phone</th><th>Role</th><th>Site</th><th>Status</th><th className="text-right">Actions</th></tr></thead>
             <tbody>
               {users.map(u => {
@@ -98,7 +98,7 @@ export function UsersClient({ users, sites, currentUserId }: { users: any[], sit
                 );
               })}
             </tbody>
-          </table>
+          </table></div>
         </div>
       </div>
 

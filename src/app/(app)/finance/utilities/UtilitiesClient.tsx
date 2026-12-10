@@ -85,7 +85,7 @@ export function UtilitiesClient({ initialBills, currentMonth }: { initialBills: 
           <h2 className="font-semibold text-slate-900">Bills for {month}</h2>
         </div>
         <div className="overflow-x-auto">
-          <table className="data-table">
+          <div className="overflow-x-auto w-full"><table className="data-table">
             <thead><tr><th>Pond</th><th>Type</th><th>Month</th><th className="text-right">Amount</th><th>Status</th><th className="text-right">Actions</th></tr></thead>
             <tbody>
               {initialBills.map(b => (
@@ -102,7 +102,7 @@ export function UtilitiesClient({ initialBills, currentMonth }: { initialBills: 
               ))}
               {initialBills.length === 0 && <tr><td colSpan={6} className="text-center py-6 text-slate-500">No bills generated for this month yet.</td></tr>}
             </tbody>
-          </table>
+          </table></div>
         </div>
       </div>
     </div>

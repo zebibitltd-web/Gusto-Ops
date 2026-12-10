@@ -23,7 +23,7 @@ export default async function AuditLogPage() {
         </div>
       </div>
       <div className="card overflow-hidden p-0">
-        <table className="data-table">
+        <div className="overflow-x-auto w-full"><table className="data-table">
           <thead><tr><th>Time</th><th>Action</th><th>Entity</th><th>User ID</th><th>Details</th></tr></thead>
           <tbody>
             {logs.map(l => (
@@ -37,7 +37,7 @@ export default async function AuditLogPage() {
             ))}
             {logs.length === 0 && <tr><td colSpan={5} className="text-center py-4 text-slate-500">No audit logs recorded yet.</td></tr>}
           </tbody>
-        </table>
+        </table></div>
       </div>
     </div>
   );

@@ -46,7 +46,7 @@ export function BuyersClient({ buyers }: { buyers: any[] }) {
 
       <div className="card overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="data-table">
+          <div className="overflow-x-auto w-full"><table className="data-table">
             <thead><tr><th>Buyer</th><th>Type</th><th>Phone</th><th className="text-right">Spent</th><th className="text-right">Outstanding</th><th className="text-right">Credit Limit</th><th>Status</th><th className="text-right">Actions</th></tr></thead>
             <tbody>
               {buyers.map(b => {
@@ -72,7 +72,7 @@ export function BuyersClient({ buyers }: { buyers: any[] }) {
                 );
               })}
             </tbody>
-          </table>
+          </table></div>
         </div>
       </div>
 

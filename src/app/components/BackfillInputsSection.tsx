@@ -34,7 +34,7 @@ export function BackfillInputsSection({
 
       {initialReceipts.length > 0 && (
         <div className="overflow-x-auto border border-slate-200 rounded-lg">
-          <table className="data-table">
+          <div className="overflow-x-auto w-full"><table className="data-table">
             <thead><tr><th>Date</th><th>Vendor</th><th>Item</th><th className="text-right">Qty</th><th className="text-right">Amount</th><th>Receipt</th></tr></thead>
             <tbody>
               {initialReceipts.map(r => (
@@ -48,7 +48,7 @@ export function BackfillInputsSection({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         </div>
       )}
 

@@ -66,7 +66,7 @@ export function FeedClient({ feeds }: { feeds: any[] }) {
 
       <div className="card overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="data-table">
+          <div className="overflow-x-auto w-full"><table className="data-table">
             <thead><tr><th>Product</th><th className="text-right">Protein</th><th className="text-right">Pellet</th><th className="text-right">Bag</th><th className="text-right">Cost/kg</th><th className="text-right">Stock</th><th className="text-right">Actions</th></tr></thead>
             <tbody>
               {feeds.map(f => (
@@ -87,7 +87,7 @@ export function FeedClient({ feeds }: { feeds: any[] }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         </div>
       </div>
 

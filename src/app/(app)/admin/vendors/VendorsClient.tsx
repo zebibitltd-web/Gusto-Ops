@@ -46,7 +46,7 @@ export function VendorsClient({ vendors }: { vendors: any[] }) {
       </form>
 
       <div className="card overflow-hidden p-0">
-        <table className="data-table">
+        <div className="overflow-x-auto w-full"><table className="data-table">
           <thead><tr><th>Name</th><th>Type</th><th>Phone</th><th>Status</th><th className="text-right">Actions</th></tr></thead>
           <tbody>
             {vendors.map(v => (
@@ -63,7 +63,7 @@ export function VendorsClient({ vendors }: { vendors: any[] }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       </div>
 
       <Dialog isOpen={!!editingVendor} onClose={() => setEditingVendor(null)} title="Edit Vendor">

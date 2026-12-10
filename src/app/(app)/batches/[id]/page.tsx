@@ -106,7 +106,7 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
         <h2 className="font-semibold text-slate-900 mb-3">Growth checks & Pace</h2>
         {b.checks.length === 0 ? <p className="text-sm text-slate-500">No checks yet.</p> : (
           <div className="overflow-x-auto">
-            <table className="data-table">
+            <div className="overflow-x-auto w-full"><table className="data-table">
               <thead>
                 <tr><th>Day</th><th className="text-right">Actual (g)</th><th className="text-right">Target (g)</th><th className="text-right">Interval SGR</th><th className="text-right">Target SGR</th><th className="text-center">Pace vs Plan</th></tr>
               </thead>
@@ -139,7 +139,7 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
                   );
                 })}
               </tbody>
-            </table>
+            </table></div>
           </div>
         )}
       </section>
@@ -147,14 +147,14 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
       <section className="card p-5">
         <h2 className="font-semibold text-slate-900 mb-3">Recent logs</h2>
         {b.logs.length === 0 ? <p className="text-sm text-slate-500">No logs yet.</p> : (
-          <table className="data-table">
+          <div className="overflow-x-auto w-full"><table className="data-table">
             <thead><tr><th>Date</th><th>Meal</th><th className="text-right">Feed (kg)</th><th className="text-right">pH</th><th className="text-right">TAN</th><th className="text-right">DO</th><th className="text-right">Deaths</th></tr></thead>
             <tbody>
               {b.logs.map(l => (
                 <tr key={l.id}><td>{new Date(l.date).toISOString().split('T')[0]}</td><td>{l.meal}</td><td className="text-right">{l.feedActualKg ?? '—'}</td><td className="text-right">{l.ph ?? '—'}</td><td className="text-right">{l.tanMgL ?? '—'}</td><td className="text-right">{l.doMgL ?? '—'}</td><td className="text-right">{l.deaths}</td></tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
       </section>
 

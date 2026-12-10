@@ -64,7 +64,7 @@ export default async function InputsPage() {
 
         {/* DESKTOP TABLE */}
         <div className="hidden md:block card overflow-hidden p-0">
-          <table className="data-table">
+          <div className="overflow-x-auto w-full"><table className="data-table">
             <thead><tr><th>Date</th><th>Vendor</th><th>Item</th><th className="text-right">Qty</th><th className="text-right">Total</th><th>Batch</th><th>Status</th><th>Source</th></tr></thead>
             <tbody>
               {receipts.map(r => (
@@ -80,7 +80,7 @@ export default async function InputsPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         </div>
       </section>
     </div>

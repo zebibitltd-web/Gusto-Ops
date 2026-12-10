@@ -75,27 +75,27 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
 
       <section className="card p-6">
         <h2 className="font-semibold text-slate-900 mb-3">Line items</h2>
-        <table className="data-table">
+        <div className="overflow-x-auto w-full"><table className="data-table">
           <thead><tr><th>Grade</th><th className="text-right">Weight</th><th className="text-right">₦/kg</th><th className="text-right">Total</th></tr></thead>
           <tbody>
             {s.lines.map(l => (
               <tr key={l.id}><td>{l.gradeCode}</td><td className="text-right">{l.weightKg} kg</td><td className="text-right">₦{l.unitPrice.toLocaleString('en-US')}</td><td className="text-right font-medium">₦{l.lineTotal.toLocaleString('en-US')}</td></tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       </section>
 
       <section className="card p-6">
         <h2 className="font-semibold text-slate-900 mb-3">Payments</h2>
         {s.payments.length === 0 ? <p className="text-sm text-slate-500">None yet.</p> : (
-          <table className="data-table">
+          <div className="overflow-x-auto w-full"><table className="data-table">
             <thead><tr><th>Date</th><th>Method</th><th>Reference</th><th className="text-right">Amount</th></tr></thead>
             <tbody>
               {s.payments.map(p => (
                 <tr key={p.id}><td>{new Date(p.date).toISOString().split('T')[0]}</td><td>{p.method}</td><td>{p.reference ?? '—'}</td><td className="text-right font-medium">₦{p.amount.toLocaleString('en-US')}</td></tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
       </section>
 
