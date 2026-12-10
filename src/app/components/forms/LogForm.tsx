@@ -67,8 +67,8 @@ export function LogForm({ batchId, feeds }: { batchId: string; feeds: FeedProduc
         <div><label className="label">Flow (hp)</label><input type="number" step="0.1" value={form.flowHp} onChange={e => setForm({ ...form, flowHp: e.target.value })} className="input" /></div>
         <div><label className="label">Deaths</label><input type="number" value={form.deaths} onChange={e => setForm({ ...form, deaths: e.target.value })} className="input" /></div>
       </div>
-      <div><label className="label">Notes</label><textarea value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} className="input" rows={2} maxLength={500} /></div>
-      <div>
+      
+<div><label className="label">Shift Handover Notes</label><textarea value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} className="input" rows={2} maxLength={500} placeholder="E.g., Aerator fixed, fish appetite low..." /></div>      <div>
         <label className="label">Photo (optional)</label>
         {photo ? (
           <div className="space-y-2"><img src={photo.preview} alt="preview" className="w-full max-h-48 object-cover rounded-lg border border-slate-200" /><button type="button" onClick={removePhoto} className="btn-sm">Remove photo</button></div>
