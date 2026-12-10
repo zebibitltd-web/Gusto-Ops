@@ -118,6 +118,7 @@ model User {
   whatsappPhone  String?
   whatsappOptIn  Boolean           @default(true)
   active         Boolean           @default(true)
+  sessionVersion Int               @default(0)
   createdAt      DateTime          @default(now())
   logs           DailyLog[]
   checks         GrowthCheck[]

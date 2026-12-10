@@ -104,7 +104,7 @@ export async function updateUser(input: { userId: string, name: string, siteId?:
     
     if (targetUser.role !== 'OWNER' && input.siteId) {
       await prisma.siteAccess.deleteMany({ where: { userId: input.userId } });
-      await prisma.siteAccess.create({ data: { userId: input.userId, siteId: input.siteId } });
+      await prisma.siteAccess.create({ data: {  userId: input.userId, siteId: input.siteId } });
     }
     
     await audit('User', input.userId, 'update_details', g.userId, null, input);
@@ -120,7 +120,7 @@ export async function toggleUserActive(input: { userId: string; active: boolean 
   if ('error' in g) return err(g.error, 'Owner only');
   if (input.userId === g.userId && !input.active) return err('forbidden', 'Cannot deactivate your own account');
   try {
-    await prisma.user.update({ where: { id: input.userId, farmId: g.farmId }, data: { active: input.active } });
+    await prisma.user.update({ where: { id: input.userId, farmId: g.farmId }, data: { sessionVersion: { increment: 1 },  active: input.active } });
     await audit('User', input.userId, input.active ? 'activate' : 'deactivate', g.userId, null, null);
     revalidatePath('/admin/users');
     return ok({ id: input.userId });
@@ -153,7 +153,7 @@ export async function resetUserPin(input: { userId: string; newPin: string }): P
   if (!p.success) return err('validation', p.error.issues[0].message);
   try {
     const pinHash = await bcrypt.hash(p.data.newPin, 10);
-    await prisma.user.update({ where: { id: p.data.userId, farmId: g.farmId }, data: { pinHash, mustChangePin: true } });
+    await prisma.user.update({ where: { id: p.data.userId, farmId: g.farmId }, data: { sessionVersion: { increment: 1 },  pinHash, mustChangePin: true } });
     await audit('User', p.data.userId, 'reset_pin', g.userId, null, null);
     return ok({ id: p.data.userId });
   } catch (e: any) { return err('db_error', 'Internal error'); }
@@ -173,7 +173,7 @@ export async function changeUserRole(input: { userId: string, role: 'OWNER' | 'M
       return err('validation', 'Please edit the user and assign a site before changing their role from OWNER.');
     }
 
-    await prisma.user.update({ where: { id: input.userId, farmId: g.farmId }, data: { role: input.role } });
+    await prisma.user.update({ where: { id: input.userId, farmId: g.farmId }, data: { sessionVersion: { increment: 1 },  role: input.role } });
     await audit('User', input.userId, 'change_role', g.userId, null, { role: input.role });
     revalidatePath('/admin/users');
     return ok({ id: input.userId });
