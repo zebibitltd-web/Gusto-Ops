@@ -5,7 +5,12 @@ import { PondsClient } from './PondsClient';
 
 export const dynamic = 'force-dynamic';
 
-export default async function PondsPage() {
+export default async function PondsPage({ 
+  searchParams 
+}: { 
+  searchParams: Promise<{ siteId?: string }> 
+}) {
+  const { siteId } = await searchParams;
   const scope = await getSessionScope();
   if (!scope) redirect('/login');
   if (scope.role === 'FARM_HAND') redirect('/dashboard');
@@ -31,7 +36,7 @@ export default async function PondsPage() {
           <p className="page-subtitle">Manage physical infrastructure across your sites</p>
         </div>
       </div>
-      <PondsClient sites={sites} />
+      <PondsClient sites={sites} currentSiteId={siteId} />
     </div>
   );
 }

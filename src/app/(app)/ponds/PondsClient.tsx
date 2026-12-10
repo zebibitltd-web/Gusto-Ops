@@ -4,16 +4,18 @@ import { createPond, deletePond, setPondRate, forceEndResting } from '@/app/acti
 import { useRouter } from 'next/navigation';
 import { Dialog } from '@/app/components/ui/Dialog';
 
-export function PondsClient({ sites }: { sites: any[] }) {
+export function PondsClient({ sites, currentSiteId }: { sites: any[], currentSiteId?: string }) {
   const router = useRouter();
   const [form, setForm] = useState({ siteId: sites[0]?.id ?? '', code: '', lengthFt: '', widthFt: '', depthFt: '' });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   
-  // Rate editing state
   const [editingRate, setEditingRate] = useState<{ pondId: string, type: 'RENT'|'POWER', currentRate?: number } | null>(null);
   const [rateAmount, setRateAmount] = useState('');
   const [rateDate, setRateDate] = useState(new Date().toISOString().slice(0,10));
+
+  // Filter sites based on URL param
+  const displaySites = currentSiteId ? sites.filter(s => s.id === currentSiteId) : sites;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -45,6 +47,25 @@ export function PondsClient({ sites }: { sites: any[] }) {
 
   return (
     <div className="space-y-8">
+      {/* Site Filter */}
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+        <div>
+          <label className="text-sm font-semibold text-slate-900">Filter by Site</label>
+          <p className="text-xs text-slate-500">View ponds across the farm or filter by location</p>
+        </div>
+        <select 
+          value={currentSiteId || ''} 
+          onChange={(e) => {
+            const val = e.target.value;
+            router.push(val ? `/ponds?siteId=${val}` : '/ponds');
+          }}
+          className="input max-w-xs"
+        >
+          <option value="">All Sites</option>
+          {sites.map(s => <option key={s.id} value={s.id}>{s.code} - {s.name}</option>)}
+        </select>
+      </div>
+
       {/* Add New Pond Form */}
       <details className="card p-5 group [&_summary::-webkit-details-marker]:hidden">
         <summary className="flex cursor-pointer items-center justify-between font-semibold text-slate-900">
@@ -71,7 +92,7 @@ export function PondsClient({ sites }: { sites: any[] }) {
       </details>
 
       {/* Sites and Grids */}
-      {sites.map(site => (
+      {displaySites.map(site => (
         <div key={site.id} className="space-y-4">
           <div className="flex items-center gap-3">
             <h2 className="text-xl font-bold text-slate-900">{site.name}</h2>
@@ -87,7 +108,6 @@ export function PondsClient({ sites }: { sites: any[] }) {
               const rentRate = p.rates.find((r: any) => r.type === 'RENT');
               const powerRate = p.rates.find((r: any) => r.type === 'POWER');
 
-              // Calculate batch age (assuming stockingDate exists on the batch)
               let dayNum = 0;
               let targetDays = 133;
               let progressPct = 0;
@@ -98,8 +118,7 @@ export function PondsClient({ sites }: { sites: any[] }) {
                 progressPct = Math.min(100, (dayNum / targetDays) * 100);
               }
 
-              // Color-coded top border
-              let borderColor = 'bg-slate-300'; // Empty
+              let borderColor = 'bg-slate-300';
               if (isActive) borderColor = 'bg-emerald-500';
               else if (isResting) borderColor = 'bg-sky-500';
 
@@ -108,7 +127,6 @@ export function PondsClient({ sites }: { sites: any[] }) {
                   <div className={`h-1.5 w-full ${borderColor}`}></div>
                   
                   <div className="p-5 flex-1 flex flex-col">
-                    {/* Header */}
                     <div className="flex justify-between items-start mb-2">
                       <div>
                         <h3 className="text-xl font-bold text-slate-900">{p.code}</h3>
@@ -123,7 +141,6 @@ export function PondsClient({ sites }: { sites: any[] }) {
                       </span>
                     </div>
 
-                    {/* Cohort & Progress */}
                     <div className="mt-4 mb-5 flex-1">
                       {activeBatch ? (
                         <div className="space-y-2">
@@ -148,7 +165,6 @@ export function PondsClient({ sites }: { sites: any[] }) {
                       )}
                     </div>
 
-                    {/* Rates */}
                     <div className="grid grid-cols-2 gap-2 text-xs border-t border-slate-100 pt-4 mb-4">
                       <div>
                         <span className="text-slate-500 block mb-0.5">Rent</span>
@@ -161,7 +177,6 @@ export function PondsClient({ sites }: { sites: any[] }) {
                     </div>
                   </div>
 
-                  {/* Actions */}
                   <div className="bg-slate-50 border-t border-slate-200 p-3 flex flex-wrap gap-2">
                     {activeBatch ? (
                       <>
@@ -172,7 +187,9 @@ export function PondsClient({ sites }: { sites: any[] }) {
                       <button onClick={() => router.push(`/batches/new?pondId=${p.id}`)} className="flex-1 bg-teal-600 text-white px-3 py-1.5 rounded-md text-xs font-medium hover:bg-teal-700 shadow-sm text-center">Stock Pond</button>
                     )}
                     
-                    <button onClick={() => { setEditingRate({ pondId: p.id, type: 'RENT' }); setRateAmount(rentRate?.amount || ''); }} className="bg-white border border-slate-300 text-slate-700 px-3 py-1.5 rounded-md text-xs font-medium hover:bg-slate-100 shadow-sm" title="Edit Rates">₦</button>
+                    {/* SPLIT RENT AND POWER BUTTONS */}
+                    <button onClick={() => { setEditingRate({ pondId: p.id, type: 'RENT' }); setRateAmount(rentRate?.amount || ''); }} className="bg-white border border-slate-300 text-slate-700 px-3 py-1.5 rounded-md text-xs font-medium hover:bg-slate-100 shadow-sm" title="Edit Rent">Rent</button>
+                    <button onClick={() => { setEditingRate({ pondId: p.id, type: 'POWER' }); setRateAmount(powerRate?.amount || ''); }} className="bg-white border border-slate-300 text-slate-700 px-3 py-1.5 rounded-md text-xs font-medium hover:bg-slate-100 shadow-sm" title="Edit Power">Power</button>
                     
                     {isResting && <button onClick={() => handleForceActive(p.id)} className="bg-amber-100 text-amber-800 px-3 py-1.5 rounded-md text-xs font-medium hover:bg-amber-200 shadow-sm" title="Force Active">Override</button>}
                     
@@ -187,7 +204,6 @@ export function PondsClient({ sites }: { sites: any[] }) {
         </div>
       ))}
 
-      {/* Edit Rate Dialog */}
       <Dialog isOpen={!!editingRate} onClose={() => setEditingRate(null)} title={`Set ${editingRate?.type} Rate`}>
         <form onSubmit={handleSaveRate} className="space-y-4">
           <div><label className="label">Amount (₦)</label><input required type="number" value={rateAmount} onChange={e => setRateAmount(e.target.value)} className="input" placeholder="e.g. 50000" /></div>
