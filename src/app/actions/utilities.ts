@@ -86,7 +86,7 @@ export async function logSharedUtility(input: { month: string, type: string, amo
     await prisma.pondBill.upsert({
       where: { pondId_month_type: { pondId: item.batch.pondId, month: input.month, type: input.type } },
       create: { pondId: item.batch.pondId, batchId: item.batch.id, month: input.month, type: input.type, amount: share, dueDate: endOfMonth },
-      update: { amount: { increment: share } },
+      update: { amount: share }, // FIXED: Overwrites instead of incrementing
     }).then(() => count++).catch(() => {});
   }
 

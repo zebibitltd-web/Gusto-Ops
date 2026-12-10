@@ -5,15 +5,20 @@ import { UtilitiesClient } from './UtilitiesClient';
 
 export const dynamic = 'force-dynamic';
 
-export default async function UtilitiesPage() {
+export default async function UtilitiesPage({ 
+  searchParams 
+}: { 
+  searchParams: Promise<{ month?: string }> 
+}) {
+  const { month } = await searchParams;
   const scope = await getSessionScope();
   if (!scope) redirect('/login');
   if (scope.role === 'FARM_HAND') redirect('/dashboard');
 
-  const currentMonth = new Date().toISOString().slice(0, 7);
+  const selectedMonth = month || new Date().toISOString().slice(0, 7);
 
   const bills = await prisma.pondBill.findMany({
-    where: { pond: { site: { farmId: scope.farmId } }, month: currentMonth },
+    where: { pond: { site: { farmId: scope.farmId } }, month: selectedMonth },
     include: { pond: { select: { code: true } }, batch: { select: { id: true } } },
     orderBy: [{ pond: { code: 'asc' } }, { type: 'asc' }],
   });
@@ -26,7 +31,7 @@ export default async function UtilitiesPage() {
           <p className="page-subtitle">Generate and allocate monthly operational costs</p>
         </div>
       </div>
-      <UtilitiesClient initialBills={bills} currentMonth={currentMonth} />
+      <UtilitiesClient initialBills={bills} currentMonth={selectedMonth} />
     </div>
   );
 }
