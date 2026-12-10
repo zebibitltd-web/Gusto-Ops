@@ -224,6 +224,7 @@ model DailyLog {
   pelletSizeMm  Float
   feedTargetKg  Float
   feedActualKg  Float?
+  feedCost      Float?
   feedProductId String?
   feedProduct   FeedProduct? @relation(fields: [feedProductId], references: [id])
   flowHp        Float?
@@ -549,6 +550,7 @@ model InputReceipt {
   itemType      InputItemType
   itemName      String
   quantity      Float
+  remainingQty  Float?
   unit          String
   unitPrice     Float
   totalAmount   Float

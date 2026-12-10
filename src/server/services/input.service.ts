@@ -64,6 +64,7 @@ export async function recordInput(input: InputInput, userId: string, allowedSite
           itemType: input.itemType,
           itemName: input.itemName,
           quantity: input.quantity,
+          remainingQty: input.quantity, // <--- FIXED: Tracks the remaining quantity in original units
           unit: input.unit,
           unitPrice: input.unitPrice,
           totalAmount,

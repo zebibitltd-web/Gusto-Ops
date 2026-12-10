@@ -53,24 +53,93 @@ export async function submitLog(input: LogInput, userId: string, siteIds: string
       },
     });
 
+    let feedCostDelta = 0;
+
     if (existing?.feedProductId && existing.feedProductId !== input.feedProductId) {
       await tx.feedProduct.update({ where: { id: existing.feedProductId }, data: { stockKg: { increment: priorFeed } } });
+      // Add back to the latest receipt of the old product
+      const oldReceipt = await tx.inputReceipt.findFirst({ 
+        where: { feedProductId: existing.feedProductId }, 
+        orderBy: { deliveryDate: 'desc' },
+        include: { feedProduct: { select: { kgPerBag: true } } }
+      });
+      if (oldReceipt) {
+         const kgPerUnit = oldReceipt.unit === 'bag' ? (oldReceipt.feedProduct?.kgPerBag || 1) : 1;
+         const oldUnits = priorFeed / kgPerUnit;
+         await tx.inputReceipt.update({ where: { id: oldReceipt.id }, data: { remainingQty: { increment: oldUnits } } });
+      }
     }
 
     if (input.feedProductId) {
       const adjustAmount = (existing?.feedProductId === input.feedProductId) ? (input.feedActualKg - priorFeed) : input.feedActualKg;
-      
+
       if (adjustAmount > 0) {
         const feed = await tx.feedProduct.findUnique({ where: { id: input.feedProductId } });
         if (!feed) throw new Error('Feed product not found');
-        // FIX H2-R2 (b): Prevent negative stock
         if (feed.stockKg < adjustAmount) {
           throw Object.assign(new Error(`Insufficient stock. Only ${feed.stockKg}kg left.`), { status: 400 });
         }
+
+        // FIFO Deduction (Mathematically correct for kg vs bags)
+        let remainingToDeduct = adjustAmount;
+        const receipts = await tx.inputReceipt.findMany({
+          where: { feedProductId: input.feedProductId, remainingQty: { gt: 0 } },
+          orderBy: { deliveryDate: 'asc' },
+          include: { feedProduct: { select: { kgPerBag: true } } }
+        });
+
+        for (const r of receipts) {
+          if (remainingToDeduct <= 0) break;
+          
+          // Convert available remaining quantity to kg
+          const kgPerUnit = r.unit === 'bag' ? (r.feedProduct?.kgPerBag || 1) : 1;
+          const availableKg = (r.remainingQty ?? 0) * kgPerUnit;
+          
+          const takeKg = Math.min(availableKg, remainingToDeduct);
+          const takeUnits = takeKg / kgPerUnit; // Convert back to units for deduction
+
+          feedCostDelta += takeUnits * r.unitPrice;
+          await tx.inputReceipt.update({
+            where: { id: r.id },
+            data: { remainingQty: { decrement: takeUnits } }
+          });
+          
+          remainingToDeduct -= takeKg;
+        }
+
+        // Fallback if receipts don't cover it
+        if (remainingToDeduct > 0) {
+          feedCostDelta += remainingToDeduct * feed.costPerKg;
+        }
+
         await tx.feedProduct.update({ where: { id: input.feedProductId }, data: { stockKg: { decrement: adjustAmount } } });
       } else if (adjustAmount < 0) {
-        await tx.feedProduct.update({ where: { id: input.feedProductId }, data: { stockKg: { increment: Math.abs(adjustAmount) } } });
+        // Refunding feed (user edited log to use less)
+        const refundKg = Math.abs(adjustAmount);
+        const latestReceipt = await tx.inputReceipt.findFirst({
+          where: { feedProductId: input.feedProductId },
+          orderBy: { deliveryDate: 'desc' },
+          include: { feedProduct: { select: { kgPerBag: true } } }
+        });
+        if (latestReceipt) {
+           const kgPerUnit = latestReceipt.unit === 'bag' ? (latestReceipt.feedProduct?.kgPerBag || 1) : 1;
+           const refundUnits = refundKg / kgPerUnit;
+           await tx.inputReceipt.update({ where: { id: latestReceipt.id }, data: { remainingQty: { increment: refundUnits } } });
+           feedCostDelta -= refundUnits * latestReceipt.unitPrice;
+        } else {
+           const feed = await tx.feedProduct.findUnique({ where: { id: input.feedProductId } });
+           feedCostDelta -= refundKg * (feed?.costPerKg || 0);
+        }
+        await tx.feedProduct.update({ where: { id: input.feedProductId }, data: { stockKg: { increment: refundKg } } });
       }
+    }
+
+    if (input.feedProductId && feedCostDelta !== 0) {
+      const currentLog = await tx.dailyLog.findUnique({ where: { id: l.id }, select: { feedCost: true } });
+      await tx.dailyLog.update({
+        where: { id: l.id },
+        data: { feedCost: (currentLog?.feedCost || 0) + feedCostDelta }
+      });
     }
 
     return { log: l, survivorsAfterToday, deathDelta };
