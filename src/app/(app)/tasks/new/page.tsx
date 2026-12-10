@@ -12,7 +12,7 @@ export default async function NewTaskPage() {
   if (!scope) redirect('/login');
   if (scope.role === 'FARM_HAND') redirect('/tasks');
 
-  const [sites, ponds, batches, users] = await Promise.all([
+  const [sites, ponds, batches, users, activeTasks] = await Promise.all([
     prisma.site.findMany({ where: { id: { in: scope.siteIds } }, orderBy: { code: 'asc' }, select: { id: true, code: true, name: true } }),
     prisma.pond.findMany({ where: { siteId: { in: scope.siteIds } }, orderBy: { code: 'asc' }, select: { id: true, code: true, siteId: true } }),
     prisma.batch.findMany({
@@ -21,6 +21,13 @@ export default async function NewTaskPage() {
       orderBy: { createdAt: 'desc' },
     }),
     prisma.user.findMany({ where: { farmId: scope.farmId, active: true }, select: { id: true, name: true, role: true, siteId: true }, orderBy: { name: 'asc' } }),
+    // NEW: Fetch active tasks for the dependency dropdown
+    prisma.task.findMany({ 
+      where: { siteId: { in: scope.siteIds }, status: { in: ['PENDING', 'IN_PROGRESS', 'OVERDUE'] } }, 
+      select: { id: true, title: true }, 
+      orderBy: { dueAt: 'asc' },
+      take: 50
+    }),
   ]);
 
   return (
@@ -41,6 +48,7 @@ export default async function NewTaskPage() {
         ponds={ponds}
         batches={batches.map(b => ({ id: b.id, pondId: b.pond.id, label: `${b.pond.code} · Day ${daysBetween(b.stockingDate, new Date()) + 1}` }))}
         users={users}
+        activeTasks={activeTasks} // <-- PASSED HERE
       />
     </div>
   );

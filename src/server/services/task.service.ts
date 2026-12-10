@@ -64,19 +64,30 @@ export async function generateBatchTasks(batchId: string) {
 
 export async function sendTaskReminders() {
   const now = new Date();
-  const lookahead = new Date(now.getTime() + 36 * 3_600_000);
+  const lookahead36h = new Date(now.getTime() + 36 * 3_600_000);
+  const lookahead3Days = new Date(now.getTime() + 72 * 3_600_000);
+
   const due = await prisma.task.findMany({
     where: {
       status: 'PENDING',
-      dueAt: { lte: lookahead, gte: new Date(now.getTime() - 86_400_000) },
-      OR: [{ reminderSentAt: null }, { reminderSentAt: { lt: new Date(now.getTime() - 86_400_000) } }],
+      AND: [
+        {
+          OR: [
+            { type: { not: 'WEIGH' }, dueAt: { lte: lookahead36h, gte: new Date(now.getTime() - 86_400_000) } },
+            { type: 'WEIGH', dueAt: { lte: lookahead3Days, gte: new Date(now.getTime() - 86_400_000) } }
+          ]
+        },
+        {
+          OR: [{ reminderSentAt: null }, { reminderSentAt: { lt: new Date(now.getTime() - 86_400_000) } }]
+        }
+      ]
     },
-    include: { site: { include: { farm: { include: { users: true } } } }, pond: true },
+    include: { site: { include: { farm: { include: { users: true } } } }, pond: true, batch: { select: { cohortCode: true } } },
     take: 50,
   });
+
   let sent = 0;
   for (const task of due) {
-    // FIX H5-R2: Include OWNERs (who have siteId = null) and the assigned user
     const recips = task.site.farm.users.filter(
       u => u.whatsappOptIn && u.whatsappPhone && (
         u.role === 'OWNER' || 
@@ -85,9 +96,16 @@ export async function sendTaskReminders() {
       ),
     );
     if (recips.length === 0) continue;
-    const urgency = task.dueAt < now ? '🔴 OVERDUE' : task.dueAt < new Date(now.getTime() + 12 * 3_600_000) ? '🟡 Due today' : '🟢 Due tomorrow';
+
+    let urgency = '🟢 Upcoming';
+    if (task.dueAt < now) urgency = '🔴 OVERDUE';
+    else if (task.dueAt < lookahead36h) urgency = '🟡 Due Today/Tomorrow';
+    else if (task.type === 'WEIGH') urgency = '⚖️ 3-Day Weigh Warning';
+
     const pondLabel = task.pond ? `Pond ${task.pond.code} · ` : '';
-    const msg = `${urgency}\n${pondLabel}${task.title}\nDue: ${task.dueAt.toLocaleString('en-GB', { timeZone: 'Africa/Lagos' })}`;
+    const batchLabel = task.batch?.cohortCode ? `[${task.batch.cohortCode}] ` : '';
+    const msg = `${urgency}\n${pondLabel}${batchLabel}${task.title}\nDue: ${task.dueAt.toLocaleString('en-GB', { timeZone: 'Africa/Lagos' })}`;
+    
     for (const u of recips) {
       await enqueueText(u.whatsappPhone!, msg, { userId: u.id, batchId: task.batchId ?? undefined });
       sent++;

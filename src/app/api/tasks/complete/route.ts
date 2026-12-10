@@ -18,9 +18,26 @@ export async function POST(req: Request) {
   const p = schema.safeParse(await req.json().catch(() => null));
   if (!p.success) return NextResponse.json({ error: p.error.issues[0].message }, { status: 400 });
 
-  const task = await prisma.task.findUnique({ where: { id: p.data.taskId } });
+  const task = await prisma.task.findUnique({ 
+    where: { id: p.data.taskId },
+    include: { batch: { select: { stockingDate: true } } }
+  });
+
   if (!task || !scope.siteIds.includes(task.siteId)) {
     return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+  }
+
+  // FIX: Prevent early completion of WEIGH tasks
+  if (task.type === 'WEIGH' && task.batch) {
+    const daysSinceStocking = Math.floor((new Date().getTime() - new Date(task.batch.stockingDate).getTime()) / 86400000);
+    const match = task.title.match(/Day (\d+)/);
+    const targetDay = match ? parseInt(match[1]) : 0;
+
+    if (targetDay > 0 && daysSinceStocking < targetDay - 2) {
+      return NextResponse.json({ 
+        error: `Cannot complete this task early. The batch is on Day ${daysSinceStocking}, but this task targets Day ${targetDay}.` 
+      }, { status: 400 });
+    }
   }
 
   const updated = await prisma.task.update({

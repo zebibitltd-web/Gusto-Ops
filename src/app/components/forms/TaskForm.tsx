@@ -29,9 +29,16 @@ export function TaskForm({ sites, ponds, batches, users, activeTasks }: any) {
         <div><label className="label">Title</label><input required value={form.title} onChange={e => setForm({...form, title: e.target.value})} className="input" placeholder="e.g. Clean Pond 1" /></div>
         <div><label className="label">Due Date</label><input required type="datetime-local" value={form.dueAt} onChange={e => setForm({...form, dueAt: e.target.value})} className="input" /></div>
         <div><label className="label">Type</label><select value={form.type} onChange={e => setForm({...form, type: e.target.value})} className="input"><option value="CUSTOM">Custom</option><option value="WEIGH">Weigh</option><option value="POND_CLEANING">Pond Cleaning</option><option value="WATER_TEST">Water Test</option><option value="MEDICATION">Medication</option></select></div>
-        <div><label className="label">Depends On (Optional)</label><select value={form.dependsOnTaskId} onChange={e => setForm({...form, dependsOnTaskId: e.target.value})} className="input"><option value="">— No Dependency —</option>{activeTasks.map((t: any) => <option key={t.id} value={t.id}>{t.title}</option>)}</select></div>
+        <div><label className="label">Depends On (Optional)</label><select value={form.dependsOnTaskId} onChange={e => setForm({...form, dependsOnTaskId: e.target.value})} className="input"><option value="">— No Dependency —</option>{(activeTasks || []).map((t: any) => <option key={t.id} value={t.id}>{t.title}</option>)}</select></div>
       </div>
       <div><label className="label">Description</label><textarea value={form.description} onChange={e => setForm({...form, description: e.target.value})} className="input" rows={3} /></div>
+      
+      {form.type === 'WEIGH' && (
+        <div className="p-3 bg-amber-50 text-amber-800 text-sm rounded-lg border border-amber-200">
+          ⚠️ Note: Weigh tasks cannot be completed ahead of the scheduled biological window.
+        </div>
+      )}
+
       <button className="btn w-full" disabled={busy}>{busy ? 'Saving…' : 'Create Task'}</button>
       {msg && <p className="text-sm text-rose-600">{msg}</p>}
     </form>
