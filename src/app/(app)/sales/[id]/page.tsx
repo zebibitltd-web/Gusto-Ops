@@ -6,6 +6,7 @@ import { getActiveNotices } from '@/lib/notices';
 import { SaleApprovalActions } from './SaleApprovalActions';
 import { InvoiceButton } from './InvoiceButton';
 import { BackButton } from '@/app/components/ui/BackButton';
+import { TraceabilityTimeline } from '@/app/components/TraceabilityTimeline';
 
 export default async function SaleDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -14,7 +15,20 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
 
   const s = await prisma.sale.findUnique({
     where: { id },
-    include: { buyer: true, lines: true, payments: true, batch: { include: { pond: true } }, referralSite: true },
+    include: { 
+      buyer: true, 
+      lines: true, 
+      payments: true, 
+      batch: { 
+        include: { 
+          pond: { include: { site: true } }, 
+          onboarding: true, 
+          harvests: { orderBy: { date: 'asc' } }, 
+          logs: { select: { feedActualKg: true } } 
+        } 
+      }, 
+      referralSite: true 
+    },
   });
   
   const saleSiteId = s?.batch ? s.batch.pond.siteId : s?.referralSiteId;
@@ -72,6 +86,14 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
           )}
         </dl>
       </section>
+
+      {s.batch ? (
+        <TraceabilityTimeline batch={s.batch} />
+      ) : (
+        <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 text-sm shadow-sm">
+          <strong>Notice:</strong> This is an external (Brokered/Aggregated) sale. Full farm-to-fork traceability is not available for this transaction.
+        </div>
+      )}
 
       <section className="card p-6">
         <h2 className="font-semibold text-slate-900 mb-3">Line items</h2>
