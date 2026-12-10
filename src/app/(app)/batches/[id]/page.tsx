@@ -1,3 +1,4 @@
+import { EmptyState } from '@/app/components/EmptyState';
 import { prisma } from '@/lib/prisma';
 import { getSessionScope } from '@/lib/sites';
 import Link from 'next/link';
@@ -104,7 +105,7 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
 
       <section className="card p-5">
         <h2 className="font-semibold text-slate-900 mb-3">Growth checks & Pace</h2>
-        {b.checks.length === 0 ? <p className="text-sm text-slate-500">No checks yet.</p> : (
+        {b.checks.length === 0 ? <EmptyState title="No checks yet" message="Add a growth check to monitor weight." icon="⚖️" /> : (
           <div className="overflow-x-auto">
             <div className="overflow-x-auto w-full"><table className="data-table">
               <thead>

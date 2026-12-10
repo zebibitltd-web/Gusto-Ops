@@ -1,3 +1,4 @@
+import { EmptyState } from '@/app/components/EmptyState';
 import { getSessionScope } from '@/lib/sites';
 import { prisma } from '@/lib/prisma';
 import { redirect } from 'next/navigation';
@@ -59,7 +60,7 @@ export default async function InputsPage() {
               </div>
             </div>
           ))}
-          {receipts.length === 0 && <p className="text-center text-slate-500 py-6">No inputs recorded yet.</p>}
+          {receipts.length === 0 && <EmptyState title="No inputs recorded" message="Log your feed, fingerlings, and medications to track costs." icon="📦" />}
         </div>
 
         {/* DESKTOP TABLE */}
@@ -86,3 +87,4 @@ export default async function InputsPage() {
     </div>
   );
 }
+

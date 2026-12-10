@@ -1,3 +1,4 @@
+import { EmptyState } from '@/app/components/EmptyState';
 import { getSessionScope } from '@/lib/sites';
 import { prisma } from '@/lib/prisma';
 import { redirect } from 'next/navigation';
@@ -48,10 +49,11 @@ export default async function PerformancePage() {
                 </tr>
               );
             })}
-            {team.length === 0 && <tr><td colSpan={4} className="text-center py-4 text-slate-500">No farm hands active.</td></tr>}
+{team.length === 0 && <tr><td colSpan={4} className="p-8"><EmptyState title="No farm hands" message="Active staff members will appear here." icon="👥" /></td></tr>}
           </tbody>
         </table></div>
       </div>
     </div>
   );
 }
+

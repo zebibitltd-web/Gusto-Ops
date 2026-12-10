@@ -1,3 +1,4 @@
+import { EmptyState } from '@/app/components/EmptyState';
 'use client';
 import { useState } from 'react';
 import { generateMonthlyBills, logSharedUtility, markBillPaid } from '@/app/actions/utilities';
@@ -100,7 +101,7 @@ export function UtilitiesClient({ initialBills, currentMonth }: { initialBills: 
                   </td>
                 </tr>
               ))}
-              {initialBills.length === 0 && <tr><td colSpan={6} className="text-center py-6 text-slate-500">No bills generated for this month yet.</td></tr>}
+{initialBills.length === 0 && <tr><td colSpan={6} className="p-8"><EmptyState title="No bills generated" message="Generate bills to allocate utilities for this month." icon="⚡" /></td></tr>}
             </tbody>
           </table></div>
         </div>
@@ -108,3 +109,4 @@ export function UtilitiesClient({ initialBills, currentMonth }: { initialBills: 
     </div>
   );
 }
+

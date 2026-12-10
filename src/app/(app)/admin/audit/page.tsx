@@ -1,3 +1,4 @@
+import { EmptyState } from '@/app/components/EmptyState';
 import { getSessionScope } from '@/lib/sites';
 import { prisma } from '@/lib/prisma';
 import { redirect } from 'next/navigation';
@@ -35,10 +36,11 @@ export default async function AuditLogPage() {
                 <td className="text-xs text-slate-500 truncate max-w-xs">{l.afterJson ? JSON.stringify(l.afterJson).slice(0, 60) : '—'}</td>
               </tr>
             ))}
-            {logs.length === 0 && <tr><td colSpan={5} className="text-center py-4 text-slate-500">No audit logs recorded yet.</td></tr>}
-          </tbody>
+            
+{logs.length === 0 && <tr><td colSpan={5} className="p-8"><EmptyState title="No audit logs" message="System activity will appear here." icon="📋" /></td></tr>}          </tbody>
         </table></div>
       </div>
     </div>
   );
 }
+

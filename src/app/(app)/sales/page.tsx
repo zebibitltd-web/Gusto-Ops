@@ -1,3 +1,4 @@
+import { EmptyState } from '@/app/components/EmptyState';
 import { getSessionScope } from '@/lib/sites';
 import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
@@ -66,7 +67,7 @@ export default async function SalesPage() {
             </Link>
           );
         })}
-        {sales.length === 0 && <p className="text-center text-slate-500 py-6">No sales recorded.</p>}
+        {sales.length === 0 && <EmptyState title="No sales recorded" message="Create a sale to start tracking revenue." icon="💰" />}
       </div>
 
       <div className="hidden md:block card overflow-hidden p-0">
@@ -95,3 +96,4 @@ export default async function SalesPage() {
     </div>
   );
 }
+

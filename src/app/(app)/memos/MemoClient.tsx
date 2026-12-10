@@ -1,6 +1,6 @@
 'use client';
 import { useRouter } from 'next/navigation';
-
+import { EmptyState } from '@/app/components/EmptyState';
 import { useState, useTransition } from 'react';
 import { createMemoThread, sendMemoMessage, markThreadRead, getThreadMessages } from '@/app/actions/memos';
 
@@ -165,11 +165,14 @@ export function MemoClient({
 
       {/* List */}
       <div className="flex-1 bg-white rounded-lg shadow overflow-hidden">
-        {threads.length === 0 ? (
+        
+{threads.length === 0 ? (
           <div className="h-full flex items-center justify-center text-gray-500 text-sm">
             No memos yet.
           </div>
         ) : (
+
+
           <ul className="divide-y divide-gray-100">
             {threads.map(t => (
               <li key={t.id} onClick={() => handleOpenThread(t)} className="p-4 hover:bg-gray-50 cursor-pointer transition-colors">
