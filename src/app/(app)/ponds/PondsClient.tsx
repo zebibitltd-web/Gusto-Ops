@@ -180,8 +180,8 @@ export function PondsClient({ sites, currentSiteId }: { sites: any[], currentSit
                   <div className="bg-slate-50 border-t border-slate-200 p-3 flex flex-wrap gap-2">
                     {activeBatch ? (
                       <>
-                        <button onClick={() => router.push(`/logs?batchId=${activeBatch.id}`)} className="flex-1 bg-white border border-slate-300 text-slate-700 px-3 py-1.5 rounded-md text-xs font-medium hover:bg-slate-100 shadow-sm text-center">Log Feed</button>
-                        <button onClick={() => router.push(`/batches/${activeBatch.id}`)} className="flex-1 bg-white border border-slate-300 text-slate-700 px-3 py-1.5 rounded-md text-xs font-medium hover:bg-slate-100 shadow-sm text-center">Weigh</button>
+                        
+<button onClick={() => router.push(`/batches/${activeBatch.id}/log`)} className="flex-1 bg-white border border-slate-300 text-slate-700 px-3 py-1.5 rounded-md text-xs font-medium hover:bg-slate-100 shadow-sm text-center">Log Feed</button>                        <button onClick={() => router.push(`/batches/${activeBatch.id}`)} className="flex-1 bg-white border border-slate-300 text-slate-700 px-3 py-1.5 rounded-md text-xs font-medium hover:bg-slate-100 shadow-sm text-center">Weigh</button>
                       </>
                     ) : (
                       <button onClick={() => router.push(`/batches/new?pondId=${p.id}`)} className="flex-1 bg-teal-600 text-white px-3 py-1.5 rounded-md text-xs font-medium hover:bg-teal-700 shadow-sm text-center">Stock Pond</button>
