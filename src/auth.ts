@@ -16,7 +16,6 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const pin = String(c?.pin ?? '');
         if (!phone || !pin) return null;
 
-        // Extract IP from the request object
         const ip = request?.headers?.get?.('x-forwarded-for')?.split(',')[0].trim() || 'unknown';
 
         const [phoneOk, ipOk] = await Promise.all([
@@ -25,55 +24,72 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         ]);
         if (!phoneOk.ok || !ipOk.ok) return null;
 
-        const user = await prisma.user.findUnique({ where: { phone } });
-        if (!user || !user.active) return null;
-        if (!(await bcrypt.compare(pin, user.pinHash))) return null;
+        try {
+          const user = await prisma.user.findUnique({ where: { phone } });
+          if (!user || !user.active) return null;
+          if (!(await bcrypt.compare(pin, user.pinHash))) return null;
 
-        return {
-          id: user.id, 
-          name: user.name, 
-          role: user.role,
-          farmId: user.farmId, 
-          siteId: user.siteId,
-          mustChangePin: user.mustChangePin,
-          sessionVersion: user.sessionVersion ?? 0, // Default to 0 if null
-        } as any;
+          return {
+            id: user.id, 
+            name: user.name, 
+            role: user.role,
+            farmId: user.farmId, 
+            siteId: user.siteId,
+            mustChangePin: user.mustChangePin,
+            sessionVersion: user.sessionVersion ?? 0,
+          } as any;
+        } catch (error) {
+          console.error("Login DB Error:", error);
+          return null;
+        }
       },
     }),
   ],
-
   callbacks: {
     ...authConfig.callbacks,
     async jwt(params: any) {
       let token = params.token;
       
+      // Initial Login
       if (params.user) {
-        // Initial Login: Setup token
         token.id = (params.user as any).id;
         token.role = (params.user as any).role;
         token.farmId = (params.user as any).farmId;
         token.siteId = (params.user as any).siteId;
         token.mustChangePin = (params.user as any).mustChangePin;
+        token.sessionVersion = (params.user as any).sessionVersion ?? 0;
         return token;
       }
 
-      // Subsequent requests: verify user is still active
+      // Subsequent requests
       if (token?.id) {
-        const dbUser = await prisma.user.findUnique({ 
-          where: { id: token.id as string },
-          select: { active: true, role: true, mustChangePin: true }
-        });
-        
-        if (!dbUser || !dbUser.active) {
-          return null; 
+        try {
+          const dbUser = await prisma.user.findUnique({ 
+            where: { id: token.id as string },
+            select: { active: true, role: true, mustChangePin: true, sessionVersion: true }
+          });
+          
+          if (!dbUser || !dbUser.active) {
+            return null; // Kick out if user deleted or deactivated
+          }
+
+          const dbVersion = dbUser.sessionVersion ?? 0;
+          const tokenVersion = token.sessionVersion ?? 0;
+          
+          if (dbVersion !== tokenVersion) {
+            return null; // Kick out if session version changed
+          }
+          
+          token.role = dbUser.role;
+          token.mustChangePin = dbUser.mustChangePin;
+        } catch (error) {
+          // CRITICAL FIX: If DB drops, FAIL OPEN. 
+          // Keep the user logged in with their existing token data.
+          console.error("JWT DB check failed (failing open):", error);
         }
-        
-        token.role = dbUser.role;
-        token.mustChangePin = dbUser.mustChangePin;
       }
       
       return token;
     }
   }
-
 });
