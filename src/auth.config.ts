@@ -1,6 +1,7 @@
 import type { NextAuthConfig } from 'next-auth';
 
 export const authConfig = {
+  trustHost: true, // <--- REQUIRED FOR VERCEL
   pages: { signIn: '/login' },
   session: {
     strategy: 'jwt' as const,
@@ -15,6 +16,7 @@ export const authConfig = {
         token.farmId = (user as any).farmId;
         token.siteId = (user as any).siteId;
         token.mustChangePin = (user as any).mustChangePin;
+        token.sessionVersion = (user as any).sessionVersion ?? 0;
       }
       return token;
     },
