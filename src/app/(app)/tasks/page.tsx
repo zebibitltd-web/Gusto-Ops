@@ -6,16 +6,22 @@ import Link from 'next/link';
 
 export const dynamic = 'force-dynamic';
 
-export default async function TasksPage({ searchParams }: { searchParams: Promise<{ filter?: string }> }) {
+export default async function TasksPage({ 
+  searchParams 
+}: { 
+  searchParams: Promise<{ filter?: string }> 
+}) {
   const { filter } = await searchParams;
   const scope = await getSessionScope();
   if (!scope) redirect('/login');
 
-  const currentFilter = filter || 'pending';
+  const currentFilter = filter || 'open';
   
-  let statusFilter: any = { in: ['PENDING', 'OVERDUE', 'IN_PROGRESS'] };
+  let statusFilter: any = { in: ['PENDING', 'IN_PROGRESS'] };
+  if (currentFilter === 'overdue') statusFilter = 'OVERDUE';
   if (currentFilter === 'completed') statusFilter = 'COMPLETED';
-  if (currentFilter === 'all') statusFilter = { not: 'SKIPPED' };
+  if (currentFilter === 'skipped') statusFilter = 'SKIPPED';
+  if (currentFilter === 'all') statusFilter = { not: undefined };
 
   const tasks = await prisma.task.findMany({
     where: { siteId: { in: scope.siteIds }, status: statusFilter },
@@ -31,8 +37,10 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
   }));
 
   const tabs = [
-    { id: 'pending', label: 'Pending & Overdue' },
+    { id: 'open', label: 'Open' },
+    { id: 'overdue', label: 'Overdue' },
     { id: 'completed', label: 'Completed' },
+    { id: 'skipped', label: 'Skipped' },
     { id: 'all', label: 'All Tasks' },
   ];
 
