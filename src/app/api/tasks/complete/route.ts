@@ -40,10 +40,12 @@ export async function POST(req: Request) {
     }
   }
 
+  // ... existing auth checks and weigh validation ...
+
   const updated = await prisma.task.update({
     where: { id: p.data.taskId },
     data: {
-      status: 'COMPLETED',
+      status: 'PENDING_VERIFICATION', // <--- Changed from COMPLETED
       completedAt: new Date(),
       completedById: scope.userId,
       notes: p.data.notes || task.notes,

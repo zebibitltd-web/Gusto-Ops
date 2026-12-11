@@ -173,6 +173,7 @@ model Batch {
   transfersOut       BatchTransfer[]  @relation("TransfersOut")
   transfersIn        BatchTransfer[]  @relation("TransfersIn")
   bills              PondBill[]
+  targetCycleDays Int @default(133)
 
   @@index([cohortCode])
   @@index([pondId, status])
@@ -606,9 +607,10 @@ enum TaskType {
 enum TaskStatus {
   PENDING
   IN_PROGRESS
+  OVERDUE
+  PENDING_VERIFICATION // <--- Add this
   COMPLETED
   SKIPPED
-  OVERDUE
 }
 
 enum RecurrenceRule {

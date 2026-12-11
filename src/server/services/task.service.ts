@@ -40,7 +40,14 @@ export async function generateUpcomingTasks() {
 export async function generateBatchTasks(batchId: string) {
   const batch = await prisma.batch.findUnique({ where: { id: batchId }, include: { pond: true } });
   if (!batch) return 0;
-  const weighDays = [14, 28, 42, 56, 70, 84, 98, 112, 126, 133];
+
+  // DYNAMIC SCHEDULE: Weigh every 14 days until the target cycle day
+  const weighDays = [];
+  const target = batch.targetCycleDays || 133;
+  for (let day = 14; day <= target; day += 14) {
+    weighDays.push(day);
+  }
+
   const today = todayUTC();
   let created = 0;
   for (const day of weighDays) {

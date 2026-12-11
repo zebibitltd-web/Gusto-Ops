@@ -1,0 +1,6 @@
+-- AlterEnum
+ALTER TYPE "TaskStatus" ADD VALUE 'PENDING_VERIFICATION';
+
+-- AlterTable
+ALTER TABLE "Batch" ADD COLUMN     "targetCycleDays" INTEGER NOT NULL DEFAULT 133;
+

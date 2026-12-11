@@ -16,19 +16,34 @@ export default async function TasksPage({
   if (!scope) redirect('/login');
 
   const currentFilter = filter || 'open';
-  
-  let statusFilter: any = { in: ['PENDING', 'IN_PROGRESS'] };
-  if (currentFilter === 'overdue') statusFilter = 'OVERDUE';
-  if (currentFilter === 'completed') statusFilter = 'COMPLETED';
-  if (currentFilter === 'skipped') statusFilter = 'SKIPPED';
-  if (currentFilter === 'all') statusFilter = { not: undefined };
+  const threeDaysFromNow = new Date();
+  threeDaysFromNow.setDate(threeDaysFromNow.getDate() + 3);
 
-  const tasks = await prisma.task.findMany({
-    where: { siteId: { in: scope.siteIds }, status: statusFilter },
-    include: { pond: { select: { code: true } }, site: { select: { code: true } } },
-    orderBy: { dueAt: 'asc' },
-    take: 100,
-  });
+  const baseWhere: any = { siteId: { in: scope.siteIds } };
+  
+  // HIDE FUTURE TASKS (> 3 days) from Open/Overdue views
+  const activeWhere = { ...baseWhere, dueAt: { lte: threeDaysFromNow } };
+
+  let whereClause: any = activeWhere;
+  if (currentFilter === 'open') whereClause.status = { in: ['PENDING', 'IN_PROGRESS'] };
+  if (currentFilter === 'overdue') whereClause.status = 'OVERDUE';
+  if (currentFilter === 'verify') whereClause.status = 'PENDING_VERIFICATION';
+  if (currentFilter === 'completed') whereClause = { ...baseWhere, status: 'COMPLETED' };
+  if (currentFilter === 'skipped') whereClause = { ...baseWhere, status: 'SKIPPED' };
+  if (currentFilter === 'all') whereClause = baseWhere;
+
+  const [tasks, openCount, overdueCount, verifyCount, completedCount] = await Promise.all([
+    prisma.task.findMany({
+      where: whereClause,
+      include: { pond: { select: { code: true } }, site: { select: { code: true } } },
+      orderBy: { dueAt: 'asc' },
+      take: 100,
+    }),
+    prisma.task.count({ where: { ...activeWhere, status: { in: ['PENDING', 'IN_PROGRESS'] } } }),
+    prisma.task.count({ where: { ...activeWhere, status: 'OVERDUE' } }),
+    prisma.task.count({ where: { ...baseWhere, status: 'PENDING_VERIFICATION' } }),
+    prisma.task.count({ where: { ...baseWhere, status: 'COMPLETED' } }),
+  ]);
 
   const items: TaskItem[] = tasks.map(t => ({
     id: t.id, title: t.title, description: t.description,
@@ -37,11 +52,11 @@ export default async function TasksPage({
   }));
 
   const tabs = [
-    { id: 'open', label: 'Open' },
-    { id: 'overdue', label: 'Overdue' },
-    { id: 'completed', label: 'Completed' },
-    { id: 'skipped', label: 'Skipped' },
-    { id: 'all', label: 'All Tasks' },
+    { id: 'open', label: 'Open', count: openCount },
+    { id: 'overdue', label: 'Overdue', count: overdueCount },
+    { id: 'verify', label: 'Verify', count: verifyCount },
+    { id: 'completed', label: 'Completed', count: completedCount },
+    { id: 'all', label: 'All Tasks', count: null },
   ];
 
   return (
@@ -59,14 +74,19 @@ export default async function TasksPage({
           <Link 
             key={t.id} 
             href={`/tasks?filter=${t.id}`}
-            className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${currentFilter === t.id ? 'bg-teal-50 text-teal-700' : 'text-slate-600 hover:bg-slate-50'}`}
+            className={`flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${currentFilter === t.id ? 'bg-teal-50 text-teal-700' : 'text-slate-600 hover:bg-slate-50'}`}
           >
             {t.label}
+            {t.count !== null && t.count > 0 && (
+              <span className={`px-2 py-0.5 rounded-full text-xs ${currentFilter === t.id ? 'bg-teal-200 text-teal-800' : 'bg-slate-200 text-slate-600'}`}>
+                {t.count}
+              </span>
+            )}
           </Link>
         ))}
       </div>
 
-      <TaskList tasks={items} />
+      <TaskList tasks={items} role={scope.role} />
     </div>
   );
 }
