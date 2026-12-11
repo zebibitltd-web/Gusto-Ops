@@ -30,11 +30,49 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         if (!(await bcrypt.compare(pin, user.pinHash))) return null;
 
         return {
-          id: user.id, name: user.name, role: user.role,
-          farmId: user.farmId, siteId: user.siteId,
+          id: user.id, 
+          name: user.name, 
+          role: user.role,
+          farmId: user.farmId, 
+          siteId: user.siteId,
           mustChangePin: user.mustChangePin,
+          sessionVersion: user.sessionVersion, // Required for the security check
         } as any;
       },
     }),
   ],
+  callbacks: {
+    ...authConfig.callbacks,
+    async jwt(params: any) {
+      let token = params.token;
+      
+      if (params.user) {
+        // 1. Restore the initial token setup (This was missing and caused the redirect loop)
+        token.id = (params.user as any).id;
+        token.role = (params.user as any).role;
+        token.farmId = (params.user as any).farmId;
+        token.siteId = (params.user as any).siteId;
+        token.mustChangePin = (params.user as any).mustChangePin;
+        
+        // 2. Add the session version
+        token.sessionVersion = (params.user as any).sessionVersion;
+      } else if (token?.id) {
+        // 3. Verify session version on subsequent requests (Kicks out fired users)
+        const dbUser = await prisma.user.findUnique({ 
+          where: { id: token.id as string },
+          select: { active: true, role: true, mustChangePin: true, sessionVersion: true }
+        });
+        
+        if (!dbUser || !dbUser.active || dbUser.sessionVersion !== token.sessionVersion) {
+          return null; // Invalidate session completely
+        }
+        
+        // Update token with any fresh DB data
+        token.role = dbUser.role;
+        token.mustChangePin = dbUser.mustChangePin;
+      }
+      
+      return token;
+    }
+  }
 });
