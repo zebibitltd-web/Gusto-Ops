@@ -41,6 +41,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       },
     }),
   ],
+
   callbacks: {
     ...authConfig.callbacks,
     async jwt(params: any) {
@@ -53,30 +54,20 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.farmId = (params.user as any).farmId;
         token.siteId = (params.user as any).siteId;
         token.mustChangePin = (params.user as any).mustChangePin;
-        token.sessionVersion = (params.user as any).sessionVersion ?? 0;
         return token;
       }
 
-      // Subsequent requests: verify session version
+      // Subsequent requests: verify user is still active
       if (token?.id) {
         const dbUser = await prisma.user.findUnique({ 
           where: { id: token.id as string },
-          select: { active: true, role: true, mustChangePin: true, sessionVersion: true }
+          select: { active: true, role: true, mustChangePin: true }
         });
         
-        // 1. Kick out if user is deleted or deactivated
         if (!dbUser || !dbUser.active) {
           return null; 
         }
-
-        // 2. Kick out if session version changed (Role change, PIN change, etc)
-        const dbVersion = dbUser.sessionVersion ?? 0;
-        const tokenVersion = token.sessionVersion ?? 0;
-        if (dbVersion !== tokenVersion) {
-          return null; 
-        }
         
-        // 3. Keep token fresh with latest DB data
         token.role = dbUser.role;
         token.mustChangePin = dbUser.mustChangePin;
       }
@@ -84,4 +75,5 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       return token;
     }
   }
+
 });
