@@ -11,10 +11,15 @@ export async function getNotifications() {
   const threeDaysAgo = new Date(now); threeDaysAgo.setDate(now.getDate() - 3);
 
   const [alerts, memos, pendingSales, tasks] = await Promise.all([
-    prisma.alert.count({ 
-      where: { acknowledgedAt: null, batch: { pond: { site: { id: { in: scope.siteIds } } } } } 
+    prisma.alert.count({
+      where: {
+        acknowledgedAt: null,
+        OR: [
+          { batch: { pond: { site: { id: { in: scope.siteIds } } } } },
+          { farmId: scope.farmId } // <--- Captures the new Low Stock farm alerts
+        ]
+      }
     }),
-    // FIX: Count unread MemoMessages for the user's role
     prisma.memoMessage.count({
       where: {
         thread: {
@@ -24,19 +29,19 @@ export async function getNotifications() {
         NOT: { readBy: { has: scope.userId } }
       }
     }),
-    scope.role !== 'FARM_HAND' 
-      ? prisma.sale.count({ 
-          where: { 
-            status: 'PENDING_APPROVAL', 
+    scope.role !== 'FARM_HAND'
+      ? prisma.sale.count({
+          where: {
+            status: 'PENDING_APPROVAL',
             OR: [
               { batch: { pond: { site: { id: { in: scope.siteIds } } } } },
               { referralSiteId: { in: scope.siteIds } }
             ]
-          } 
-        }) 
+          }
+        })
       : 0,
-    prisma.task.count({ 
-      where: { assignedToId: scope.userId, status: { in: ['PENDING', 'OVERDUE'] }, dueAt: { gte: threeDaysAgo, lte: fiveDaysFromNow } } 
+    prisma.task.count({
+      where: { assignedToId: scope.userId, status: { in: ['PENDING', 'OVERDUE'] }, dueAt: { gte: threeDaysAgo, lte: fiveDaysFromNow } }
     }),
   ]);
 

@@ -20,7 +20,11 @@ export default async function PondsPage({
     include: { 
       ponds: { 
         include: { 
-          batches: { where: { status: { in: ['ACTIVE', 'HARVESTING'] } }, take: 1 },
+          batches: { 
+  where: { status: { in: ['ACTIVE', 'HARVESTING'] } }, 
+  take: 1,
+  select: { id: true, cohortCode: true, stockingDate: true, targetCycleDays: true } 
+},
           rates: { orderBy: { effectiveFrom: 'desc' }, take: 2 }
         } 
       } 

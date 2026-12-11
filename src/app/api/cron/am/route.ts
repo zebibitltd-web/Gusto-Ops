@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { watDateKey, todayUTC } from '@/lib/utils/date';
 import { drainQueue } from '@/server/services/whatsapp.service';
 import { generateUpcomingTasks, sendTaskReminders, markOverdueTasks } from '@/server/services/task.service';
+import { checkLowStockAlerts } from '@/server/services/inventory.service';
 
 export const runtime = 'nodejs';
 
@@ -20,12 +21,14 @@ export async function GET(req: Request) {
   const today = todayUTC();
   const results: Record<string, unknown> = { dateKey };
 
-  const [generated, reminded, overdueTasks] = await Promise.all([
-    generateUpcomingTasks().catch(() => 0),
-    sendTaskReminders().catch(() => 0),
-    markOverdueTasks().catch(() => 0),
-  ]);
-  results.tasks = { generated, reminded, overdueTasks };
+const [generated, reminded, overdueTasks, lowStockAlerts] = await Promise.all([
+  generateUpcomingTasks().catch(() => 0),
+  sendTaskReminders().catch(() => 0),
+  markOverdueTasks().catch(() => 0),
+  checkLowStockAlerts().catch(() => 0),
+]);
+results.lowStockAlerts = lowStockAlerts;
+
 
   const key = `${dateKey}:AM`;
   const claimed = await prisma.cronRun

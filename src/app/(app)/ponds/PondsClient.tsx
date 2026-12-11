@@ -109,7 +109,7 @@ export function PondsClient({ sites, currentSiteId }: { sites: any[], currentSit
               const powerRate = p.rates.find((r: any) => r.type === 'POWER');
 
               let dayNum = 0;
-              let targetDays = 133;
+              let targetDays = activeBatch?.targetCycleDays || 133;
               let progressPct = 0;
               if (activeBatch && activeBatch.stockingDate) {
                 const start = new Date(activeBatch.stockingDate).getTime();

@@ -25,6 +25,8 @@ model Farm {
   vendors          Vendor[]
   expenses         Expense[]
   memoThreads      MemoThread[]
+  alerts           Alert[]   // <--- ADD THIS
+
 }
 
 model Site {
@@ -481,6 +483,7 @@ model FeedProduct {
   kgPerBag      Float
   costPerKg     Float
   stockKg       Float          @default(0)
+  lowStockThresholdKg Float?         @default(100) // <--- ADD THIS
   pelletSizeMm  Float          @default(0)
   inputReceipts InputReceipt[]
   dailyLogs     DailyLog[]
@@ -689,6 +692,7 @@ enum AlertType {
   MORTALITY_SPIKE
   MISSED_LOG
   OVERDUE_RECEIVABLE
+  LOW_STOCK
   BIOMASS_GAP
   GROWTH_LAG
   LOW_FEED_STOCK
@@ -705,6 +709,8 @@ model Alert {
   id               String    @id @default(cuid())
   batchId          String?
   batch            Batch?    @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  farmId           String?   // <--- ADD THIS
+  farm             Farm?     @relation(fields: [farmId], references: [id], onDelete: Cascade) // <--- ADD THIS
   type             AlertType
   severity         Severity
   message          String

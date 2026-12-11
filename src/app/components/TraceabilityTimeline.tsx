@@ -16,7 +16,7 @@ interface TraceabilityProps {
 }
 
 export function TraceabilityTimeline({ batch }: TraceabilityProps) {
-  const totalFeed = batch.logs.reduce((sum, log) => sum + (log.feedActualKg || 0), 0);
+  const totalFeed = batch.logs.reduce((sum, log) => sum + (log.feedActualKg || 0), 0) + (batch.onboarding?.priorFeedKg || 0);
   const latestHarvest = batch.harvests[batch.harvests.length - 1];
   const dayCount = latestHarvest 
     ? daysBetween(new Date(batch.stockingDate), new Date(latestHarvest.date))
