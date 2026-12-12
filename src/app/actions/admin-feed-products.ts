@@ -21,30 +21,58 @@ const feedSchema = z.object({
   kgPerBag: z.number().positive(),
   costPerKg: z.number().nonnegative(),
   stockKg: z.number().nonnegative(),
+  lowStockThresholdKg: z.number().min(0).default(100),
 });
 
 export async function createFeedProduct(input: unknown): Promise<ActionResult<{ id: string }>> {
   const g = await requireManagerOrOwner();
   if ('error' in g) return err(g.error, 'Manager or Owner only');
+  
   const p = feedSchema.safeParse(input);
   if (!p.success) return err('validation', p.error.issues[0].message);
+  
   try {
-    const f = await prisma.feedProduct.create({ data: { farmId: g.farmId, ...p.data } });
+    const f = await prisma.feedProduct.create({ 
+      data: { 
+        farmId: g.farmId, 
+        ...p.data // p.data contains all validated fields including lowStockThresholdKg
+      } 
+    });
     await audit('FeedProduct', f.id, 'create', g.userId, null, f);
-    revalidatePath('/admin/feed-products'); revalidatePath('/inputs'); revalidatePath('/batches/new');
+    revalidatePath('/admin/feed-products'); 
+    revalidatePath('/inputs'); 
+    revalidatePath('/batches/new');
     return ok({ id: f.id });
-  } catch (e: any) { return err('db_error', 'Internal error'); }
+  } catch (e: any) { 
+    return err('db_error', 'Internal error'); 
+  }
 }
 
-export async function updateFeedProduct(input: { feedProductId: string, name: string, brand: string, proteinPct: number, pelletSizeMm: number, kgPerBag: number, costPerKg: number }): Promise<ActionResult<{ id: string }>> {
+export async function updateFeedProduct(input: { 
+  feedProductId: string, 
+  name: string, 
+  brand: string, 
+  proteinPct: number, 
+  pelletSizeMm: number, 
+  kgPerBag: number, 
+  costPerKg: number,
+  lowStockThresholdKg: number // <--- Added to signature
+}): Promise<ActionResult<{ id: string }>> {
   const g = await requireManagerOrOwner();
   if ('error' in g) return err(g.error, 'Manager or Owner only');
+  
   try {
-    await prisma.feedProduct.update({ where: { id: input.feedProductId, farmId: g.farmId }, data: input });
-    await audit('FeedProduct', input.feedProductId, 'update', g.userId, null, input);
+    const { feedProductId, ...updateData } = input;
+    await prisma.feedProduct.update({ 
+      where: { id: feedProductId, farmId: g.farmId }, 
+      data: updateData 
+    });
+    await audit('FeedProduct', feedProductId, 'update', g.userId, null, input);
     revalidatePath('/admin/feed-products');
-    return ok({ id: input.feedProductId });
-  } catch (e: any) { return err('db_error', 'Internal error'); }
+    return ok({ id: feedProductId });
+  } catch (e: any) { 
+    return err('db_error', 'Internal error'); 
+  }
 }
 
 export async function adjustStock(input: { feedProductId: string; stockKg: number }): Promise<ActionResult<{ id: string }>> {

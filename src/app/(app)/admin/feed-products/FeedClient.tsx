@@ -6,7 +6,9 @@ import { Dialog } from '@/app/components/ui/Dialog';
 
 export function FeedClient({ feeds }: { feeds: any[] }) {
   const router = useRouter();
-  const [form, setForm] = useState({ name: '', brand: '', proteinPct: '45', pelletSizeMm: '3', kgPerBag: '15', costPerKg: '1200', stockKg: '0' });
+  const [form, setForm] = useState({ 
+    name: '', brand: '', proteinPct: '45', pelletSizeMm: '3', kgPerBag: '15', costPerKg: '1200', stockKg: '0', lowStockThresholdKg: '100' 
+  });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   
@@ -17,10 +19,21 @@ export function FeedClient({ feeds }: { feeds: any[] }) {
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true); setMsg('');
-    const res = await createFeedProduct({ ...form, proteinPct: Number(form.proteinPct), pelletSizeMm: Number(form.pelletSizeMm), kgPerBag: Number(form.kgPerBag), costPerKg: Number(form.costPerKg), stockKg: Number(form.stockKg) });
+    const res = await createFeedProduct({ 
+      ...form, 
+      proteinPct: Number(form.proteinPct), 
+      pelletSizeMm: Number(form.pelletSizeMm), 
+      kgPerBag: Number(form.kgPerBag), 
+      costPerKg: Number(form.costPerKg), 
+      stockKg: Number(form.stockKg),
+      lowStockThresholdKg: Number(form.lowStockThresholdKg)
+    });
     setBusy(false);
     if (!res.ok) setMsg(res.message);
-    else { setForm({ name: '', brand: '', proteinPct: '45', pelletSizeMm: '3', kgPerBag: '15', costPerKg: '1200', stockKg: '0' }); router.refresh(); }
+    else { 
+      setForm({ name: '', brand: '', proteinPct: '45', pelletSizeMm: '3', kgPerBag: '15', costPerKg: '1200', stockKg: '0', lowStockThresholdKg: '100' }); 
+      router.refresh(); 
+    }
   }
 
   async function handleEditSubmit(e: React.FormEvent) {
@@ -28,9 +41,14 @@ export function FeedClient({ feeds }: { feeds: any[] }) {
     if (!editingFeed) return;
     setBusy(true);
     const res = await updateFeedProduct({ 
-      feedProductId: editingFeed.id, name: editingFeed.name, brand: editingFeed.brand, 
-      proteinPct: Number(editingFeed.proteinPct), pelletSizeMm: Number(editingFeed.pelletSizeMm), 
-      kgPerBag: Number(editingFeed.kgPerBag), costPerKg: Number(editingFeed.costPerKg) 
+      feedProductId: editingFeed.id, 
+      name: editingFeed.name, 
+      brand: editingFeed.brand, 
+      proteinPct: Number(editingFeed.proteinPct), 
+      pelletSizeMm: Number(editingFeed.pelletSizeMm), 
+      kgPerBag: Number(editingFeed.kgPerBag), 
+      costPerKg: Number(editingFeed.costPerKg),
+      lowStockThresholdKg: Number(editingFeed.lowStockThresholdKg)
     });
     setBusy(false);
     if (res.ok) { setEditingFeed(null); router.refresh(); } else alert(res.message);
@@ -59,6 +77,10 @@ export function FeedClient({ feeds }: { feeds: any[] }) {
           <div><label className="label">Bag Size (kg)</label><input required type="number" step="0.1" value={form.kgPerBag} onChange={e => setForm({...form, kgPerBag: e.target.value})} className="input" /></div>
           <div><label className="label">Cost per kg (₦)</label><input required type="number" value={form.costPerKg} onChange={e => setForm({...form, costPerKg: e.target.value})} className="input" /></div>
           <div><label className="label">Initial Stock (kg)</label><input required type="number" value={form.stockKg} onChange={e => setForm({...form, stockKg: e.target.value})} className="input" /></div>
+          <div>
+            <label className="label">Low Stock Threshold (kg)</label>
+            <input required type="number" value={form.lowStockThresholdKg} onChange={e => setForm({ ...form, lowStockThresholdKg: e.target.value })} className="input" placeholder="e.g. 100" />
+          </div>
         </div>
         <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Add Feed Product'}</button>
         {msg && <p className="text-sm text-rose-600">{msg}</p>}
@@ -66,8 +88,19 @@ export function FeedClient({ feeds }: { feeds: any[] }) {
 
       <div className="card overflow-hidden">
         <div className="overflow-x-auto">
-          <div className="overflow-x-auto w-full"><table className="data-table">
-            <thead><tr><th>Product</th><th className="text-right">Protein</th><th className="text-right">Pellet</th><th className="text-right">Bag</th><th className="text-right">Cost/kg</th><th className="text-right">Stock</th><th className="text-right">Actions</th></tr></thead>
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th className="text-right">Protein</th>
+                <th className="text-right">Pellet</th>
+                <th className="text-right">Bag</th>
+                <th className="text-right">Cost/kg</th>
+                <th className="text-right">Stock</th>
+                <th className="text-right">Alert Threshold</th>
+                <th className="text-right">Actions</th>
+              </tr>
+            </thead>
             <tbody>
               {feeds.map(f => (
                 <tr key={f.id}>
@@ -76,18 +109,17 @@ export function FeedClient({ feeds }: { feeds: any[] }) {
                   <td className="text-right">{f.pelletSizeMm > 0 ? `${f.pelletSizeMm} mm` : '—'}</td>
                   <td className="text-right">{f.kgPerBag} kg</td>
                   <td className="text-right">₦{f.costPerKg.toLocaleString('en-US')}</td>
-                  <td className={`text-right font-bold ${f.stockKg < 50 ? 'text-rose-600' : 'text-emerald-600'}`}>{f.stockKg.toFixed(0)} kg</td>
-                  <td className="text-right whitespace-nowrap">
-                    <div className="flex items-center justify-end gap-3">
-                      <button onClick={() => setEditingFeed(f)} className="text-xs text-sky-600 hover:underline">Edit</button>
-                      <button onClick={() => { setStockFeed(f); setNewStock(String(f.stockKg)); }} className="text-xs text-amber-600 hover:underline">Set Stock</button>
-                      <button onClick={async () => { if(confirm('Delete?')) { await deleteFeedProduct(f.id); router.refresh(); } }} className="text-xs text-rose-600 hover:underline">Delete</button>
-                    </div>
+                  <td className={`text-right font-bold ${f.stockKg < (f.lowStockThresholdKg ?? 100) ? 'text-rose-600' : 'text-emerald-600'}`}>{f.stockKg.toFixed(0)} kg</td>
+                  <td className="text-right text-slate-600">{f.lowStockThresholdKg ?? 100} kg</td>
+                  <td className="text-right space-x-3">
+                    <button onClick={() => setEditingFeed(f)} className="text-xs text-sky-600 hover:underline">Edit</button>
+                    <button onClick={() => { setStockFeed(f); setNewStock(String(f.stockKg)); }} className="text-xs text-amber-600 hover:underline">Set Stock</button>
+                    <button onClick={async () => { if(confirm('Delete?')) { await deleteFeedProduct(f.id); router.refresh(); } }} className="text-xs text-rose-600 hover:underline">Delete</button>
                   </td>
                 </tr>
               ))}
             </tbody>
-          </table></div>
+          </table>
         </div>
       </div>
 
@@ -101,6 +133,10 @@ export function FeedClient({ feeds }: { feeds: any[] }) {
               <div><label className="label">Pellet (mm)</label><input required type="number" value={editingFeed.pelletSizeMm} onChange={e => setEditingFeed({...editingFeed, pelletSizeMm: e.target.value})} className="input" /></div>
               <div><label className="label">Bag (kg)</label><input required type="number" value={editingFeed.kgPerBag} onChange={e => setEditingFeed({...editingFeed, kgPerBag: e.target.value})} className="input" /></div>
               <div><label className="label">Cost/kg</label><input required type="number" value={editingFeed.costPerKg} onChange={e => setEditingFeed({...editingFeed, costPerKg: e.target.value})} className="input" /></div>
+              <div className="col-span-2">
+                <label className="label">Low Stock Threshold (kg)</label>
+                <input required type="number" value={editingFeed.lowStockThresholdKg ?? 100} onChange={e => setEditingFeed({...editingFeed, lowStockThresholdKg: e.target.value})} className="input" />
+              </div>
             </div>
             <button className="btn w-full" disabled={busy}>{busy ? 'Saving…' : 'Save Changes'}</button>
           </form>

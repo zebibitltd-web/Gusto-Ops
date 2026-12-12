@@ -46,11 +46,10 @@ export function UtilitiesClient({ initialBills, currentMonth }: { initialBills: 
 
   return (
     <div className="space-y-6">
-      {/* Month Selector */}
       <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex items-center justify-between">
         <div>
           <label className="text-sm font-semibold text-slate-900 block">Select Month</label>
-          <p className="text-xs text-slate-500">View and manage bills for any month</p>
+          <p className="text-xs text-slate-500">View and manage bills for any historical month</p>
         </div>
         <input type="month" value={currentMonth} onChange={changeMonth} className="input max-w-[200px]" />
       </div>
@@ -69,21 +68,21 @@ export function UtilitiesClient({ initialBills, currentMonth }: { initialBills: 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="card p-5">
           <h2 className="font-semibold text-slate-900 mb-2">1. Generate Fixed Bills</h2>
-          <p className="text-xs text-slate-500 mb-4">Generates pro-rated Rent and Flat Power bills for {currentMonth}.</p>
+          <p className="text-xs text-slate-500 mb-4">Generates pro-rated Rent and Power bills for ponds that were active during {currentMonth}.</p>
           <button onClick={handleGenerate} disabled={busy} className="btn w-full">{busy ? 'Processing...' : 'Generate Fixed Bills'}</button>
         </div>
 
         <div className="card p-5">
-          <h2 className="font-semibold text-slate-900 mb-2">2. Log Shared Utility</h2>
-          <p className="text-xs text-slate-500 mb-4">Allocates a farm-wide bill by pond biomass.</p>
+          <h2 className="font-semibold text-slate-900 mb-2">2. Log Farm-Wide Expense</h2>
+          <p className="text-xs text-slate-500 mb-4">Diesel is split equally across active ponds. Labor/Water is split by biomass.</p>
           <form onSubmit={handleSharedAllocate} className="space-y-3">
             <div>
-              <label className="label">Utility Type</label>
+              <label className="label">Expense Type</label>
               <select value={sharedForm.type} onChange={e => setSharedForm({...sharedForm, type: e.target.value})} className="input">
-                <option value="POWER_ACTUAL">Actual Power (Diesel)</option>
-                <option value="WATER">Water Pumping</option>
-                <option value="LABOR">Shared Labor</option>
-                <option value="DEPRECIATION">Equipment Depreciation</option>
+                <option value="POWER_ACTUAL">Diesel (Farm-Wide Equal Split)</option>
+                <option value="WATER">Water Pumping (Biomass Split)</option>
+                <option value="LABOR">Shared Labor (Biomass Split)</option>
+                <option value="DEPRECIATION">Equipment Depreciation (Biomass Split)</option>
               </select>
             </div>
             <div><label className="label">Total Bill Amount (₦)</label><input required type="number" value={sharedForm.amount} onChange={e => setSharedForm({...sharedForm, amount: e.target.value})} className="input" placeholder="e.g. 150000" /></div>
