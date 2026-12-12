@@ -25,7 +25,15 @@ export async function computeCloseOut(batchId: string, userId: string, siteIds: 
   const inputCost = b.inputReceipts.reduce((a, i) => a + i.totalAmount, 0);
   const miscCost = b.costs.reduce((a, c) => a + c.amount, 0);
   const harvestCost = b.harvests.reduce((a, h) => a + h.costs.reduce((x, c) => x + c.amount, 0), 0);
-  const cost = inputCost + miscCost + harvestCost;
+  
+  // NEW: Fetch Utilities (Rent/Power/Diesel) directly
+  const utilityAgg = await prisma.pondBill.aggregate({ 
+    where: { batchId }, 
+    _sum: { amount: true } 
+  });
+  const utilityCost = utilityAgg._sum.amount ?? 0;
+
+  const cost = inputCost + miscCost + harvestCost + utilityCost;
 
   const harvestedKg = b.harvests.reduce((a, h) => a + h.liveWeightKg, 0);
 
@@ -64,7 +72,6 @@ export async function computeCloseOut(batchId: string, userId: string, siteIds: 
       data: { status: 'CLOSED', closedAt: co.closeDate },
     });
 
-    // NEW: Set Pond to RESTING for 14 days
     await tx.pond.update({
       where: { id: b.pondId },
       data: { 
@@ -74,7 +81,7 @@ export async function computeCloseOut(batchId: string, userId: string, siteIds: 
     });
 
     await tx.task.updateMany({
-      where: { batchId, status: { in: ['PENDING', 'OVERDUE', 'IN_PROGRESS'] } },
+      where: { batchId, status: { in: ['PENDING', 'OVERDUE', 'IN_PROGRESS', 'PENDING_VERIFICATION'] } },
       data: { status: 'SKIPPED', notes: 'Batch closed out' },
     });
 

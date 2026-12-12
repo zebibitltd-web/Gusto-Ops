@@ -219,7 +219,14 @@ export async function getProjection(batchId: string, targetWeightG = 959): Promi
     const inputAgg = await prisma.inputReceipt.aggregate({ where: { batchId }, _sum: { totalAmount: true } });
     const miscCost = batch.costs.reduce((a, c) => a + c.amount, 0);
     const harvestCost = batch.harvests.reduce((a, h) => a + h.costs.reduce((x, c) => x + c.amount, 0), 0);
-    const totalCostSoFar = (inputAgg._sum.totalAmount ?? 0) + miscCost + harvestCost;
+    
+    // NEW: Fetch Utilities (Rent/Power/Diesel) tied to this batch
+    const utilityAgg = await prisma.pondBill.aggregate({ where: { batchId }, _sum: { amount: true } });
+    const utilityCost = utilityAgg._sum.amount ?? 0;
+
+    // NEW: Included utilityCost in the total
+    const totalCostSoFar = (inputAgg._sum.totalAmount ?? 0) + miscCost + harvestCost + utilityCost;
+    
     const feedUnitPrice = feedProduct?.costPerKg ?? 0;
     const projectedTotalCost = totalCostSoFar + feed.kgRequiredToHarvest.point * feedUnitPrice;
     const lastSaleWithLines = batch.sales.find(s => s.lines.length > 0);

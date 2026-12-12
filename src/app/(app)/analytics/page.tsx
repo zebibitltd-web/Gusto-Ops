@@ -15,12 +15,13 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   const sites = await prisma.site.findMany({ where: { farmId: scope.farmId, active: true }, orderBy: { name: 'asc' } });
   const targetSiteIds = site && scope.siteIds.includes(site) ? [site] : scope.siteIds;
 
-  // 1. Fetch Financials & Trading Separately
-  const [ownSales, tradingSales, expenses, inputs, batches, harvests] = await Promise.all([
+  // Fetch Financials & Trading Separately
+  const [ownSales, tradingSales, expenses, inputs, utilities, batches, harvests] = await Promise.all([
     prisma.sale.aggregate({ where: { saleType: 'OWN_FARM', status: { not: 'PENDING_APPROVAL' }, batch: { pond: { site: { id: { in: targetSiteIds } } } } }, _sum: { totalAmount: true, paidAmount: true } }),
     prisma.sale.aggregate({ where: { saleType: { in: ['AGGREGATED', 'BROKERED'] }, status: { not: 'PENDING_APPROVAL' }, referralSiteId: { in: targetSiteIds } }, _sum: { totalAmount: true, paidAmount: true, brokerageFee: true } }),
     prisma.expense.aggregate({ where: { farmId: scope.farmId, status: 'APPROVED', OR: [{ siteId: { in: targetSiteIds } }, { siteId: null }] }, _sum: { amount: true } }),
     prisma.inputReceipt.aggregate({ where: { site: { id: { in: targetSiteIds } } }, _sum: { totalAmount: true } }),
+    prisma.pondBill.aggregate({ where: { pond: { site: { id: { in: targetSiteIds } } } }, _sum: { amount: true } }), // <--- ADDED
     prisma.batch.findMany({ where: { pond: { site: { id: { in: targetSiteIds } } }, status: { in: ['CLOSED', 'ARCHIVED'] } }, include: { closeOut: true } }),
     prisma.harvestEvent.aggregate({ where: { batch: { pond: { site: { id: { in: targetSiteIds } } } } }, _sum: { liveWeightKg: true, fishCount: true } }),
   ]);
@@ -29,8 +30,12 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   const tradingRevenue = tradingSales._sum.totalAmount ?? 0;
   const brokerageRevenue = tradingSales._sum.brokerageFee ?? 0;
   const totalRevenue = ownRevenue + tradingRevenue;
-  const totalCosts = (expenses._sum.amount ?? 0) + (inputs._sum.totalAmount ?? 0);
   
+  const totalExpenses = expenses._sum.amount ?? 0;
+  const totalInputs = inputs._sum.totalAmount ?? 0;
+  const totalUtilities = utilities._sum.amount ?? 0; // <--- ADDED
+  
+  const totalCosts = totalExpenses + totalInputs + totalUtilities; // <--- ADDED
   const netProfit = ownRevenue + brokerageRevenue - totalCosts;
 
   const closedBatches = batches.filter(b => b.closeOut);
@@ -54,13 +59,19 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
       <h2 className="text-sm font-bold uppercase tracking-wider text-slate-500 mb-2">Financials</h2>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card label="Total Revenue" value={`₦${totalRevenue.toLocaleString('en-US')}`} sub={`₦${(ownSales._sum.paidAmount ?? 0) + (tradingSales._sum.paidAmount ?? 0)} collected`} trend="up" />
-        <Card label="Total Costs" value={`₦${totalCosts.toLocaleString('en-US')}`} sub="Inputs & Expenses" trend="down" />
+        <Card label="Total Costs" value={`₦${totalCosts.toLocaleString('en-US')}`} sub="Inputs + Expenses + Utilities" trend="down" />
         <Card label="Net Profit" value={`₦${netProfit.toLocaleString('en-US')}`} sub="Own Farm + Brokerage - Costs" trend={netProfit > 0 ? 'up' : 'down'} />
         <Card label="Cost per Kg" value={`₦${Math.round(avgCostPerKg).toLocaleString('en-US')}`} sub="Average production cost" />
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-4">
+        <Card label="Inputs (Feed/Fingerlings)" value={`₦${totalInputs.toLocaleString('en-US')}`} sub="Direct batch costs" />
+        <Card label="Utilities (Rent/Power)" value={`₦${totalUtilities.toLocaleString('en-US')}`} sub="Farm-wide & Pond bills" />
+        <Card label="Other Expenses" value={`₦${totalExpenses.toLocaleString('en-US')}`} sub="Approved farm expenses" />
         <Card label="Own Farm Revenue" value={`₦${ownRevenue.toLocaleString('en-US')}`} sub="From harvested ponds" />
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-4">
         <Card label="Trading Volume" value={`₦${tradingRevenue.toLocaleString('en-US')}`} sub="Aggregated & Brokered Sales" />
         <Card label="Brokerage Margin" value={`₦${brokerageRevenue.toLocaleString('en-US')}`} sub="Your actual commission" />
       </div>
