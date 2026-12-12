@@ -8,6 +8,8 @@ export interface OutboxEntry {
   createdAt: number;
   attempts: number;
   lastError?: string;
+  /** True when the server rejected the entry for good (e.g. validation). Kept for a human to review, never auto-deleted. */
+  dead?: boolean;
   photoBlobId?: string;
   photoFieldName?: string;
 }

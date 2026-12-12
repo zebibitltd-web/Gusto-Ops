@@ -34,7 +34,7 @@ export default async function TaskDetail({ params }: { params: Promise<{ id: str
           <h1 className="page-title">{task.title}</h1>
           <p className="page-subtitle">
             {task.site.code} {task.pond ? `· Pond ${task.pond.code}` : ''} 
-            <span className={`ml-2 badge ${task.status === 'COMPLETED' ? 'badge-success' : task.status === 'OVERDUE' ? 'badge-danger' : 'badge-warning'}`}>{task.status}</span>
+            <span className={`ml-2 badge ${task.status === 'COMPLETED' ? 'badge-success' : task.status === 'OVERDUE' ? 'badge-danger' : 'badge-warning'}`}>{task.status === 'PENDING_VERIFICATION' ? 'Pending Approval' : task.status.replace(/_/g, ' ')}</span>
           </p>
         </div>
       </div>

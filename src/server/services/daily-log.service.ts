@@ -16,6 +16,7 @@ export async function submitLog(input: LogInput, userId: string, siteIds: string
   const batch = await prisma.batch.findUnique({ where: { id: input.batchId }, include: { pond: true } });
   if (!batch) throw Object.assign(new Error('Batch not found'), { status: 404 });
   if (!siteIds.includes(batch.pond.siteId)) throw Object.assign(new Error('Forbidden'), { status: 403 });
+  if (batch.status === 'CLOSED' || batch.status === 'ARCHIVED') throw Object.assign(new Error('This batch is closed and no longer accepts new records.'), { status: 409 });
 
   const baseline = await getBatchBaseline(input.batchId);
   if (!baseline) throw Object.assign(new Error('Batch not found'), { status: 404 });

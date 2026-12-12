@@ -51,8 +51,13 @@ export async function rejectSale(saleId: string, reason: string): Promise<Action
   if (!scope) return err('unauthorized', 'Sign in');
   if (scope.role === 'FARM_HAND') return err('forbidden', 'Manager or Owner only');
 
-  const sale = await prisma.sale.findUnique({ where: { id: saleId } });
+  const sale = await prisma.sale.findUnique({
+    where: { id: saleId },
+    include: { batch: { include: { pond: { select: { siteId: true } } } } },
+  });
   if (!sale) return err('not_found', 'Sale not found');
+  const rejectSiteId = sale.batch ? sale.batch.pond.siteId : sale.referralSiteId;
+  if (!rejectSiteId || !scope.siteIds.includes(rejectSiteId)) return err('forbidden', 'Wrong site');
   if (sale.status !== 'PENDING_APPROVAL') return err('conflict', 'Not pending');
 
   await prisma.sale.update({ 
@@ -70,8 +75,13 @@ export async function deleteSale(saleId: string): Promise<ActionResult<{ id: str
   if (!scope) return err('unauthorized', 'Sign in');
   if (scope.role !== 'OWNER') return err('forbidden', 'Owner only');
   
-  const sale = await prisma.sale.findUnique({ where: { id: saleId }, include: { payments: true } });
+  const sale = await prisma.sale.findUnique({
+    where: { id: saleId },
+    include: { payments: true, batch: { include: { pond: { select: { siteId: true } } } } },
+  });
   if (!sale) return err('not_found', 'Sale not found');
+  const deleteSiteId = sale.batch ? sale.batch.pond.siteId : sale.referralSiteId;
+  if (!deleteSiteId || !scope.siteIds.includes(deleteSiteId)) return err('forbidden', 'Wrong site');
   if (sale.payments.length > 0) return err('conflict', 'Cannot delete a sale with payments.');
   if (sale.status !== 'REJECTED' && sale.status !== 'PENDING_APPROVAL') return err('conflict', 'Can only delete rejected or pending sales.');
   

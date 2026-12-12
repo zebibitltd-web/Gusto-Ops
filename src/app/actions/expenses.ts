@@ -23,7 +23,13 @@ export async function createExpense(input: unknown): Promise<ActionResult<{ id: 
 
   try {
     const isHand = scope.role === 'FARM_HAND';
-    
+
+    if (p.data.siteId && !scope.siteIds.includes(p.data.siteId)) return err('forbidden', 'Wrong site');
+    if (p.data.pondId) {
+      const pond = await prisma.pond.findUnique({ where: { id: p.data.pondId }, select: { siteId: true } });
+      if (!pond || !scope.siteIds.includes(pond.siteId)) return err('forbidden', 'Wrong pond');
+    }
+
     const expense = await prisma.expense.create({
       data: {
         farmId: scope.farmId,
@@ -52,6 +58,9 @@ export async function approveExpense(id: string): Promise<ActionResult<{ id: str
   if (scope.role === 'FARM_HAND') return err('forbidden', 'Manager or Owner only');
 
   try {
+    const target = await prisma.expense.findFirst({ where: { id, farmId: scope.farmId }, select: { siteId: true } });
+    if (!target) return err('not_found', 'Expense not found');
+    if (target.siteId && !scope.siteIds.includes(target.siteId)) return err('forbidden', 'Wrong site');
     await prisma.expense.update({ where: { id, farmId: scope.farmId }, data: { status: 'APPROVED' } });
     await audit('Expense', id, 'approve', scope.userId, null, null);
     revalidatePath('/expenses');
@@ -68,6 +77,9 @@ export async function rejectExpense(id: string): Promise<ActionResult<{ id: stri
   if (scope.role === 'FARM_HAND') return err('forbidden', 'Manager or Owner only');
 
   try {
+    const target = await prisma.expense.findFirst({ where: { id, farmId: scope.farmId }, select: { siteId: true } });
+    if (!target) return err('not_found', 'Expense not found');
+    if (target.siteId && !scope.siteIds.includes(target.siteId)) return err('forbidden', 'Wrong site');
     await prisma.expense.update({ where: { id, farmId: scope.farmId }, data: { status: 'REJECTED' } });
     await audit('Expense', id, 'reject', scope.userId, null, null);
     revalidatePath('/expenses');

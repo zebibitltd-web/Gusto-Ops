@@ -14,7 +14,7 @@ export async function getFarmAnalytics(targetSiteId?: string) {
     // Sales: Batch belongs to site OR Referral belongs to site
     prisma.sale.aggregate({ 
       where: { 
-        status: { not: 'PENDING_APPROVAL' },
+        status: { notIn: ['PENDING_APPROVAL', 'REJECTED'] },
         OR: [
           { batch: { pond: { site: { id: { in: siteIds } } } } },
           { referralSiteId: { in: siteIds } }

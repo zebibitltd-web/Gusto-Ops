@@ -37,7 +37,7 @@ results.lowStockAlerts = lowStockAlerts;
     .catch((e: any) => e.code !== 'P2002');
 
   if (claimed) {
-    const active = await prisma.batch.findMany({ where: { status: 'ACTIVE' } });
+    const active = await prisma.batch.findMany({ where: { status: { in: ['ACTIVE', 'HARVESTING'] } } });
     for (const b of active) {
       const log = await prisma.dailyLog.findFirst({ where: { batchId: b.id, date: today, meal: 'AM' } });
       if (!log) await prisma.alert.create({

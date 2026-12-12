@@ -15,7 +15,9 @@ export default async function TasksPage({
   const scope = await getSessionScope();
   if (!scope) redirect('/login');
 
-  const currentFilter = filter || 'open';
+  const isHand = scope.role === 'FARM_HAND';
+  // Farm hands cannot approve, so the Pending Approval tab is hidden from them.
+  const currentFilter = isHand && filter === 'verify' ? 'open' : (filter || 'open');
   const threeDaysFromNow = new Date();
   threeDaysFromNow.setDate(threeDaysFromNow.getDate() + 3);
 
@@ -49,13 +51,14 @@ export default async function TasksPage({
     pondCode: t.pond ? t.pond.code : null, siteCode: t.site.code,
   }));
 
-  const tabs = [
+  const allTabs = [
     { id: 'open', label: 'Open', count: openCount },
     { id: 'overdue', label: 'Overdue', count: overdueCount },
     { id: 'verify', label: 'Pending Approval', count: verifyCount },
     { id: 'completed', label: 'Completed', count: completedCount },
     { id: 'all', label: 'All Tasks', count: null },
   ];
+  const tabs = isHand ? allTabs.filter(t => t.id !== 'verify') : allTabs;
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto animate-fade-in">

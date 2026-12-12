@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getSessionScope } from '@/lib/sites';
 import { prisma } from '@/lib/prisma';
+import { audit } from '@/lib/audit';
 
 export const runtime = 'nodejs';
 const schema = z.object({ taskId: z.string() });
@@ -17,9 +18,14 @@ export async function POST(req: Request) {
   const task = await prisma.task.findUnique({ where: { id: p.data.taskId } });
   if (!task || !scope.siteIds.includes(task.siteId)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
 
+  if (task.status !== 'PENDING_VERIFICATION') {
+    return NextResponse.json({ error: 'Only tasks pending approval can be approved.' }, { status: 409 });
+  }
+
   const updated = await prisma.task.update({
     where: { id: p.data.taskId },
     data: { status: 'COMPLETED' },
   });
+  await audit('Task', task.id, 'approve', scope.userId, { status: task.status }, { status: 'COMPLETED' });
   return NextResponse.json(updated);
 }

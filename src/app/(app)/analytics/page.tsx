@@ -17,8 +17,8 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
 
   // Fetch Financials & Trading Separately
   const [ownSales, tradingSales, expenses, inputs, utilities, batches, harvests] = await Promise.all([
-    prisma.sale.aggregate({ where: { saleType: 'OWN_FARM', status: { not: 'PENDING_APPROVAL' }, batch: { pond: { site: { id: { in: targetSiteIds } } } } }, _sum: { totalAmount: true, paidAmount: true } }),
-    prisma.sale.aggregate({ where: { saleType: { in: ['AGGREGATED', 'BROKERED'] }, status: { not: 'PENDING_APPROVAL' }, referralSiteId: { in: targetSiteIds } }, _sum: { totalAmount: true, paidAmount: true, brokerageFee: true } }),
+    prisma.sale.aggregate({ where: { saleType: 'OWN_FARM', status: { notIn: ['PENDING_APPROVAL', 'REJECTED'] }, batch: { pond: { site: { id: { in: targetSiteIds } } } } }, _sum: { totalAmount: true, paidAmount: true } }),
+    prisma.sale.aggregate({ where: { saleType: { in: ['AGGREGATED', 'BROKERED'] }, status: { notIn: ['PENDING_APPROVAL', 'REJECTED'] }, referralSiteId: { in: targetSiteIds } }, _sum: { totalAmount: true, paidAmount: true, brokerageFee: true } }),
     prisma.expense.aggregate({ where: { farmId: scope.farmId, status: 'APPROVED', OR: [{ siteId: { in: targetSiteIds } }, { siteId: null }] }, _sum: { amount: true } }),
     prisma.inputReceipt.aggregate({ where: { site: { id: { in: targetSiteIds } } }, _sum: { totalAmount: true } }),
     prisma.pondBill.aggregate({ where: { pond: { site: { id: { in: targetSiteIds } } } }, _sum: { amount: true } }), // <--- ADDED

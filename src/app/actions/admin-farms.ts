@@ -124,10 +124,19 @@ export async function setPondRate(input: { pondId: string, type: 'RENT'|'POWER',
   const g = await requireManagerOrOwner();
   if ('error' in g) return err(g.error, 'Manager or Owner only');
   
+  if (input.type !== 'RENT' && input.type !== 'POWER') return err('validation', 'Invalid rate type');
+  if (!Number.isFinite(input.amount) || input.amount < 0) return err('validation', 'Amount must be zero or more');
+  const effective = new Date(input.effectiveFrom);
+  if (Number.isNaN(effective.getTime())) return err('validation', 'Invalid effective date');
+
   try {
+    // The pond must belong to the caller's farm (previously unchecked).
+    const pond = await prisma.pond.findFirst({ where: { id: input.pondId, site: { farmId: g.farmId } }, select: { id: true } });
+    if (!pond) return err('not_found', 'Pond not found');
     const rate = await prisma.pondRate.create({
-      data: { pondId: input.pondId, type: input.type, amount: input.amount, effectiveFrom: new Date(input.effectiveFrom) }
+      data: { pondId: input.pondId, type: input.type, amount: input.amount, effectiveFrom: effective }
     });
+    await audit('PondRate', rate.id, 'create', g.userId, null, rate);
     revalidatePath('/ponds');
     return ok({ id: rate.id });
   } catch (e) { return err('db_error', 'Internal error'); }

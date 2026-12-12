@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { getSessionScope } from '@/lib/sites';
+import { computeSurvivors } from '@/lib/automation/survivors';
 import { audit } from '@/lib/audit';
 import { ok, err, type ActionResult } from '@/lib/types/action-result';
 import { generateBatchTasks } from '@/server/services/task.service';
@@ -32,7 +33,7 @@ export async function transferFish(input: unknown): Promise<ActionResult<{ newBa
 
   const source = await prisma.batch.findUnique({
     where: { id: p.data.fromBatchId },
-    include: { pond: { include: { site: true } } },
+    include: { pond: { include: { site: true } }, onboarding: { select: { priorDeaths: true } } },
   });
   if (!source) return err('not_found', 'Source batch not found');
   if (!g.scope.siteIds.includes(source.pond.siteId)) return err('forbidden', 'Wrong site');
@@ -50,7 +51,7 @@ export async function transferFish(input: unknown): Promise<ActionResult<{ newBa
     where: { batchId: source.id }, _sum: { deaths: true },
   });
   const harvested = await prisma.harvestEvent.aggregate({
-    where: { batchId: source.id }, _sum: { fishCount: true },
+    where: { batchId: source.id }, _sum: { fishCount: true, harvestMortalityCount: true },
   });
 
   const transferDate = new Date(p.data.transferDate);
@@ -63,8 +64,14 @@ export async function transferFish(input: unknown): Promise<ActionResult<{ newBa
 
       // Recalculate inside the lock
       const freshSource = await tx.batch.findUnique({ where: { id: source.id }, select: { fishTransferredOut: true } });
-      const available = source.fingerlingsStocked - (freshSource?.fishTransferredOut ?? 0) -
-        (deaths._sum.deaths ?? 0) - (harvested._sum.fishCount ?? 0);
+      // Same rule as feed/alerts/projection: includes onboarding prior deaths and harvest mortality.
+      const available = computeSurvivors({
+        stocked: source.fingerlingsStocked,
+        transferredOut: freshSource?.fishTransferredOut ?? 0,
+        deathsRecorded: (deaths._sum.deaths ?? 0) + (source.onboarding?.priorDeaths ?? 0),
+        harvestedFish: harvested._sum.fishCount ?? 0,
+        harvestMortality: harvested._sum.harvestMortalityCount ?? 0,
+      });
 
       if (p.data.fishCount > available) {
         throw Object.assign(new Error(`Only ${available} fish available in source batch`), { status: 400 });
@@ -83,6 +90,8 @@ export async function transferFish(input: unknown): Promise<ActionResult<{ newBa
           avgStartWeightG: p.data.avgWeightG,
           feedBrand: source.feedBrand,
           proteinPct: source.proteinPct,
+          feedProductId: source.feedProductId,
+          targetCycleDays: source.targetCycleDays,
           parentBatchId: source.id,
           status: 'ACTIVE',
         },
@@ -92,6 +101,8 @@ export async function transferFish(input: unknown): Promise<ActionResult<{ newBa
         where: { id: source.id },
         data: { fishTransferredOut: { increment: p.data.fishCount } },
       });
+      // The destination now holds a live batch; it must no longer read as resting/empty.
+      await tx.pond.update({ where: { id: dest.id }, data: { status: 'ACTIVE', restingUntil: null } });
       
       await tx.batchTransfer.create({
         data: {

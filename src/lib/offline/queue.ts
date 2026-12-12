@@ -1,4 +1,5 @@
 import { getDB, type OutboxEntry } from './db';
+import { isRetryable } from './retry-policy';
 import { uploadToCloudinary } from '@/lib/storage/cloudinary-client';
 
 let flushing = false;
@@ -25,25 +26,30 @@ export async function remove(id: string) {
   await db.delete('outbox', id);
 }
 
-export async function markFailed(id: string, error: string) {
+/**
+ * Record a failed send. Entries are NEVER deleted here: a record a farm hand
+ * entered offline (e.g. a feed log rejected for "Insufficient stock") must stay
+ * visible until a person fixes or discards it. Non-retryable failures are
+ * flagged `dead` so flush() stops hammering the server with them.
+ */
+export async function markFailed(id: string, error: string, status?: number) {
   const db = await getDB();
   const e = await db.get('outbox', id);
   if (!e) return;
   e.attempts++;
   e.lastError = error;
-  
-  // FIX C3-R2: Do NOT delete on 401 (Auth), 403 (Forbidden), 408 (Timeout), or 429 (Rate Limit)
-  // Only delete if it's a true 400 (Bad Request) or we've tried 5 times.
-  const isAuthError = error.includes('401') || error.includes('403') || error.includes('429');
-  const permanent = (!isAuthError && /^HTTP 4\d{2}$/.test(error)) || e.attempts >= 5;
-  
-  if (permanent) {
-    await db.delete('outbox', id);
-    if (e.photoBlobId) await db.delete('photos', e.photoBlobId);
-    console.warn('[offline] dropped permanently failed item', e);
-  } else {
-    await db.put('outbox', e);
-  }
+  if (!isRetryable(status) || e.attempts >= 8) e.dead = true;
+  await db.put('outbox', e);
+}
+
+/** Put a dead entry back in the queue for another attempt. */
+export async function retry(id: string) {
+  const db = await getDB();
+  const e = await db.get('outbox', id);
+  if (!e) return;
+  e.dead = false;
+  e.attempts = 0;
+  await db.put('outbox', e);
 }
 
 export async function flush(): Promise<{ sent: number; failed: number; skipped?: boolean }> {
@@ -55,6 +61,7 @@ export async function flush(): Promise<{ sent: number; failed: number; skipped?:
     let sent = 0, failed = 0;
 
     for (const item of pending) {
+      if (item.dead) continue; // needs a human; see /sync
       try {
         let bodyToSend = item.body as Record<string, unknown>;
         if (item.photoBlobId && item.photoFieldName && !bodyToSend[item.photoFieldName]) {
@@ -74,7 +81,8 @@ export async function flush(): Promise<{ sent: number; failed: number; skipped?:
           if (item.photoBlobId) await db.delete('photos', item.photoBlobId);
           sent++;
         } else {
-          await markFailed(item.id, `HTTP ${res.status}`);
+          const detail = await res.json().then((j: { error?: string }) => j?.error).catch(() => undefined);
+          await markFailed(item.id, detail ? `HTTP ${res.status}: ${detail}` : `HTTP ${res.status}`, res.status);
           failed++;
         }
       } catch (e) {

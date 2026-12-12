@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { daysBetween, todayUTC } from '@/lib/utils/date';
+import { computeSurvivors, dateOfBatchDay, deathsAfter } from './survivors';
 
 export interface Baseline {
   meanWeightG: number;
@@ -16,17 +17,26 @@ export async function getBatchBaseline(batchId: string): Promise<Baseline | null
     include: {
       checks: { orderBy: { dayNumber: 'desc' }, take: 1 },
       onboarding: true,
-      logs: { select: { deaths: true } },
+      logs: { select: { deaths: true, date: true } },
+      harvests: { select: { fishCount: true, harvestMortalityCount: true } },
     },
   });
   if (!b) return null;
 
   const dayNumber = daysBetween(b.stockingDate, todayUTC()) + 1;
+  const harvestedFish = b.harvests.reduce((a, h) => a + h.fishCount, 0);
+  const harvestMortality = b.harvests.reduce((a, h) => a + h.harvestMortalityCount, 0);
 
   if (b.checks[0]) {
     return {
       meanWeightG: b.checks[0].meanWeightG,
-      survivors: Math.max(b.fingerlingsStocked - b.fishTransferredOut - b.checks[0].deathsToDate, 0),
+      // Deaths logged AFTER the check are not in deathsToDate, so add them here.
+      survivors: computeSurvivors({
+        stocked: b.fingerlingsStocked, transferredOut: b.fishTransferredOut,
+        deathsRecorded: b.checks[0].deathsToDate,
+        deathsSinceBaseline: deathsAfter(b.logs, dateOfBatchDay(b.stockingDate, b.checks[0].dayNumber)),
+        harvestedFish, harvestMortality,
+      }),
       dayNumber,
       source: 'growth_check',
       hasBaseline: true,
@@ -36,7 +46,12 @@ export async function getBatchBaseline(batchId: string): Promise<Baseline | null
   if (b.onboarding) {
     return {
       meanWeightG: b.onboarding.actualMeanWeightG,
-      survivors: Math.max(b.onboarding.actualSurvivors - b.fishTransferredOut, 0),
+      survivors: computeSurvivors({
+        stocked: b.onboarding.actualSurvivors, transferredOut: b.fishTransferredOut,
+        deathsRecorded: 0,
+        deathsSinceBaseline: deathsAfter(b.logs, dateOfBatchDay(b.stockingDate, b.onboarding.actualDayNumber)),
+        harvestedFish, harvestMortality,
+      }),
       dayNumber,
       source: 'onboarding',
       hasBaseline: true,
@@ -47,7 +62,10 @@ export async function getBatchBaseline(batchId: string): Promise<Baseline | null
   const priorDeaths = b.logs.reduce((a, l) => a + l.deaths, 0);
   return {
     meanWeightG: b.avgStartWeightG,
-    survivors: Math.max(b.fingerlingsStocked - b.fishTransferredOut - priorDeaths, 0),
+    survivors: computeSurvivors({
+      stocked: b.fingerlingsStocked, transferredOut: b.fishTransferredOut,
+      deathsRecorded: priorDeaths, harvestedFish, harvestMortality,
+    }),
     dayNumber,
     source: 'start_weight',
     hasBaseline: false,

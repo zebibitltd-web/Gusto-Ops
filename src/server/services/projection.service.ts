@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import { daysBetween } from '@/lib/utils/date';
 import { DEFAULT_PHASES } from '@/lib/automation/feed';
+import { computeSurvivors } from '@/lib/automation/survivors';
 
 export type Confidence = 'INSUFFICIENT' | 'LOW' | 'MEDIUM' | 'HIGH';
 export interface Range3 { point: number; low: number; high: number; }
@@ -99,7 +100,12 @@ export async function getProjection(batchId: string, targetWeightG = 959): Promi
   const priorDeaths = batch.onboarding?.priorDeaths ?? 0;
   const dailyDeaths = batch.logs.reduce((a, l) => a + l.deaths, 0);
   const harvestDeaths = batch.harvests.reduce((a, h) => a + h.harvestMortalityCount, 0);
-  const currentSurvivors = Math.max(batch.fingerlingsStocked - (priorDeaths + dailyDeaths + harvestDeaths), 0);
+  const harvestedFish = batch.harvests.reduce((a, h) => a + h.fishCount, 0);
+  // Includes fish transferred out and fish already harvested (previously ignored).
+  const currentSurvivors = computeSurvivors({
+    stocked: batch.fingerlingsStocked, transferredOut: batch.fishTransferredOut,
+    deathsRecorded: priorDeaths + dailyDeaths, harvestedFish, harvestMortality: harvestDeaths,
+  });
   const currentBiomassKg = (currentSurvivors * currentWeightG) / 1000;
 
   const fourteenDaysAgo = new Date(Date.now() - 14 * 86_400_000);
@@ -182,9 +188,13 @@ export async function getProjection(batchId: string, targetWeightG = 959): Promi
     }
   }
 
-  const feedProduct = await prisma.feedProduct.findFirst({
-    where: { farm: { sites: { some: { ponds: { some: { id: batch.pondId } } } } } },
-  });
+  // Use the batch's own feed product; fall back to any farm product only for legacy batches without one.
+  const feedProduct = (batch.feedProductId
+    ? await prisma.feedProduct.findUnique({ where: { id: batch.feedProductId } })
+    : null)
+    ?? await prisma.feedProduct.findFirst({
+      where: { farm: { sites: { some: { ponds: { some: { id: batch.pondId } } } } } },
+    });
   const currentStockKg = feedProduct?.stockKg ?? null;
 
   let feed: Projection['feed'] = null;

@@ -20,11 +20,20 @@ export async function POST(req: Request) {
 
   const task = await prisma.task.findUnique({ 
     where: { id: p.data.taskId },
-    include: { batch: { select: { stockingDate: true } } }
+    include: { batch: { select: { stockingDate: true } }, dependsOn: { select: { title: true, status: true } } }
   });
 
   if (!task || !scope.siteIds.includes(task.siteId)) {
     return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+  }
+
+  if (['COMPLETED', 'SKIPPED', 'PENDING_VERIFICATION'].includes(task.status)) {
+    return NextResponse.json({ error: 'This task has already been submitted or finished.' }, { status: 409 });
+  }
+
+  // Dependencies were stored but never enforced.
+  if (task.dependsOn && !['COMPLETED', 'SKIPPED'].includes(task.dependsOn.status)) {
+    return NextResponse.json({ error: `Complete "${task.dependsOn.title}" first.` }, { status: 409 });
   }
 
   // Prevent early completion of WEIGH tasks

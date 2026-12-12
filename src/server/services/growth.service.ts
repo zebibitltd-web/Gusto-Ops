@@ -11,6 +11,7 @@ export async function submitGrowth(input: GrowthInput, userId: string, siteIds: 
   const batch = await prisma.batch.findUnique({ where: { id: input.batchId }, include: { pond: true } });
   if (!batch) throw Object.assign(new Error('Batch not found'), { status: 404 });
   if (!siteIds.includes(batch.pond.siteId)) throw Object.assign(new Error('Forbidden'), { status: 403 });
+  if (batch.status === 'CLOSED' || batch.status === 'ARCHIVED') throw Object.assign(new Error('This batch is closed and no longer accepts new records.'), { status: 409 });
   if (input.weights.length < 10) throw Object.assign(new Error('Require at least 10 weights'), { status: 400 });
 
   const mean = input.weights.reduce((a, b) => a + b, 0) / input.weights.length;

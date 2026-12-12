@@ -36,7 +36,7 @@ results.lowStockAlerts = lowStockAlerts;
     .catch((e: any) => e.code !== 'P2002');
 
   if (claimed) {
-    const active = await prisma.batch.findMany({ where: { status: 'ACTIVE' } });
+    const active = await prisma.batch.findMany({ where: { status: { in: ['ACTIVE', 'HARVESTING'] } } });
     for (const b of active) {
       const log = await prisma.dailyLog.findFirst({ where: { batchId: b.id, date: today, meal: 'PM' } });
       if (!log) await prisma.alert.create({
@@ -44,15 +44,26 @@ results.lowStockAlerts = lowStockAlerts;
       });
     }
     
+    // Only invoices that are not yet flagged OVERDUE, so each invoice alerts once (not every evening).
     const overdue = await prisma.sale.findMany({
-      where: { status: { in: ['UNPAID', 'PARTIAL', 'OVERDUE'] }, dueDate: { lt: new Date() } },
+      where: { status: { in: ['UNPAID', 'PARTIAL'] }, dueDate: { lt: new Date() } },
+      include: {
+        batch: { select: { id: true, pond: { select: { site: { select: { farmId: true } } } } } },
+        referralSite: { select: { farmId: true } },
+      },
     });
 
     // FIX: Wrap in transaction so it doesn't partially fail
     await prisma.$transaction(async (tx) => {
       for (const s of overdue) {
         await tx.sale.update({ where: { id: s.id }, data: { status: 'OVERDUE' } });
-        await tx.alert.create({ data: { type: 'OVERDUE_RECEIVABLE', severity: 'WARNING', message: `Invoice ${s.invoiceNo} overdue` } });
+        await tx.alert.create({
+          data: {
+            type: 'OVERDUE_RECEIVABLE', severity: 'WARNING', message: `Invoice ${s.invoiceNo} overdue`,
+            batchId: s.batch?.id ?? null,
+            farmId: s.batch?.pond.site.farmId ?? s.referralSite?.farmId ?? null,
+          },
+        });
       }
     });
 
