@@ -22,7 +22,11 @@ export function TaskList({ tasks, role }: { tasks: TaskItem[]; role: string }) {
   const canVerify = role === 'OWNER' || role === 'MANAGER';
 
   async function handleComplete(taskId: string) {
-    if (!confirm('Mark this task as completed? It will be sent for manager verification.')) return;
+    const msg = canVerify 
+      ? 'Mark this task as completed?' 
+      : 'Submit this task for manager approval?';
+    if (!confirm(msg)) return;
+    
     setBusyId(taskId);
     try {
       const res = await fetch('/api/tasks/complete', {
@@ -44,7 +48,7 @@ export function TaskList({ tasks, role }: { tasks: TaskItem[]; role: string }) {
   }
 
   async function handleVerify(taskId: string) {
-    if (!confirm('Verify this task as fully completed?')) return;
+    if (!confirm('Approve this task as completed?')) return;
     setBusyId(taskId);
     try {
       const res = await fetch('/api/tasks/verify', {
@@ -117,18 +121,18 @@ export function TaskList({ tasks, role }: { tasks: TaskItem[]; role: string }) {
                   <StatusBadge status={t.status} />
                 </td>
                 <td className="text-right space-x-2 whitespace-nowrap">
-                  {/* VERIFY BUTTON (For Managers/Owners) */}
+                  {/* APPROVE BUTTON */}
                   {t.status === 'PENDING_VERIFICATION' && canVerify && (
                     <button
                       onClick={() => handleVerify(t.id)}
                       disabled={busyId === t.id}
                       className="btn-sm bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
                     >
-                      {busyId === t.id ? '...' : 'Verify'}
+                      {busyId === t.id ? '...' : 'Approve'}
                     </button>
                   )}
 
-                  {/* COMPLETE BUTTON (For anyone with pending/overdue tasks) */}
+                  {/* COMPLETE BUTTON */}
                   {['PENDING', 'IN_PROGRESS', 'OVERDUE'].includes(t.status) && (
                     <button
                       onClick={() => handleComplete(t.id)}
@@ -157,13 +161,13 @@ function StatusBadge({ status }: { status: string }) {
     PENDING: 'badge-neutral',
     OVERDUE: 'badge-danger',
     IN_PROGRESS: 'badge-info',
-    PENDING_VERIFICATION: 'badge-warning', // Highlight that it needs attention
+    PENDING_VERIFICATION: 'badge-warning',
     COMPLETED: 'badge-success',
     SKIPPED: 'badge-neutral',
   };
 
   const label = status === 'PENDING_VERIFICATION' 
-    ? 'Pending Verify' 
+    ? 'Pending Approval' 
     : status.toLowerCase().replace(/_/g, ' ');
 
   return <span className={map[status] ?? 'badge-neutral'}>{label}</span>;

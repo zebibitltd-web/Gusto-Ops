@@ -20,8 +20,6 @@ export default async function TasksPage({
   threeDaysFromNow.setDate(threeDaysFromNow.getDate() + 3);
 
   const baseWhere: any = { siteId: { in: scope.siteIds } };
-  
-  // HIDE FUTURE TASKS (> 3 days) from Open/Overdue views
   const activeWhere = { ...baseWhere, dueAt: { lte: threeDaysFromNow } };
 
   let whereClause: any = activeWhere;
@@ -54,7 +52,7 @@ export default async function TasksPage({
   const tabs = [
     { id: 'open', label: 'Open', count: openCount },
     { id: 'overdue', label: 'Overdue', count: overdueCount },
-    { id: 'verify', label: 'Verify', count: verifyCount },
+    { id: 'verify', label: 'Pending Approval', count: verifyCount },
     { id: 'completed', label: 'Completed', count: completedCount },
     { id: 'all', label: 'All Tasks', count: null },
   ];

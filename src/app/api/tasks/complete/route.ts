@@ -27,7 +27,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'forbidden' }, { status: 403 });
   }
 
-  // FIX: Prevent early completion of WEIGH tasks
+  // Prevent early completion of WEIGH tasks
   if (task.type === 'WEIGH' && task.batch) {
     const daysSinceStocking = Math.floor((new Date().getTime() - new Date(task.batch.stockingDate).getTime()) / 86400000);
     const match = task.title.match(/Day (\d+)/);
@@ -40,12 +40,14 @@ export async function POST(req: Request) {
     }
   }
 
-  // ... existing auth checks and weigh validation ...
+  // NEW: Auto-approve for Managers and Owners
+  const isManager = scope.role === 'OWNER' || scope.role === 'MANAGER';
+  const newStatus = isManager ? 'COMPLETED' : 'PENDING_VERIFICATION';
 
   const updated = await prisma.task.update({
     where: { id: p.data.taskId },
     data: {
-      status: 'PENDING_VERIFICATION', // <--- Changed from COMPLETED
+      status: newStatus,
       completedAt: new Date(),
       completedById: scope.userId,
       notes: p.data.notes || task.notes,
