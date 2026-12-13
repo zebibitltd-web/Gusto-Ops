@@ -5,12 +5,16 @@ import { evaluateWater } from '@/lib/automation/alerts';
 import { getBatchBaseline } from '@/lib/automation/baseline';
 import { planFifo, sliceCost } from '@/lib/automation/fifo';
 import { raiseAlerts } from './alerts.service';
+import { daysBetween } from '@/lib/utils/date';
+import { mealPlan, classifyFeed, resolveReason, scheduleInForce, holdState } from '@/lib/automation/feed-plan';
 
 export interface LogInput {
   batchId: string; date: string; meal: 'AM' | 'PM';
   feedProductId?: string;
   feedActualKg: number; ph?: number; tanMgL?: number; doMgL?: number; flowHp?: number;
   deaths: number; notes?: string; photoUrl?: string;
+  /** Why feed was below plan (required when short and no feed hold explains it). */
+  feedReason?: string;
 }
 
 export async function submitLog(input: LogInput, userId: string, siteIds: string[]) {
@@ -24,8 +28,20 @@ export async function submitLog(input: LogInput, userId: string, siteIds: string
 
   const day = baseline.dayNumber;
   const plan = plannedFeedForDay(day);
-  const feedTarget = input.meal === 'AM' ? plan.amKg : plan.pmKg;
   const safeDate = new Date(`${input.date}T12:00:00.000Z`);
+
+  // Effective plan for THIS log's date: base plan x feeding schedule (AM/PM/both) x feed hold / ramp.
+  const [schedules, holds] = await Promise.all([
+    prisma.feedSchedule.findMany({ where: { batchId: input.batchId } }),
+    prisma.feedHold.findMany({ where: { batchId: input.batchId } }),
+  ]);
+  const logDay = Math.max(1, daysBetween(batch.stockingDate, safeDate) + 1);
+  const mp = mealPlan({ dayNumber: logDay, date: safeDate, meal: input.meal, schedules, holds });
+  const feedStatus = classifyFeed({ actualKg: input.feedActualKg, planKg: mp.planKg });
+  const rr = resolveReason({ status: feedStatus, inputReason: input.feedReason, hold: mp.hold });
+  if (rr.missing) {
+    throw Object.assign(new Error('Feed was below plan: choose a reason (medication, stress, low appetite, ...), or ask a manager to start a feed hold.'), { status: 400 });
+  }
 
   const log = await prisma.$transaction(async (tx) => {
     // FIX H2-R2: Read existing log INSIDE the transaction to prevent race conditions
@@ -46,7 +62,8 @@ export async function submitLog(input: LogInput, userId: string, siteIds: string
       where: { batchId_date_meal: { batchId: input.batchId, date: safeDate, meal: input.meal } },
       create: {
         batchId: input.batchId, date: safeDate, meal: input.meal,
-        pelletSizeMm: plan.pelletMm, feedTargetKg: feedTarget, feedActualKg: input.feedActualKg,
+        pelletSizeMm: plan.pelletMm, feedTargetKg: mp.targetKg, feedPlanKg: mp.planKg, feedStatus, feedReason: rr.reason,
+        feedActualKg: input.feedActualKg,
         feedProductId: input.feedProductId ?? null, ph: input.ph ?? null, tanMgL: input.tanMgL ?? null,
         doMgL: input.doMgL ?? null, flowHp: input.flowHp ?? null, deaths: input.deaths,
         notes: input.notes ?? null, photoUrl: input.photoUrl ?? null, enteredById: userId, syncedAt: new Date(),
@@ -56,6 +73,7 @@ export async function submitLog(input: LogInput, userId: string, siteIds: string
         doMgL: input.doMgL ?? null, flowHp: input.flowHp ?? null, deaths: input.deaths,
         notes: input.notes ?? null, photoUrl: input.photoUrl ?? null, syncedAt: new Date(),
         feedProductId: input.feedProductId ?? null,
+        feedTargetKg: mp.targetKg, feedPlanKg: mp.planKg, feedStatus, feedReason: rr.reason,
       },
     });
 
@@ -129,7 +147,9 @@ export async function submitLog(input: LogInput, userId: string, siteIds: string
 
   return {
     id: log.log.id, alerts: drafts.length,
-    recommendedKg: recommendedFeedKg({ survivors: log.survivorsAfterToday, meanWeightG: baseline.meanWeightG, day }).kg,
+    // Body-weight recommendation, scaled by the ration % and any active hold / ramp for this date.
+    recommendedKg: Math.round(recommendedFeedKg({ survivors: log.survivorsAfterToday, meanWeightG: baseline.meanWeightG, day }).kg
+      * (scheduleInForce(schedules, safeDate).rationPct / 100) * holdState(holds, safeDate).multiplier * 100) / 100,
     baselineStale: baseline.daysSinceBaseline > 21,
     daysSinceBaseline: baseline.daysSinceBaseline,
   };

@@ -3,6 +3,7 @@ import { daysBetween } from '@/lib/utils/date';
 import { DEFAULT_PHASES } from '@/lib/automation/feed';
 import { computeSurvivors } from '@/lib/automation/survivors';
 import { getBatchCost } from './cost.service';
+import { holdState, REASON_LABEL, type FeedReason } from '@/lib/automation/feed-plan';
 
 export type Confidence = 'INSUFFICIENT' | 'LOW' | 'MEDIUM' | 'HIGH';
 export interface Range3 { point: number; low: number; high: number; }
@@ -80,6 +81,7 @@ export async function getProjection(batchId: string, targetWeightG = 959): Promi
       inputReceipts: { where: { itemType: 'FEED', isBackfill: true, unit: 'kg' } },
       sales: { orderBy: { date: 'desc' }, take: 5, include: { lines: true } },
       costs: true, harvests: { include: { costs: true } },
+      feedHolds: true,
     },
   });
   if (!batch) throw new Error('Batch not found');
@@ -130,8 +132,25 @@ export async function getProjection(batchId: string, targetWeightG = 959): Promi
   else if (uniquePoints.length >= 3 && daysSinceLastCheck <= 14 && batch.logs.length >= 10) confidence = 'MEDIUM';
   else if (uniquePoints.length >= 2 && daysSinceLastCheck <= 21 && batch.logs.length >= 5) confidence = 'LOW';
 
+  // A feed hold / stress period pauses growth, so a trend fitted through it is less trustworthy.
+  const sevenDaysAgoMs = Date.now() - 7 * 86_400_000;
+  const holdNow = holdState(batch.feedHolds, new Date());
+  const holdRecent = batch.feedHolds.some(h => !h.endedOn || h.endedOn.getTime() >= sevenDaysAgoMs);
+  const shortfallDays = new Set(batch.logs
+    .filter(l => l.date.getTime() >= sevenDaysAgoMs && l.feedStatus !== 'NORMAL')
+    .map(l => l.date.toISOString().slice(0, 10))).size;
+  const feedDisrupted = holdNow.state !== 'NONE' || holdRecent || shortfallDays >= 2;
+  if (feedDisrupted) confidence = confidence === 'HIGH' ? 'MEDIUM' : confidence === 'MEDIUM' ? 'LOW' : confidence;
+
   const rangeFactor = confidence === 'HIGH' ? 0.05 : confidence === 'MEDIUM' ? 0.10 : 0.25;
   const warnings: string[] = [];
+  if (holdNow.state === 'HOLD') {
+    warnings.push(`Feed hold active${holdNow.reason ? ` (${REASON_LABEL[holdNow.reason as FeedReason] ?? holdNow.reason})` : ''}: growth is paused, so the harvest date may move later.`);
+  } else if (holdNow.state === 'RAMP') {
+    warnings.push('Feeding is ramping back up after a hold: expect growth to recover slowly, so the harvest date may move later.');
+  } else if (feedDisrupted) {
+    warnings.push('Feed was withheld or reduced recently: the growth trend may understate normal growth. Re-weigh after feeding is back to normal.');
+  }
   if (confidence === 'INSUFFICIENT') warnings.push('Need at least 2 growth checks to project reliably.');
   if (daysSinceLastCheck > 14 && uniquePoints.length >= 2) warnings.push(`Last growth check ${daysSinceLastCheck}d ago — weigh again.`);
   if (hasSpike) warnings.push('Mortality spike in last 7 days — confidence downgraded.');
@@ -205,8 +224,14 @@ export async function getProjection(batchId: string, targetWeightG = 959): Promi
     const sevenDaysAgo = new Date(Date.now() - 7 * 86_400_000);
     const recentFeedLogs = batch.logs.filter(l => l.date >= sevenDaysAgo && l.feedActualKg != null);
     const recentFeedDays = new Set(recentFeedLogs.map(l => l.date.toISOString().slice(0, 10))).size;
-    const dailyConsumption = recentFeedDays > 0
-      ? recentFeedLogs.reduce((a, l) => a + (l.feedActualKg ?? 0), 0) / recentFeedDays : null;
+    // Stock forecasts should use NORMAL feeding days: hold days (and ramp-ups) would understate what we will use.
+    const fourteenDaysAgo2 = new Date(Date.now() - 14 * 86_400_000);
+    const normalLogs = batch.logs.filter(l => l.date >= fourteenDaysAgo2 && l.feedActualKg != null && l.feedStatus === 'NORMAL' && (l.feedPlanKg ?? 1) > 0);
+    const normalDays = new Set(normalLogs.map(l => l.date.toISOString().slice(0, 10))).size;
+    const dailyConsumption = normalDays >= 3
+      ? normalLogs.reduce((a, l) => a + (l.feedActualKg ?? 0), 0) / normalDays
+      : recentFeedDays > 0
+        ? recentFeedLogs.reduce((a, l) => a + (l.feedActualKg ?? 0), 0) / recentFeedDays : null;
 
     let daysOfStockRemaining: number | null = null;
     let reorderBy: Date | null = null;

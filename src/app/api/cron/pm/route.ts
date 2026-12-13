@@ -4,6 +4,7 @@ import { watDateKey, todayUTC } from '@/lib/utils/date';
 import { drainQueue } from '@/server/services/whatsapp.service';
 import { generateUpcomingTasks, sendTaskReminders, markOverdueTasks } from '@/server/services/task.service';
 import { checkLowStockAlerts } from '@/server/services/inventory.service';
+import { checkMissedLogs } from '@/server/services/missed-log.service';
 
 export const runtime = 'nodejs';
 
@@ -36,13 +37,8 @@ results.lowStockAlerts = lowStockAlerts;
     .catch((e: any) => e.code !== 'P2002');
 
   if (claimed) {
-    const active = await prisma.batch.findMany({ where: { status: { in: ['ACTIVE', 'HARVESTING'] } } });
-    for (const b of active) {
-      const log = await prisma.dailyLog.findFirst({ where: { batchId: b.id, date: today, meal: 'PM' } });
-      if (!log) await prisma.alert.create({
-        data: { batchId: b.id, type: 'MISSED_LOG', severity: 'WARNING', message: 'PM log not submitted by 19:00 WAT' },
-      });
-    }
+    const pm = await checkMissedLogs('PM', '19:00 WAT', today);
+    results.pmChecked = pm.checked;
     
     // Only invoices that are not yet flagged OVERDUE, so each invoice alerts once (not every evening).
     const overdue = await prisma.sale.findMany({
@@ -67,7 +63,6 @@ results.lowStockAlerts = lowStockAlerts;
       }
     });
 
-    results.pmChecked = active.length;
     results.overdue = overdue.length;
   }
 

@@ -4,6 +4,7 @@ import { watDateKey, todayUTC } from '@/lib/utils/date';
 import { drainQueue } from '@/server/services/whatsapp.service';
 import { generateUpcomingTasks, sendTaskReminders, markOverdueTasks } from '@/server/services/task.service';
 import { checkLowStockAlerts } from '@/server/services/inventory.service';
+import { checkMissedLogs, checkProlongedHolds } from '@/server/services/missed-log.service';
 
 export const runtime = 'nodejs';
 
@@ -37,14 +38,9 @@ results.lowStockAlerts = lowStockAlerts;
     .catch((e: any) => e.code !== 'P2002');
 
   if (claimed) {
-    const active = await prisma.batch.findMany({ where: { status: { in: ['ACTIVE', 'HARVESTING'] } } });
-    for (const b of active) {
-      const log = await prisma.dailyLog.findFirst({ where: { batchId: b.id, date: today, meal: 'AM' } });
-      if (!log) await prisma.alert.create({
-        data: { batchId: b.id, type: 'MISSED_LOG', severity: 'WARNING', message: 'AM log not submitted by 10:00 WAT' },
-      });
-    }
-    results.amChecked = active.length;
+    const am = await checkMissedLogs('AM', '10:00 WAT', today);
+    results.amChecked = am.checked;
+    results.holdAlerts = await checkProlongedHolds(today);
   }
 
   results.whatsapp = await drainQueue(25);

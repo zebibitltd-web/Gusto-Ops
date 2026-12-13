@@ -3,13 +3,15 @@ import { prisma } from '@/lib/prisma';
 import { getSessionScope } from '@/lib/sites';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
-import { daysBetween } from '@/lib/utils/date';
+import { daysBetween, todayUTC } from '@/lib/utils/date';
 import { sgr } from '@/lib/automation/metrics';
 import { targetWeightForDay } from '@/lib/automation/feed';
 import { DeleteBatchButton } from './DeleteBatchButton';
 import { BackButton } from '@/app/components/ui/BackButton';
 import { getBatchCost } from '@/server/services/cost.service';
 import { OpeningCosts } from './OpeningCosts';
+import { FeedPlanPanel, type FeedPlanView } from './FeedPlanPanel';
+import { scheduleInForce, holdState, REASON_LABEL, type FeedReason } from '@/lib/automation/feed-plan';
 
 export default async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -28,6 +30,26 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
     },
   });
   if (!b || !scope.siteIds.includes(b.pond.siteId)) notFound();
+
+  // Feeding schedule + holds (AM/PM/both, open-ended holds) for the plan panel.
+  const [feedSchedules, feedHolds] = await Promise.all([
+    prisma.feedSchedule.findMany({ where: { batchId: b.id }, orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }] }),
+    prisma.feedHold.findMany({ where: { batchId: b.id }, orderBy: { startedOn: 'desc' } }),
+  ]);
+  const todayD = todayUTC();
+  const curSched = scheduleInForce(feedSchedules, todayD);
+  const curHold = holdState(feedHolds, todayD);
+  const openHold = feedHolds.find(h => !h.endedOn) ?? null;
+  const ymd = (d: Date) => d.toISOString().slice(0, 10);
+  const feedPlanView: FeedPlanView = {
+    meals: curSched.meals, rationPct: curSched.rationPct,
+    hold: openHold ? { id: openHold.id, startedOn: ymd(openHold.startedOn), days: Math.max(1, daysBetween(openHold.startedOn, todayD) + 1), levelPct: openHold.levelPct, reason: openHold.reason } : null,
+    rampNote: curHold.state === 'RAMP' ? `Ramping back up after a hold: feeding ${Math.round(curHold.multiplier * 100)}% of plan today.` : null,
+    history: [
+      ...feedSchedules.map(s => ({ kind: 'Schedule', label: `${s.meals.replace('_', ' ').toLowerCase()} · ${s.rationPct}%`, when: ymd(s.effectiveFrom) })),
+      ...feedHolds.map(h => ({ kind: 'Hold', label: `${h.levelPct === 0 ? 'withheld' : `${h.levelPct}%`} · ${REASON_LABEL[h.reason as FeedReason] ?? h.reason}${h.endedOn ? ` · resumed ${ymd(h.endedOn)}` : ' · open'}`, when: ymd(h.startedOn) })),
+    ].sort((a, c) => c.when.localeCompare(a.when)).slice(0, 8),
+  };
 
   const canSeeCosts = scope.role !== 'FARM_HAND';
   const cost = canSeeCosts ? await getBatchCost(b.id) : null;
@@ -115,6 +137,10 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
         <Link href={`/batches/${b.id}/closeout`} className="btn-secondary">Close-out</Link>
         <DeleteBatchButton batchId={b.id} status={b.status} />
       </div>
+
+      {(b.status === 'ACTIVE' || b.status === 'HARVESTING') && (
+        <FeedPlanPanel batchId={b.id} view={feedPlanView} canEdit={scope.role !== 'FARM_HAND'} today={ymd(todayD)} />
+      )}
 
       {cost && (
         <section className="card p-5">

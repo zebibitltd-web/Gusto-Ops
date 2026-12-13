@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getSessionScope } from '@/lib/sites';
 import { submitLog } from '@/server/services/daily-log.service';
+import { FEED_REASONS } from '@/lib/automation/feed-plan';
 
 export const runtime = 'nodejs';
 
@@ -16,6 +17,7 @@ const schema = z.object({
   flowHp: z.number().nonnegative().optional(),
   deaths: z.number().int().nonnegative().max(50000).default(0),
   notes: z.string().max(500).optional(),
+  feedReason: z.enum(FEED_REASONS).optional(),
   photoUrl: z.string().url().startsWith("https://res.cloudinary.com/").optional(),
 });
 

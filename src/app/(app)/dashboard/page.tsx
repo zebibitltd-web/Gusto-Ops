@@ -2,6 +2,7 @@ import { getSessionScope } from '@/lib/sites';
 import { prisma } from '@/lib/prisma';
 import { sgr, fcr, biomassKg } from '@/lib/automation/metrics';
 import { recommendedFeedKg, plannedFeedForDay } from '@/lib/automation/feed';
+import { dailyPlan, scheduleInForce } from '@/lib/automation/feed-plan';
 import { daysBetween, todayUTC } from '@/lib/utils/date';
 import { getActiveNotices } from '@/lib/notices';
 import { NoticeBanner } from '@/app/components/NoticeBanner';
@@ -46,6 +47,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       pond: { include: { site: true } },
       checks: { orderBy: { dayNumber: 'desc' }, take: 2 },
       logs: { select: { deaths: true, feedActualKg: true } },
+      feedSchedules: true,
+      feedHolds: true,
       alerts: { where: { acknowledgedAt: null }, orderBy: { createdAt: 'desc' }, take: 5 },
     },
     orderBy: { createdAt: 'asc' },
@@ -73,13 +76,17 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     const cumFcr = gainKg > 0 ? fcr(totalFeed, gainKg) : 0;
     
     const plan = plannedFeedForDay(day);
-    const rec = recommendedFeedKg({ survivors, meanWeightG: mean, day });
+    // Schedule + hold aware: AM-only / PM-only batches and feed holds change today's plan and recommendation.
+    const eff = dailyPlan({ dayNumber: day, date: todayUTC(), schedules: batch.feedSchedules, holds: batch.feedHolds });
+    const sched = scheduleInForce(batch.feedSchedules, todayUTC());
+    const base = recommendedFeedKg({ survivors, meanWeightG: mean, day });
+    const rec = { ...base, kg: Math.round(base.kg * (sched.rationPct / 100) * eff.hold.multiplier * 100) / 100 };
     
     totalBiomass += bKg;
     totalFeedNeeded += rec.kg;
     totalAlerts += batch.alerts.length;
 
-    return { batch, day, survivors, mean, bKg, intervalSgr, cumFcr, plan, rec };
+    return { batch, day, survivors, mean, bKg, intervalSgr, cumFcr, plan, rec, eff };
   });
 
   return (
@@ -142,7 +149,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </div>
       ) : (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-          {batchStats.map(({ batch, day, survivors, mean, bKg, intervalSgr, cumFcr, plan, rec }) => {
+          {batchStats.map(({ batch, day, survivors, mean, bKg, intervalSgr, cumFcr, plan, rec, eff }) => {
             const openAlerts = batch.alerts.length;
             return (
               <section key={batch.id} className="bg-white border border-slate-200 rounded-2xl shadow-sm p-6 space-y-5 transition-all duration-200 hover:shadow-md">
@@ -171,7 +178,11 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                 <div className="flex items-center justify-between gap-4 text-xs text-slate-600 bg-slate-50/80 p-3 rounded-xl border border-slate-100 flex-wrap">
                   <div className="flex items-center gap-2">
                     <span className="badge-info">{plan.pelletMm} mm</span>
-                    <span>AM {plan.amKg}kg / PM {plan.pmKg}kg</span>
+                    <span>
+                      {eff.meals === 'AM_ONLY' ? `AM only ${eff.am.targetKg}kg` : eff.meals === 'PM_ONLY' ? `PM only ${eff.pm.targetKg}kg` : `AM ${eff.am.targetKg}kg / PM ${eff.pm.targetKg}kg`}
+                      {eff.hold.state === 'HOLD' && <span className="badge-warning ml-2">Feed hold</span>}
+                      {eff.hold.state === 'RAMP' && <span className="badge-info ml-2">Ramping up</span>}
+                    </span>
                   </div>
                   <div>Recommended: <strong className="text-teal-700">{rec.kg} kg</strong></div>
                   {openAlerts > 0 && <Link href="/alerts" className="badge-warning animate-pulse">{openAlerts} alerts</Link>}

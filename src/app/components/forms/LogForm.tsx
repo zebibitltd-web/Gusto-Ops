@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { useOnlineMutation } from '@/lib/offline/useMutation';
 import { compressImage } from '@/lib/utils/image';
+import { FEED_REASONS, REASON_LABEL, type FeedReason } from '@/lib/automation/feed-plan';
 
 interface FeedProduct {
   id: string;
@@ -11,11 +12,19 @@ interface FeedProduct {
   stockKg: number;
 }
 
-export function LogForm({ batchId, feeds }: { batchId: string; feeds: FeedProduct[] }) {
+export interface LogPlan {
+  AM: { scheduled: boolean; planKg: number; targetKg: number };
+  PM: { scheduled: boolean; planKg: number; targetKg: number };
+  hold: { state: 'NONE' | 'HOLD' | 'RAMP'; reason: string | null };
+}
+
+export function LogForm({ batchId, feeds, plan }: { batchId: string; feeds: FeedProduct[]; plan?: LogPlan }) {
   const { submit, pending, online } = useOnlineMutation<any>('/api/logs');
   const [form, setForm] = useState({
     date: new Date().toISOString().slice(0, 10),
-    meal: 'AM' as 'AM' | 'PM',
+    // Start on the first meal this batch is actually fed (AM-only / PM-only schedules).
+    meal: (plan && !plan.AM.scheduled && plan.PM.scheduled ? 'PM' : 'AM') as 'AM' | 'PM',
+    feedReason: '' as '' | FeedReason,
     feedProductId: feeds[0]?.id ?? '',
     feedActualKg: '', ph: '', tanMgL: '', doMgL: '', flowHp: '', deaths: '0', notes: '',
   });
@@ -32,14 +41,22 @@ export function LogForm({ batchId, feeds }: { batchId: string; feeds: FeedProduc
 
   function removePhoto() { if (photo) URL.revokeObjectURL(photo.preview); setPhoto(null); }
 
+  const mp = plan?.[form.meal];
+  const fed = Number(form.feedActualKg) || 0;
+  // Mirrors the server rule: a scheduled meal fed below 90% of plan needs a reason unless a hold explains it.
+  const short = !!mp && mp.planKg > 0 && fed < mp.planKg * 0.9;
+  const needsReason = short && plan?.hold.state === 'NONE';
+
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (needsReason && !form.feedReason) { setMsg('Feed is below plan: choose a reason.'); return; }
     const res = await submit(
       {
         batchId, date: form.date, meal: form.meal, feedProductId: form.feedProductId || undefined,
         feedActualKg: Number(form.feedActualKg) || 0, ph: form.ph ? Number(form.ph) : undefined,
         tanMgL: form.tanMgL ? Number(form.tanMgL) : undefined, doMgL: form.doMgL ? Number(form.doMgL) : undefined,
         flowHp: form.flowHp ? Number(form.flowHp) : undefined, deaths: Number(form.deaths) || 0, notes: form.notes || undefined,
+        feedReason: short && form.feedReason ? form.feedReason : undefined,
       },
       photo ? { blob: photo.blob, fieldName: 'photoUrl' } : undefined,
     );
@@ -50,6 +67,14 @@ export function LogForm({ batchId, feeds }: { batchId: string; feeds: FeedProduc
   return (
     <form onSubmit={onSubmit} className="card p-6 space-y-3">
       <div className="text-xs text-slate-500">{online ? 'Online' : 'Offline — entries queue locally'}</div>
+      {plan && (
+        <div className="space-y-2">
+          {plan.hold.state === 'HOLD' && <div className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900 border border-amber-200"><strong>Feed hold active</strong>{plan.hold.reason ? ` (${REASON_LABEL[plan.hold.reason as FeedReason] ?? plan.hold.reason})` : ''}. Enter the kg actually fed (0 if withheld) and the water readings.</div>}
+          {plan.hold.state === 'RAMP' && <div className="rounded-lg bg-sky-50 p-3 text-xs text-sky-900 border border-sky-200"><strong>Ramping back up</strong> after a hold: today's target is reduced.</div>}
+          {mp && !mp.scheduled && <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-700 border border-slate-200">{form.meal} is not a feeding meal for this batch. You can still record water readings (feed 0 kg).</div>}
+          {mp && mp.scheduled && <div className="text-xs text-slate-600">Today's {form.meal} plan: <strong>{mp.planKg} kg</strong>{mp.targetKg !== mp.planKg && <> · target <strong>{mp.targetKg} kg</strong></>} <span className="text-slate-400">(for today's date)</span></div>}
+        </div>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div><label className="label">Date</label><input type="date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} className="input" required /></div>
         <div><label className="label">Meal</label><select value={form.meal} onChange={e => setForm({ ...form, meal: e.target.value as 'AM' | 'PM' })} className="input"><option value="AM">AM (09:00)</option><option value="PM">PM (17:30)</option></select></div>
@@ -58,6 +83,13 @@ export function LogForm({ batchId, feeds }: { batchId: string; feeds: FeedProduc
         <div><label className="label">Feed Used</label><select value={form.feedProductId} onChange={e => setForm({ ...form, feedProductId: e.target.value })} className="input"><option value="">— None / Not tracking —</option>{feeds.map(f => <option key={f.id} value={f.id} disabled={f.stockKg <= 0}>{f.brand} {f.name} · {f.pelletSizeMm ?? 0}mm ({f.stockKg.toFixed(0)}kg left)</option>)}</select></div>
       ) : <div className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800 border border-amber-200">No feed products in inventory. Add them in Admin Settings.</div>}
       <div><label className="label">Feed actual (kg)</label><input type="number" step="0.01" value={form.feedActualKg} onChange={e => setForm({ ...form, feedActualKg: e.target.value })} className="input" required placeholder="2.50" /></div>
+      {needsReason && (
+        <div><label className="label">Why was feed below plan? (required)</label>
+          <select className="input" value={form.feedReason} onChange={e => setForm({ ...form, feedReason: e.target.value as FeedReason })} required>
+            <option value="">Select a reason…</option>{FEED_REASONS.map(r => <option key={r} value={r}>{REASON_LABEL[r]}</option>)}
+          </select>
+        </div>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div><label className="label">pH</label><input type="number" step="0.1" value={form.ph} onChange={e => setForm({ ...form, ph: e.target.value })} className="input" /></div>
         <div><label className="label">TAN (mg/L)</label><input type="number" step="0.01" value={form.tanMgL} onChange={e => setForm({ ...form, tanMgL: e.target.value })} className="input" /></div>
