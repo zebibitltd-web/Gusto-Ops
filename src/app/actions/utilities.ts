@@ -1,131 +1,129 @@
 'use server';
+import { z } from 'zod';
 import { getSessionScope } from '@/lib/sites';
 import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
 import { ok, err, type ActionResult } from '@/lib/types/action-result';
 import { revalidatePath } from 'next/cache';
+import { isValidMonth } from '@/lib/finance/utilities';
+import { refreshFixedBills, reallocateShared, SHARED_TYPES } from '@/server/services/utilities.service';
 
-export async function generateMonthlyBills(month: string): Promise<ActionResult<{ count: number }>> {
+async function managerScope() {
   const scope = await getSessionScope();
-  if (!scope) return err('unauthorized', 'Sign in');
-  if (scope.role === 'FARM_HAND') return err('forbidden', 'Manager or Owner only');
+  if (!scope) return { ok: false, code: 'unauthorized', message: 'Sign in' } as const;
+  if (scope.role === 'FARM_HAND') return { ok: false, code: 'forbidden', message: 'Manager or Owner only' } as const;
+  return { ok: true, scope } as const;
+}
+const refresh = () => { revalidatePath('/finance/utilities'); revalidatePath('/analytics'); revalidatePath('/ponds'); };
 
-  const [year, monthNum] = month.split('-').map(Number);
-  const startOfMonth = new Date(Date.UTC(year, monthNum - 1, 1));
-  const endOfMonth = new Date(Date.UTC(year, monthNum, 0));
-  const totalDaysInMonth = endOfMonth.getUTCDate();
-
-  // FIX: Find batches that were active AT ANY POINT during the selected month
-  const activeBatches = await prisma.batch.findMany({
-    where: { 
-      pond: { site: { farmId: scope.farmId } }, 
-      stockingDate: { lte: endOfMonth },
-      OR: [
-        { closedAt: null },
-        { closedAt: { gte: startOfMonth } }
-      ]
-    },
-    include: { pond: { include: { rates: { where: { isTest: false, effectiveFrom: { lte: endOfMonth } }, orderBy: { effectiveFrom: 'desc' }, take: 1 } } } }
-  });
-
-  let count = 0;
-  for (const batch of activeBatches) {
-    const activeRent = batch.pond.rates.find(r => r.type === 'RENT');
-    const activePower = batch.pond.rates.find(r => r.type === 'POWER');
-
-    const activeStart = batch.stockingDate > startOfMonth ? batch.stockingDate : startOfMonth;
-    const activeEnd = batch.closedAt && batch.closedAt < endOfMonth ? batch.closedAt : endOfMonth;
-    const activeDays = Math.max(1, (activeEnd.getTime() - activeStart.getTime()) / 86400000);
-    const proRate = Math.min(1, activeDays / totalDaysInMonth);
-
-    if (activeRent && activeRent.amount > 0) {
-      await prisma.pondBill.upsert({
-        where: { pondId_month_type: { pondId: batch.pondId, month, type: 'RENT' } },
-        create: { pondId: batch.pondId, batchId: batch.id, month, type: 'RENT', amount: activeRent.amount * proRate, dueDate: endOfMonth },
-        update: {},
-      }).then(() => count++).catch(() => {});
-    }
-    if (activePower && activePower.amount > 0) {
-      await prisma.pondBill.upsert({
-        where: { pondId_month_type: { pondId: batch.pondId, month, type: 'POWER' } },
-        create: { pondId: batch.pondId, batchId: batch.id, month, type: 'POWER', amount: activePower.amount * proRate, dueDate: endOfMonth },
-        update: {},
-      }).then(() => count++).catch(() => {});
-    }
-  }
-  await audit('PondBill', 'bulk', 'generate_rent_power', scope.userId, null, { month, count });
-  revalidatePath('/finance/utilities');
-  return ok({ count });
+/** Create/refresh rent + flat power bills for every pond that had an active batch in the month. */
+export async function generateMonthlyBills(month: string): Promise<ActionResult<Awaited<ReturnType<typeof refreshFixedBills>>>> {
+  const g = await managerScope();
+  if (!g.ok) return err(g.code, g.message);
+  if (!isValidMonth(month)) return err('validation', 'Invalid month');
+  try {
+    const r = await refreshFixedBills(g.scope.siteIds, month);
+    await audit('PondBill', 'bulk', 'generate_fixed_bills', g.scope.userId, null, { month, ...r, missing: r.missing.length });
+    refresh();
+    return ok(r);
+  } catch { return err('db_error', 'Internal error'); }
 }
 
-export async function logSharedUtility(input: { month: string, type: string, amount: number, notes?: string }): Promise<ActionResult<{ count: number }>> {
-  const scope = await getSessionScope();
-  if (!scope) return err('unauthorized', 'Sign in');
-  if (scope.role === 'FARM_HAND') return err('forbidden', 'Manager or Owner only');
+const sharedSchema = z.object({
+  siteId: z.string().min(1),
+  type: z.enum(SHARED_TYPES),
+  amount: z.number().positive().max(1e10),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  litres: z.number().positive().max(1e6).optional(),
+  notes: z.string().max(500).optional(),
+});
 
-  // FIX: Get only ponds that are CURRENTLY active to split the diesel bill today
-  const activeBatches = await prisma.batch.findMany({
-    where: { status: { in: ['ACTIVE', 'HARVESTING'] }, pond: { site: { farmId: scope.farmId } } },
-    include: { pond: true, checks: { orderBy: { dayNumber: 'desc' }, take: 1 } }
-  });
+/** Log a site-level expense (e.g. emergency diesel). Allocated to ponds with an active batch on that date. */
+export async function logSharedExpense(input: unknown): Promise<ActionResult<{ id: string; allocated: boolean }>> {
+  const g = await managerScope();
+  if (!g.ok) return err(g.code, g.message);
+  const p = sharedSchema.safeParse(input);
+  if (!p.success) return err('validation', p.error.issues[0].message);
+  if (!g.scope.siteIds.includes(p.data.siteId)) return err('forbidden', 'Wrong site');
+  const date = new Date(`${p.data.date}T12:00:00.000Z`);
+  if (Number.isNaN(date.getTime())) return err('validation', 'Invalid date');
+  if (date.getTime() > Date.now() + 86_400_000) return err('validation', 'Date cannot be in the future');
+  const month = p.data.date.slice(0, 7);
 
-  if (activeBatches.length === 0) return err('validation', 'No active batches to allocate this cost to.');
-
-  let count = 0;
-  const [year, monthNum] = input.month.split('-').map(Number);
-  const endOfMonth = new Date(Date.UTC(year, monthNum, 0));
-
-  if (input.type === 'POWER_ACTUAL') {
-    // DIESEL LOGIC: Split equally across all active ponds (Farm-wide overhead)
-    const share = input.amount / activeBatches.length;
-    for (const batch of activeBatches) {
-      await prisma.pondBill.upsert({
-        where: { pondId_month_type: { pondId: batch.pondId, month: input.month, type: 'POWER_ACTUAL' } },
-        create: { pondId: batch.pondId, batchId: batch.id, month: input.month, type: 'POWER_ACTUAL', amount: share, dueDate: endOfMonth },
-        update: { amount: share },
-      }).then(() => count++).catch(() => {});
-    }
-  } else {
-    // OTHER SHARED (LABOR, WATER): Split by Biomass
-    let totalBiomass = 0;
-    const batchBiomasses = activeBatches.map(b => {
-      const meanWeight = b.checks[0]?.meanWeightG ?? b.avgStartWeightG;
-      const survivors = Math.max(b.fingerlingsStocked - b.fishTransferredOut, 0);
-      const biomass = (survivors * meanWeight) / 1000;
-      totalBiomass += biomass;
-      return { batch: b, biomass };
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const ev = await tx.sharedExpense.create({
+        data: { siteId: p.data.siteId, type: p.data.type, amount: p.data.amount, date, litres: p.data.litres ?? null, notes: p.data.notes ?? null, createdById: g.scope.userId },
+      });
+      await reallocateShared(tx, p.data.siteId, month);
+      const after = await tx.sharedExpense.findUnique({ where: { id: ev.id } });
+      await audit('SharedExpense', ev.id, 'create', g.scope.userId, null, after, undefined, tx);
+      return { id: ev.id, allocated: (after?.allocatedAmount ?? 0) > 0 };
     });
+    refresh();
+    return ok(result);
+  } catch { return err('db_error', 'Internal error'); }
+}
 
-    if (totalBiomass === 0) {
-      batchBiomasses.forEach(b => b.biomass = 1);
-      totalBiomass = activeBatches.length;
-    }
+/** Void (never delete) a shared expense. Unpaid allocations are removed; paid ones are left and flagged. */
+export async function voidSharedExpense(input: { id: string; reason: string }): Promise<ActionResult<{ id: string }>> {
+  const g = await managerScope();
+  if (!g.ok) return err(g.code, g.message);
+  const reason = (input.reason ?? '').trim();
+  if (reason.length < 3) return err('validation', 'Give a reason for voiding');
+  const ev = await prisma.sharedExpense.findUnique({ where: { id: input.id } });
+  if (!ev || !g.scope.siteIds.includes(ev.siteId)) return err('forbidden', 'Wrong site');
+  if (ev.status === 'VOIDED') return err('conflict', 'Already voided');
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.sharedExpense.update({ where: { id: ev.id }, data: { status: 'VOIDED', voidReason: reason, voidedById: g.scope.userId, voidedAt: new Date(), allocatedAmount: 0 } });
+      await reallocateShared(tx, ev.siteId, ev.date.toISOString().slice(0, 7));
+      await audit('SharedExpense', ev.id, 'void', g.scope.userId, ev, { status: 'VOIDED', reason }, undefined, tx);
+    });
+    refresh();
+    return ok({ id: ev.id });
+  } catch { return err('db_error', 'Internal error'); }
+}
 
-    for (const item of batchBiomasses) {
-      const share = (item.biomass / totalBiomass) * input.amount;
-      if (share < 1) continue; 
-      await prisma.pondBill.upsert({
-        where: { pondId_month_type: { pondId: item.batch.pondId, month: input.month, type: input.type } },
-        create: { pondId: item.batch.pondId, batchId: item.batch.id, month: input.month, type: input.type, amount: share, dueDate: endOfMonth },
-        update: { amount: share },
-      }).then(() => count++).catch(() => {});
-    }
-  }
+const bulkRateSchema = z.object({
+  pondIds: z.array(z.string()).min(1).max(100),
+  type: z.enum(['RENT', 'POWER']),
+  amount: z.number().nonnegative().max(1e10),
+  effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+});
 
-  await audit('PondBill', 'bulk', `log_shared_${input.type}`, scope.userId, null, { month: input.month, amount: input.amount, notes: input.notes });
-  revalidatePath('/finance/utilities');
-  return ok({ count });
+/** Set the same monthly rent or flat power rate on several ponds at once. */
+export async function setPondRatesBulk(input: unknown): Promise<ActionResult<{ count: number }>> {
+  const g = await managerScope();
+  if (!g.ok) return err(g.code, g.message);
+  const p = bulkRateSchema.safeParse(input);
+  if (!p.success) return err('validation', p.error.issues[0].message);
+  const effective = new Date(`${p.data.effectiveFrom}T00:00:00.000Z`);
+  if (Number.isNaN(effective.getTime())) return err('validation', 'Invalid date');
+  try {
+    const ponds = await prisma.pond.findMany({ where: { id: { in: p.data.pondIds }, siteId: { in: g.scope.siteIds } }, select: { id: true } });
+    if (ponds.length !== p.data.pondIds.length) return err('forbidden', 'One or more ponds are outside your sites');
+    await prisma.$transaction(async (tx) => {
+      for (const pd of ponds) {
+        const rate = await tx.pondRate.create({ data: { pondId: pd.id, type: p.data.type, amount: p.data.amount, effectiveFrom: effective } });
+        await audit('PondRate', rate.id, 'create', g.scope.userId, null, rate, undefined, tx);
+      }
+    });
+    refresh();
+    return ok({ count: ponds.length });
+  } catch { return err('db_error', 'Internal error'); }
 }
 
 export async function markBillPaid(id: string): Promise<ActionResult<{ id: string }>> {
-  const scope = await getSessionScope();
-  if (!scope) return err('unauthorized', 'Sign in');
-  if (scope.role === 'FARM_HAND') return err('forbidden', 'Manager or Owner only');
-
+  const g = await managerScope();
+  if (!g.ok) return err(g.code, g.message);
+  const bill = await prisma.pondBill.findUnique({ where: { id }, include: { pond: { select: { siteId: true } } } });
+  if (!bill || !g.scope.siteIds.includes(bill.pond.siteId)) return err('forbidden', 'Wrong site');
+  if (bill.status === 'PAID') return err('conflict', 'Already paid');
   try {
     await prisma.pondBill.update({ where: { id }, data: { status: 'PAID' } });
-    await audit('PondBill', id, 'mark_paid', scope.userId, null, null);
-    revalidatePath('/finance/utilities');
+    await audit('PondBill', id, 'mark_paid', g.scope.userId, { status: bill.status }, { status: 'PAID' });
+    refresh();
     return ok({ id });
-  } catch (e) { return err('db_error', 'Internal error'); }
+  } catch { return err('db_error', 'Internal error'); }
 }

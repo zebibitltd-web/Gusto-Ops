@@ -25,7 +25,7 @@ export default async function PondsPage({
   take: 1,
   select: { id: true, cohortCode: true, stockingDate: true, targetCycleDays: true } 
 },
-          rates: { orderBy: { effectiveFrom: 'desc' }, take: 2 }
+          rates: { where: { isTest: false }, orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }], take: 12 }
         } 
       } 
     },

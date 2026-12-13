@@ -52,6 +52,7 @@ model Site {
 
   @@unique([farmId, code])
   @@index([farmId, active])
+  sharedExpenses SharedExpense[]
 }
 
 model SiteAccess {
@@ -473,7 +474,8 @@ model PondBill {
   dueDate   DateTime
   createdAt DateTime @default(now())
 
-  @@unique([pondId, month, type])
+  // One bill per pond + batch + month + type, so two batches in one pond in one month each get their own.
+  @@unique([pondId, batchId, month, type])
   @@index([month, status])
 }
 
@@ -945,4 +947,30 @@ model FeedConsumption {
   @@index([dailyLogId])
   @@index([batchId])
   @@index([receiptId])
+}
+
+
+/// A site-level expense event (diesel in an emergency, shared water/labour, ...).
+/// Allocated across the ponds that had an active batch at that site on that date.
+model SharedExpense {
+  id              String    @id @default(cuid())
+  siteId          String
+  site            Site      @relation(fields: [siteId], references: [id])
+  /// DIESEL | WATER | LABOR | DEPRECIATION
+  type            String
+  amount          Float
+  date            DateTime
+  litres          Float?
+  notes           String?
+  /// ACTIVE | VOIDED (never deleted: audit trail)
+  status          String    @default("ACTIVE")
+  voidReason      String?
+  /// Portion handed to ponds; amount - allocatedAmount is unallocated site overhead.
+  allocatedAmount Float     @default(0)
+  createdById     String
+  createdAt       DateTime  @default(now())
+  voidedById      String?
+  voidedAt        DateTime?
+
+  @@index([siteId, date])
 }

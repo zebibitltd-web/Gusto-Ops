@@ -17,6 +17,8 @@ Next.js 16 / Prisma 6 / Neon Postgres. Read this first in any new session, then 
 
 - **Stage B (branch `stage-b-cost-engine`)**: `FeedConsumption` FIFO layers (reverse-then-apply on every log edit; per-product row lock); shared cost engine (`src/lib/finance/cost-breakdown.ts` pure + `src/server/services/cost.service.ts` loader) used by closeout, projection, batch page ("Cost to date" card) and Analytics (accrual basis; unconsumed feed shown as inventory); opening costs per batch (`setOpeningCosts`, stored as CostRecord categories OPENING_FEED/OPENING_FINGERLINGS/OPENING_OTHER, audited); list-price ESTIMATES (flagged) for prior feed, pre-FIFO logs and FIFO shortfalls; reversible `Batch.isTest` / `PondRate.isTest` (two pond-001 batches flagged; hidden from lists/analytics; test rates ignored by bill generation). Migration `20261212040000_fifo_layers_and_test_flag` (additive; tested on Neon sandbox branch).
 
+- **Stage C1 (branch `stage-c-utilities`)**: rent + flat power billed per pond for ACTIVE days only (stocking day..closing day inclusive; current month accrues to today; rate in force per day, same-day ties -> newest; pure logic in `src/lib/finance/utilities.ts`, 14 tests). Bills unique per pond+batch+month+type. `SharedExpense` events (diesel = equal split across ponds with an active batch at the site that day; water/labor/depreciation by biomass; unallocated amount kept as overhead; void-with-reason, never delete; PAID bills never altered). Missing-rate banner, bulk rate setter, audited actions (`src/app/actions/utilities.ts`, `src/server/services/utilities.service.ts`). Migration `20261212050000_shared_expenses_and_bill_key`. Pond 003 uses a 45% CP feed at 7,700/kg: that price is CORRECT.
+
 ## Decisions (owner-approved)
 - Rent only for pond-days with an active batch; empty ponds show "Empty" (derive from batches).
 - Power: per-site kWh meter readings (Manager/Owner only, audited, corrections void+re-enter) x dated tariff, OR flat monthly charge. Split equally per active pond-day at the site.
@@ -31,4 +33,4 @@ Next.js 16 / Prisma 6 / Neon Postgres. Read this first in any new session, then 
 - 9 ponds show status ACTIVE with no active batch.
 
 ## Remaining
-- Stage B2 (optional): feed-stock reconciliation (`adjustStock` still edits product stock without touching receipt layers; Aqua G showed 14 kg drift). Stage C: utilities (rent/kWh/flat/diesel, meter log). Stage D: Empty-pond display. Stage E: more tests. Then Phases 3 to 5.
+- Stage B2 (optional): feed-stock reconciliation (`adjustStock` still edits product stock without touching receipt layers; Aqua G showed 14 kg drift). Stage C2: per-site kWh meter log (Manager/Owner only, audited, void+re-enter corrections, dated tariff, split per active pond-day) as an alternative to flat monthly power; needs owner input (frequency, tariff, which sites). Stage D: Empty-pond display. Stage E: more tests. Then Phases 3 to 5.
