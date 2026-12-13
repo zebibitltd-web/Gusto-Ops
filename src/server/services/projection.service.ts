@@ -2,6 +2,7 @@ import { prisma } from '@/lib/prisma';
 import { daysBetween } from '@/lib/utils/date';
 import { DEFAULT_PHASES } from '@/lib/automation/feed';
 import { computeSurvivors } from '@/lib/automation/survivors';
+import { getBatchCost } from './cost.service';
 
 export type Confidence = 'INSUFFICIENT' | 'LOW' | 'MEDIUM' | 'HIGH';
 export interface Range3 { point: number; low: number; high: number; }
@@ -226,16 +227,8 @@ export async function getProjection(batchId: string, targetWeightG = 959): Promi
 
   let finance: Projection['finance'] = null;
   if (harvest && feed) {
-    const inputAgg = await prisma.inputReceipt.aggregate({ where: { batchId }, _sum: { totalAmount: true } });
-    const miscCost = batch.costs.reduce((a, c) => a + c.amount, 0);
-    const harvestCost = batch.harvests.reduce((a, h) => a + h.costs.reduce((x, c) => x + c.amount, 0), 0);
-    
-    // NEW: Fetch Utilities (Rent/Power/Diesel) tied to this batch
-    const utilityAgg = await prisma.pondBill.aggregate({ where: { batchId }, _sum: { amount: true } });
-    const utilityCost = utilityAgg._sum.amount ?? 0;
-
-    // NEW: Included utilityCost in the total
-    const totalCostSoFar = (inputAgg._sum.totalAmount ?? 0) + miscCost + harvestCost + utilityCost;
+    // Same engine as closeout and the batch page, so projected and final costs reconcile.
+    const totalCostSoFar = (await getBatchCost(batchId)).total;
     
     const feedUnitPrice = feedProduct?.costPerKg ?? 0;
     const projectedTotalCost = totalCostSoFar + feed.kgRequiredToHarvest.point * feedUnitPrice;

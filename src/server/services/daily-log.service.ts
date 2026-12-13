@@ -3,6 +3,7 @@ import { audit } from '@/lib/audit';
 import { plannedFeedForDay, recommendedFeedKg } from '@/lib/automation/feed';
 import { evaluateWater } from '@/lib/automation/alerts';
 import { getBatchBaseline } from '@/lib/automation/baseline';
+import { planFifo, sliceCost } from '@/lib/automation/fifo';
 import { raiseAlerts } from './alerts.service';
 
 export interface LogInput {
@@ -32,6 +33,10 @@ export async function submitLog(input: LogInput, userId: string, siteIds: string
       where: { batchId_date_meal: { batchId: input.batchId, date: safeDate, meal: input.meal } },
       select: { deaths: true, feedActualKg: true, feedProductId: true },
     });
+    // Serialise concurrent logs touching the same feed product so FIFO cannot double-spend a receipt.
+    const lockIds = [...new Set([existing?.feedProductId, input.feedProductId].filter((x): x is string => !!x))].sort();
+    for (const pid of lockIds) await tx.$queryRaw`SELECT id FROM "FeedProduct" WHERE id = ${pid} FOR UPDATE`;
+
     const priorDeaths = existing?.deaths ?? 0;
     const priorFeed = existing?.feedActualKg ?? 0;
     const deathDelta = input.deaths - priorDeaths;
@@ -54,97 +59,69 @@ export async function submitLog(input: LogInput, userId: string, siteIds: string
       },
     });
 
-    let feedCostDelta = 0;
-
-    if (existing?.feedProductId && existing.feedProductId !== input.feedProductId) {
-      await tx.feedProduct.update({ where: { id: existing.feedProductId }, data: { stockKg: { increment: priorFeed } } });
-      // Add back to the latest receipt of the old product
-      const oldReceipt = await tx.inputReceipt.findFirst({ 
-        where: { feedProductId: existing.feedProductId }, 
-        orderBy: { deliveryDate: 'desc' },
-        include: { feedProduct: { select: { kgPerBag: true } } }
-      });
-      if (oldReceipt) {
-         const kgPerUnit = oldReceipt.unit === 'bag' ? (oldReceipt.feedProduct?.kgPerBag || 1) : 1;
-         const oldUnits = priorFeed / kgPerUnit;
-         await tx.inputReceipt.update({ where: { id: oldReceipt.id }, data: { remainingQty: { increment: oldUnits } } });
+    // ---- FIFO feed costing -------------------------------------------------
+    // 1) Reverse exactly what this log consumed before (receipts + stock), 2) consume afresh.
+    //    Reverse-then-apply keeps edits, product switches and re-submits exact and idempotent.
+    const stockBack = new Map<string, number>();
+    const layers = await tx.feedConsumption.findMany({
+      where: { dailyLogId: l.id },
+      include: { receipt: { select: { unit: true, feedProduct: { select: { kgPerBag: true } } } } },
+    });
+    if (layers.length > 0) {
+      for (const layer of layers) {
+        if (layer.receiptId && layer.receipt && layer.kind === 'CONSUMPTION') {
+          const kgPerUnit = layer.receipt.unit === 'bag' ? (layer.receipt.feedProduct?.kgPerBag || 1) : 1;
+          await tx.inputReceipt.update({ where: { id: layer.receiptId }, data: { remainingQty: { increment: layer.quantityKg / kgPerUnit } } });
+        }
+        stockBack.set(layer.feedProductId, (stockBack.get(layer.feedProductId) ?? 0) + layer.quantityKg);
       }
+      await tx.feedConsumption.deleteMany({ where: { dailyLogId: l.id } });
+    } else if (existing?.feedProductId && priorFeed > 0) {
+      // Pre-layer log: it only ever touched product stock, so restore stock only.
+      stockBack.set(existing.feedProductId, priorFeed);
+    }
+    for (const [pid, kgBack] of stockBack) {
+      await tx.feedProduct.update({ where: { id: pid }, data: { stockKg: { increment: kgBack } } });
     }
 
-    if (input.feedProductId) {
-      const adjustAmount = (existing?.feedProductId === input.feedProductId) ? (input.feedActualKg - priorFeed) : input.feedActualKg;
-
-      if (adjustAmount > 0) {
-        const feed = await tx.feedProduct.findUnique({ where: { id: input.feedProductId } });
-        if (!feed) throw new Error('Feed product not found');
-        if (feed.stockKg < adjustAmount) {
-          throw Object.assign(new Error(`Insufficient stock. Only ${feed.stockKg}kg left.`), { status: 400 });
-        }
-
-        // FIFO Deduction (Mathematically correct for kg vs bags)
-        let remainingToDeduct = adjustAmount;
-        const receipts = await tx.inputReceipt.findMany({
-          where: { feedProductId: input.feedProductId, remainingQty: { gt: 0 } },
-          orderBy: { deliveryDate: 'asc' },
-          include: { feedProduct: { select: { kgPerBag: true } } }
-        });
-
-        for (const r of receipts) {
-          if (remainingToDeduct <= 0) break;
-          
-          // Convert available remaining quantity to kg
-          const kgPerUnit = r.unit === 'bag' ? (r.feedProduct?.kgPerBag || 1) : 1;
-          const availableKg = (r.remainingQty ?? 0) * kgPerUnit;
-          
-          const takeKg = Math.min(availableKg, remainingToDeduct);
-          const takeUnits = takeKg / kgPerUnit; // Convert back to units for deduction
-
-          feedCostDelta += takeUnits * r.unitPrice;
-          await tx.inputReceipt.update({
-            where: { id: r.id },
-            data: { remainingQty: { decrement: takeUnits } }
-          });
-          
-          remainingToDeduct -= takeKg;
-        }
-
-        // Fallback if receipts don't cover it
-        if (remainingToDeduct > 0) {
-          feedCostDelta += remainingToDeduct * feed.costPerKg;
-        }
-
-        await tx.feedProduct.update({ where: { id: input.feedProductId }, data: { stockKg: { decrement: adjustAmount } } });
-      } else if (adjustAmount < 0) {
-        // Refunding feed (user edited log to use less)
-        const refundKg = Math.abs(adjustAmount);
-        const latestReceipt = await tx.inputReceipt.findFirst({
-          where: { feedProductId: input.feedProductId },
-          orderBy: { deliveryDate: 'desc' },
-          include: { feedProduct: { select: { kgPerBag: true } } }
-        });
-        if (latestReceipt) {
-           const kgPerUnit = latestReceipt.unit === 'bag' ? (latestReceipt.feedProduct?.kgPerBag || 1) : 1;
-           const refundUnits = refundKg / kgPerUnit;
-           await tx.inputReceipt.update({ where: { id: latestReceipt.id }, data: { remainingQty: { increment: refundUnits } } });
-           feedCostDelta -= refundUnits * latestReceipt.unitPrice;
-        } else {
-           const feed = await tx.feedProduct.findUnique({ where: { id: input.feedProductId } });
-           feedCostDelta -= refundKg * (feed?.costPerKg || 0);
-        }
-        await tx.feedProduct.update({ where: { id: input.feedProductId }, data: { stockKg: { increment: refundKg } } });
+    let feedCost: number | null = null;
+    if (input.feedProductId && input.feedActualKg > 0) {
+      const feed = await tx.feedProduct.findUnique({ where: { id: input.feedProductId } });
+      if (!feed) throw new Error('Feed product not found');
+      if (feed.stockKg + 1e-9 < input.feedActualKg) {
+        throw Object.assign(new Error(`Insufficient stock. Only ${feed.stockKg}kg left.`), { status: 400 });
       }
-    }
-
-    if (input.feedProductId && feedCostDelta !== 0) {
-      const currentLog = await tx.dailyLog.findUnique({ where: { id: l.id }, select: { feedCost: true } });
-      await tx.dailyLog.update({
-        where: { id: l.id },
-        data: { feedCost: (currentLog?.feedCost || 0) + feedCostDelta }
+      const receipts = await tx.inputReceipt.findMany({
+        where: { feedProductId: input.feedProductId, remainingQty: { gt: 0 } },
+        orderBy: [{ deliveryDate: 'asc' }, { recordedAt: 'asc' }],
+        include: { feedProduct: { select: { kgPerBag: true } } },
       });
+      const slices = planFifo(
+        receipts.map(r => ({
+          id: r.id, remainingUnits: r.remainingQty ?? 0, unitPrice: r.unitPrice,
+          kgPerUnit: r.unit === 'bag' ? (r.feedProduct?.kgPerBag || 1) : 1,
+        })),
+        input.feedActualKg, feed.costPerKg,
+      );
+      for (const sl of slices) {
+        if (sl.receiptId) {
+          await tx.inputReceipt.update({ where: { id: sl.receiptId }, data: { remainingQty: { decrement: sl.unitsTaken } } });
+        }
+        await tx.feedConsumption.create({
+          data: {
+            dailyLogId: l.id, batchId: input.batchId, receiptId: sl.receiptId,
+            feedProductId: input.feedProductId, quantityKg: sl.quantityKg,
+            unitCostPerKg: sl.unitCostPerKg, isEstimate: sl.isEstimate,
+          },
+        });
+      }
+      await tx.feedProduct.update({ where: { id: input.feedProductId }, data: { stockKg: { decrement: input.feedActualKg } } });
+      feedCost = sliceCost(slices);
     }
+    await tx.dailyLog.update({ where: { id: l.id }, data: { feedCost } });
 
     return { log: l, survivorsAfterToday, deathDelta };
-  });
+  }, { timeout: 20_000, maxWait: 10_000 });
 
   const drafts = evaluateWater({ ph: input.ph, tanMgL: input.tanMgL, doMgL: input.doMgL }, day, input.deaths, log.survivorsAfterToday);
   await raiseAlerts(input.batchId, drafts, { pondCode: batch.pond.code });

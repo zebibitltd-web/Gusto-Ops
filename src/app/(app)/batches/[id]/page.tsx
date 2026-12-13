@@ -8,6 +8,8 @@ import { sgr } from '@/lib/automation/metrics';
 import { targetWeightForDay } from '@/lib/automation/feed';
 import { DeleteBatchButton } from './DeleteBatchButton';
 import { BackButton } from '@/app/components/ui/BackButton';
+import { getBatchCost } from '@/server/services/cost.service';
+import { OpeningCosts } from './OpeningCosts';
 
 export default async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -26,6 +28,17 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
     },
   });
   if (!b || !scope.siteIds.includes(b.pond.siteId)) notFound();
+
+  const canSeeCosts = scope.role !== 'FARM_HAND';
+  const cost = canSeeCosts ? await getBatchCost(b.id) : null;
+  const openingRecords = canSeeCosts
+    ? await prisma.costRecord.findMany({ where: { batchId: b.id, category: { startsWith: 'OPENING_' } }, select: { category: true, amount: true } })
+    : [];
+  const opening = {
+    feed: openingRecords.find(r => r.category === 'OPENING_FEED')?.amount ?? 0,
+    fingerlings: openingRecords.find(r => r.category === 'OPENING_FINGERLINGS')?.amount ?? 0,
+    other: openingRecords.find(r => r.category === 'OPENING_OTHER')?.amount ?? 0,
+  };
 
   const day = daysBetween(b.stockingDate, new Date()) + 1;
   const needsOnboarding = !b.onboarding && !b.checks.length && day > 7;
@@ -102,6 +115,33 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
         <Link href={`/batches/${b.id}/closeout`} className="btn-secondary">Close-out</Link>
         <DeleteBatchButton batchId={b.id} status={b.status} />
       </div>
+
+      {cost && (
+        <section className="card p-5">
+          <div className="flex items-start justify-between gap-3 mb-3">
+            <div>
+              <h2 className="font-semibold text-slate-900">Cost to date</h2>
+              <p className="text-xs text-slate-500">Feed is costed first-in-first-out from your receipts.</p>
+            </div>
+            <div className="text-right">
+              <div className="text-xl font-bold text-slate-900">₦{Math.round(cost.total).toLocaleString('en-US')}</div>
+              {cost.estimatedTotal > 0 && <div className="text-[11px] text-amber-700">incl. ₦{Math.round(cost.estimatedTotal).toLocaleString('en-US')} estimated</div>}
+            </div>
+          </div>
+          {cost.lines.length === 0 ? <p className="text-sm text-slate-500">No costs recorded yet.</p> : (
+            <table className="data-table"><tbody>
+              {cost.lines.map(l => (
+                <tr key={l.key}>
+                  <td>{l.label}{l.isEstimate && <span className="badge badge-warning ml-2">estimate</span>}</td>
+                  <td className="text-right font-medium">₦{Math.round(l.amount).toLocaleString('en-US')}</td>
+                </tr>
+              ))}
+            </tbody></table>
+          )}
+          {cost.warnings.filter(w => !w.startsWith('Includes')).map(w => <p key={w} className="text-xs text-amber-700 mt-2">⚠ {w}</p>)}
+          {b.status !== 'CLOSED' && b.status !== 'ARCHIVED' && <div className="mt-3"><OpeningCosts batchId={b.id} initial={opening} /></div>}
+        </section>
+      )}
 
       <section className="card p-5">
         <h2 className="font-semibold text-slate-900 mb-3">Growth checks & Pace</h2>

@@ -25,7 +25,7 @@ export async function generateMonthlyBills(month: string): Promise<ActionResult<
         { closedAt: { gte: startOfMonth } }
       ]
     },
-    include: { pond: { include: { rates: { where: { effectiveFrom: { lte: endOfMonth } }, orderBy: { effectiveFrom: 'desc' }, take: 1 } } } }
+    include: { pond: { include: { rates: { where: { isTest: false, effectiveFrom: { lte: endOfMonth } }, orderBy: { effectiveFrom: 'desc' }, take: 1 } } } }
   });
 
   let count = 0;

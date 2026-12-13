@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
 import { fcr } from '@/lib/automation/metrics';
+import { getBatchCost } from './cost.service';
 
 export async function computeCloseOut(batchId: string, userId: string, siteIds: string[], wastageKg: number = 0) {
   const b = await prisma.batch.findUnique({
@@ -22,18 +23,9 @@ export async function computeCloseOut(batchId: string, userId: string, siteIds: 
   const priorFeedKg = backfilledFeedKg > 0 ? backfilledFeedKg : (b.onboarding?.priorFeedKg ?? 0);
   const totalFeed = systemFeedKg + priorFeedKg;
 
-  const inputCost = b.inputReceipts.reduce((a, i) => a + i.totalAmount, 0);
-  const miscCost = b.costs.reduce((a, c) => a + c.amount, 0);
-  const harvestCost = b.harvests.reduce((a, h) => a + h.costs.reduce((x, c) => x + c.amount, 0), 0);
-  
-  // NEW: Fetch Utilities (Rent/Power/Diesel) directly
-  const utilityAgg = await prisma.pondBill.aggregate({ 
-    where: { batchId }, 
-    _sum: { amount: true } 
-  });
-  const utilityCost = utilityAgg._sum.amount ?? 0;
-
-  const cost = inputCost + miscCost + harvestCost + utilityCost;
+  // One shared cost engine: FIFO feed, fingerlings, inputs, utilities, harvest, pond expenses.
+  const breakdown = await getBatchCost(batchId);
+  const cost = breakdown.total;
 
   const harvestedKg = b.harvests.reduce((a, h) => a + h.liveWeightKg, 0);
 

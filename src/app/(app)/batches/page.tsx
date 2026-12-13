@@ -20,7 +20,8 @@ export default async function BatchesPage({
   const PAGE_SIZE = 20;
   const skip = (currentPage - 1) * PAGE_SIZE;
 
-  let whereClause: any = { pond: { site: { id: { in: scope.siteIds } } } };
+  // Test/demo batches stay in the database for history but are hidden from lists.
+  let whereClause: any = { pond: { site: { id: { in: scope.siteIds } } }, isTest: false };
   
   if (filter === 'active') whereClause.status = { in: ['ACTIVE', 'HARVESTING'] };
   if (filter === 'closed') whereClause.status = { in: ['CLOSED', 'ARCHIVED'] };

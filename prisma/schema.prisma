@@ -98,6 +98,7 @@ model PondRate {
   createdAt     DateTime @default(now())
 
   @@index([pondId, type, effectiveFrom])
+  isTest        Boolean  @default(false)
 }
 
 enum Role {
@@ -179,6 +180,8 @@ model Batch {
 
   @@index([cohortCode])
   @@index([pondId, status])
+  /// Test/demo batch: excluded from analytics, averages and lists, but kept for history.
+  isTest    Boolean  @default(false)
 }
 
 model BatchOnboarding {
@@ -247,6 +250,7 @@ model DailyLog {
   @@unique([batchId, date, meal])
   @@index([batchId, date])
   @@index([batchId])
+  consumptions  FeedConsumption[]
 }
 
 model GrowthCheck {
@@ -575,6 +579,7 @@ model InputReceipt {
   feedProduct   FeedProduct?       @relation(fields: [feedProductId], references: [id])
   payments      InputPayment[]
 
+  consumptions  FeedConsumption[]
   @@index([siteId, deliveryDate])
   @@index([batchId])
   @@index([vendorId])
@@ -916,4 +921,28 @@ model AttendanceLog {
 
   @@unique([userId, date])
   @@index([siteId, date])
+}
+
+
+/// One row per (daily log, receipt) slice of feed consumed under FIFO.
+/// Lets an edited/deleted log reverse EXACTLY what it took, and makes feed cost auditable.
+model FeedConsumption {
+  id            String       @id @default(cuid())
+  dailyLogId    String
+  dailyLog      DailyLog     @relation(fields: [dailyLogId], references: [id], onDelete: Cascade)
+  batchId       String
+  receiptId     String?
+  receipt       InputReceipt? @relation(fields: [receiptId], references: [id], onDelete: SetNull)
+  feedProductId String
+  quantityKg    Float
+  unitCostPerKg Float
+  /// true when no receipt covered this slice and it was priced at the product's list cost.
+  isEstimate    Boolean      @default(false)
+  /// CONSUMPTION (normal FIFO) | LEGACY (backfilled from a pre-layer log; stock-only reversal).
+  kind          String       @default("CONSUMPTION")
+  createdAt     DateTime     @default(now())
+
+  @@index([dailyLogId])
+  @@index([batchId])
+  @@index([receiptId])
 }

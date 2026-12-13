@@ -15,6 +15,8 @@ Next.js 16 / Prisma 6 / Neon Postgres. Read this first in any new session, then 
 - Phase 1 (utilities in P&L/analytics) and Phase 2 (task approval workflow) shipped earlier.
 - **Stage A (branch `stage-a-correctness`)**: shared survivor count (`survivors.ts`) used by baseline/projection/transfer; closed-batch guards on logs/harvests/growth checks; rejected sales excluded from revenue; scope checks on rejectSale/deleteSale/setPondRate/expenses; overdue-invoice alert fires once and carries farm/batch; HARVESTING batches included in missed-log checks; projection uses the batch's own feed product; offline queue keeps rejected items (`dead` flag, Retry/Delete UI); task dependencies enforced; task approve/complete state guards + audit; farm hands no longer see Pending Approval tab; transfers carry feed link and activate destination pond.
 
+- **Stage B (branch `stage-b-cost-engine`)**: `FeedConsumption` FIFO layers (reverse-then-apply on every log edit; per-product row lock); shared cost engine (`src/lib/finance/cost-breakdown.ts` pure + `src/server/services/cost.service.ts` loader) used by closeout, projection, batch page ("Cost to date" card) and Analytics (accrual basis; unconsumed feed shown as inventory); opening costs per batch (`setOpeningCosts`, stored as CostRecord categories OPENING_FEED/OPENING_FINGERLINGS/OPENING_OTHER, audited); list-price ESTIMATES (flagged) for prior feed, pre-FIFO logs and FIFO shortfalls; reversible `Batch.isTest` / `PondRate.isTest` (two pond-001 batches flagged; hidden from lists/analytics; test rates ignored by bill generation). Migration `20261212040000_fifo_layers_and_test_flag` (additive; tested on Neon sandbox branch).
+
 ## Decisions (owner-approved)
 - Rent only for pond-days with an active batch; empty ponds show "Empty" (derive from batches).
 - Power: per-site kWh meter readings (Manager/Owner only, audited, corrections void+re-enter) x dated tariff, OR flat monthly charge. Split equally per active pond-day at the site.
@@ -25,8 +27,8 @@ Next.js 16 / Prisma 6 / Neon Postgres. Read this first in any new session, then 
 - 15 ponds / 7 batches (5 active) / 6 daily logs / 0 PondBills ever generated / PondRates exist only on POND 001.
 - Active legacy batches (PONDs 003, 004, 005, 008, 009) were onboarded mid-cycle: prior feed (e.g. 185 kg) and fingerling cost have NO cost recorded, so batch cost is understated. Needs an opening-cost mechanism (Stage B).
 - Aqua G: FeedProduct.stockKg 49.9 vs sum of receipt remainingQty 63.9 (drift). `adjustStock` changes product stock without touching receipt layers.
-- Duplicate FeedProduct rows ("Aqua D" x3 at different prices). POND 001 has two RENT rates with the same effectiveFrom.
+- Aqua D/G/P etc. are DISTINCT feed products (different pellet size / crude protein): never merge. FIFO runs per product. POND 001 has two RENT rates with the same effectiveFrom (test data, flagged isTest).
 - 9 ponds show status ACTIVE with no active batch.
 
 ## Remaining
-- Stage B: consumption layers + opening costs + shared cost engine. Stage C: utilities (rent/kWh/flat/diesel, meter log). Stage D: Empty-pond display. Stage E: more tests. Then Phases 3 to 5.
+- Stage B2 (optional): feed-stock reconciliation (`adjustStock` still edits product stock without touching receipt layers; Aqua G showed 14 kg drift). Stage C: utilities (rent/kWh/flat/diesel, meter log). Stage D: Empty-pond display. Stage E: more tests. Then Phases 3 to 5.
