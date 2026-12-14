@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
 import { ok, err, type ActionResult } from '@/lib/types/action-result';
 import { revalidatePath } from 'next/cache';
+import { setFeedStock, reconcileFeedStock } from '@/server/services/feed-stock.service';
 
 async function requireManagerOrOwner(): Promise<{ error: 'unauthorized' | 'forbidden' } | { userId: string, farmId: string }> {
   const session = await auth();
@@ -75,17 +76,34 @@ export async function updateFeedProduct(input: {
   }
 }
 
-export async function adjustStock(input: { feedProductId: string; stockKg: number }): Promise<ActionResult<{ id: string }>> {
+const stockSchema = z.object({ feedProductId: z.string(), stockKg: z.number().nonnegative().max(1e7), reason: z.string().trim().min(3).max(300) });
+const stockError = <T,>(e: unknown): ActionResult<T> => {
+  const status = (e as { status?: number })?.status;
+  return status && status < 500 ? err(status === 404 ? 'not_found' : 'validation', (e as Error).message) : err('db_error', 'Internal error');
+};
+
+/** Physical stock count. A reason is required; the change is written against the receipt layers (FIFO) and audited. */
+export async function adjustStock(input: { feedProductId: string; stockKg: number; reason: string }): Promise<ActionResult<{ id: string; deltaKg: number }>> {
   const g = await requireManagerOrOwner();
   if ('error' in g) return err(g.error, 'Manager or Owner only');
-  const s = z.object({ feedProductId: z.string(), stockKg: z.number().nonnegative() }).safeParse(input);
-  if (!s.success) return err('validation', s.error.issues[0].message);
+  const s = stockSchema.safeParse(input);
+  if (!s.success) return err('validation', 'Enter the new stock and a reason (at least 3 characters)');
   try {
-    await prisma.feedProduct.update({ where: { id: s.data.feedProductId, farmId: g.farmId }, data: { stockKg: s.data.stockKg } });
-    await audit('FeedProduct', s.data.feedProductId, 'adjust_stock', g.userId, null, { stockKg: s.data.stockKg });
-    revalidatePath('/admin/feed-products');
-    return ok({ id: s.data.feedProductId });
-  } catch (e: any) { return err('db_error', 'Internal error'); }
+    const r = await setFeedStock(s.data.feedProductId, s.data.stockKg, s.data.reason, g.userId, g.farmId);
+    revalidatePath('/admin/feed-products'); revalidatePath('/analytics');
+    return ok({ id: s.data.feedProductId, deltaKg: r.deltaKg });
+  } catch (e) { return stockError(e); }
+}
+
+/** Align receipt layers with the shelf count by writing the difference off the oldest receipts. */
+export async function reconcileStock(feedProductId: string): Promise<ActionResult<{ writtenOffKg: number; cost: number }>> {
+  const g = await requireManagerOrOwner();
+  if ('error' in g) return err(g.error, 'Manager or Owner only');
+  try {
+    const r = await reconcileFeedStock(feedProductId, g.userId, g.farmId);
+    revalidatePath('/admin/feed-products'); revalidatePath('/analytics');
+    return ok({ writtenOffKg: r.driftKg, cost: r.writeOffCost });
+  } catch (e) { return stockError(e); }
 }
 
 export async function deleteFeedProduct(feedProductId: string): Promise<ActionResult<{ id: string }>> {

@@ -64,4 +64,16 @@ describe('buildCostBreakdown', () => {
     expect(r.lines.find(l => l.key === 'fingerlings')?.amount).toBe(80000);
     expect(r.lines.find(l => l.key === 'misc')?.amount).toBe(500);
   });
+  it('transferred-in cost adds, transferred-out cost subtracts, and the estimated part stays flagged', () => {
+    const dest = buildCostBreakdown({ ...base, costRecords: [{ category: 'TRANSFER_IN', amount: 20000 }, { category: 'TRANSFER_IN_EST', amount: 2000 }] });
+    expect(dest.total).toBe(22000);
+    expect(dest.estimatedTotal).toBe(2000);
+    const src = buildCostBreakdown({ ...base, receipts: [{ itemType: 'FINGERLINGS', isBackfill: false, unit: 'pcs', quantity: 1, totalAmount: 100000 }], costRecords: [{ category: 'TRANSFER_OUT', amount: 20000 }] });
+    expect(src.total).toBe(80000);
+  });
+  it('a transfer moves cost between batches without changing the farm total', () => {
+    const src = buildCostBreakdown({ ...base, receipts: [{ itemType: 'FINGERLINGS', isBackfill: false, unit: 'pcs', quantity: 1, totalAmount: 100000 }], costRecords: [{ category: 'TRANSFER_OUT', amount: 30000 }] });
+    const dest = buildCostBreakdown({ ...base, costRecords: [{ category: 'TRANSFER_IN', amount: 30000 }] });
+    expect(src.total + dest.total).toBe(100000);
+  });
 });

@@ -14,6 +14,7 @@ export async function importBuyers(csvText: string): Promise<ActionResult<{ coun
   if (lines.length < 2) return err('validation', 'CSV must have a header and at least one row');
 
   let count = 0;
+  let skipped = 0;
   for (let i = 1; i < lines.length; i++) {
     const [name, type, phone, creditLimit] = lines[i].split(',').map(s => s.trim());
     if (!name) continue;
@@ -26,10 +27,9 @@ export async function importBuyers(csvText: string): Promise<ActionResult<{ coun
         phone: phone || null,
         creditLimit: Number(creditLimit) || 0,
       }
-    }).catch(() => {}); // Skip duplicates
-    count++;
+    }).then(() => { count++; }).catch(() => { skipped++; }); // duplicates are skipped, not counted
   }
-  await audit('Buyer', 'bulk', 'import', scope.userId, null, { count });
+  await audit('Buyer', 'bulk', 'import', scope.userId, null, { count, skipped });
   revalidatePath('/admin/buyers');
   return ok({ count });
 }
@@ -41,6 +41,7 @@ export async function importVendors(csvText: string): Promise<ActionResult<{ cou
 
   const lines = csvText.trim().split('\n').filter(l => l.trim());
   let count = 0;
+  let skipped = 0;
   for (let i = 1; i < lines.length; i++) {
     const [name, type, phone] = lines[i].split(',').map(s => s.trim());
     if (!name) continue;
@@ -53,10 +54,9 @@ export async function importVendors(csvText: string): Promise<ActionResult<{ cou
         phone: phone || null,
         active: true,
       }
-    }).catch(() => {});
-    count++;
+    }).then(() => { count++; }).catch(() => { skipped++; });
   }
-  await audit('Vendor', 'bulk', 'import', scope.userId, null, { count });
+  await audit('Vendor', 'bulk', 'import', scope.userId, null, { count, skipped });
   revalidatePath('/admin/vendors');
   return ok({ count });
 }

@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { sgr, fcr, biomassKg } from '@/lib/automation/metrics';
 import { recommendedFeedKg, plannedFeedForDay } from '@/lib/automation/feed';
 import { dailyPlan, scheduleInForce } from '@/lib/automation/feed-plan';
+import { computeSurvivors } from '@/lib/automation/survivors';
 import { daysBetween, todayUTC } from '@/lib/utils/date';
 import { getActiveNotices } from '@/lib/notices';
 import { NoticeBanner } from '@/app/components/NoticeBanner';
@@ -47,6 +48,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       pond: { include: { site: true } },
       checks: { orderBy: { dayNumber: 'desc' }, take: 2 },
       logs: { select: { deaths: true, feedActualKg: true } },
+      harvests: { select: { fishCount: true, harvestMortalityCount: true } },
+      onboarding: { select: { priorDeaths: true } },
       feedSchedules: true,
       feedHolds: true,
       alerts: { where: { acknowledgedAt: null }, orderBy: { createdAt: 'desc' }, take: 5 },
@@ -65,7 +68,13 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     const day = daysBetween(batch.stockingDate, new Date()) + 1;
     const totalDeaths = batch.logs.reduce((a, l) => a + l.deaths, 0);
     const totalFeed = batch.logs.reduce((a, l) => a + (l.feedActualKg ?? 0), 0);
-    const survivors = Math.max(batch.fingerlingsStocked - batch.fishTransferredOut - totalDeaths, 0);
+    // Same rule as feed advice, alerts, projection and transfers (includes harvests and onboarding deaths).
+    const survivors = computeSurvivors({
+      stocked: batch.fingerlingsStocked, transferredOut: batch.fishTransferredOut,
+      deathsRecorded: totalDeaths + (batch.onboarding?.priorDeaths ?? 0),
+      harvestedFish: batch.harvests.reduce((a, h) => a + h.fishCount, 0),
+      harvestMortality: batch.harvests.reduce((a, h) => a + h.harvestMortalityCount, 0),
+    });
     const latest = batch.checks[0];
     const prev = batch.checks[1];
     const mean = latest?.meanWeightG ?? batch.avgStartWeightG;

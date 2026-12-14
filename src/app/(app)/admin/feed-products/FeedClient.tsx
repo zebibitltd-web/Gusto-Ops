@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { createFeedProduct, adjustStock, deleteFeedProduct, updateFeedProduct } from '@/app/actions/admin-feed-products';
+import { createFeedProduct, adjustStock, deleteFeedProduct, updateFeedProduct, reconcileStock } from '@/app/actions/admin-feed-products';
 import { useRouter } from 'next/navigation';
 import { Dialog } from '@/app/components/ui/Dialog';
 
@@ -15,6 +15,7 @@ export function FeedClient({ feeds }: { feeds: any[] }) {
   const [editingFeed, setEditingFeed] = useState<any | null>(null);
   const [stockFeed, setStockFeed] = useState<any | null>(null);
   const [newStock, setNewStock] = useState('');
+  const [stockReason, setStockReason] = useState('');
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -54,12 +55,21 @@ export function FeedClient({ feeds }: { feeds: any[] }) {
     if (res.ok) { setEditingFeed(null); router.refresh(); } else alert(res.message);
   }
 
+  async function handleReconcile(f: any) {
+    const drift = (f.layerKg - f.stockKg).toFixed(1);
+    if (!confirm(`Receipts show ${f.layerKg} kg but stock is ${f.stockKg.toFixed(1)} kg. Write ${drift} kg off the oldest receipts (its cost is recorded as a feed write-off)?`)) return;
+    setBusy(true);
+    const res = await reconcileStock(f.id);
+    setBusy(false);
+    if (res.ok) router.refresh(); else alert(res.message);
+  }
+
   async function handleStockSubmit() {
     if (!stockFeed || !newStock) return;
     setBusy(true);
-    const res = await adjustStock({ feedProductId: stockFeed.id, stockKg: Number(newStock) });
+    const res = await adjustStock({ feedProductId: stockFeed.id, stockKg: Number(newStock), reason: stockReason });
     setBusy(false);
-    if (res.ok) { setStockFeed(null); setNewStock(''); router.refresh(); } else alert(res.message);
+    if (res.ok) { setStockFeed(null); setNewStock(''); setStockReason(''); router.refresh(); } else alert(res.message);
   }
 
   return (
@@ -97,6 +107,7 @@ export function FeedClient({ feeds }: { feeds: any[] }) {
                 <th className="text-right">Bag</th>
                 <th className="text-right">Cost/kg</th>
                 <th className="text-right">Stock</th>
+                <th className="text-right">Receipts</th>
                 <th className="text-right">Alert Threshold</th>
                 <th className="text-right">Actions</th>
               </tr>
@@ -110,6 +121,11 @@ export function FeedClient({ feeds }: { feeds: any[] }) {
                   <td className="text-right">{f.kgPerBag} kg</td>
                   <td className="text-right">₦{f.costPerKg.toLocaleString('en-US')}</td>
                   <td className={`text-right font-bold ${f.stockKg < (f.lowStockThresholdKg ?? 100) ? 'text-rose-600' : 'text-emerald-600'}`}>{f.stockKg.toFixed(0)} kg</td>
+                  <td className="text-right text-slate-600">
+                    {f.layerKg} kg
+                    {Math.abs(f.layerKg - f.stockKg) > 0.05 && f.layerKg > f.stockKg && <button onClick={() => handleReconcile(f)} className="block ml-auto text-[11px] text-amber-700 hover:underline">Reconcile {(f.layerKg - f.stockKg).toFixed(1)} kg</button>}
+                    {Math.abs(f.layerKg - f.stockKg) > 0.05 && f.layerKg < f.stockKg && <span className="block text-[11px] text-amber-700">receipts short {(f.stockKg - f.layerKg).toFixed(1)} kg</span>}
+                  </td>
                   <td className="text-right text-slate-600">{f.lowStockThresholdKg ?? 100} kg</td>
                   <td className="text-right space-x-3">
                     <button onClick={() => setEditingFeed(f)} className="text-xs text-sky-600 hover:underline">Edit</button>
@@ -146,8 +162,10 @@ export function FeedClient({ feeds }: { feeds: any[] }) {
       <Dialog isOpen={!!stockFeed} onClose={() => setStockFeed(null)} title={`Set Stock for ${stockFeed?.brand}`}>
         <div className="space-y-4">
           <p className="text-sm text-slate-500">Update the physical stock count in the warehouse.</p>
-          <div><label className="label">New Stock (kg)</label><input type="number" value={newStock} onChange={e => setNewStock(e.target.value)} className="input" /></div>
-          <button onClick={handleStockSubmit} className="btn w-full" disabled={busy}>{busy ? 'Saving…' : 'Update Stock'}</button>
+          <div><label className="label">Counted stock (kg)</label><input type="number" value={newStock} onChange={e => setNewStock(e.target.value)} className="input" /></div>
+          <div><label className="label">Reason (required)</label><input value={stockReason} onChange={e => setStockReason(e.target.value)} className="input" placeholder="e.g. monthly stock count, spoilage" /></div>
+          <p className="text-xs text-slate-500">The difference is written against your receipts (oldest first) and its cost is recorded, so margins stay honest.</p>
+          <button onClick={handleStockSubmit} className="btn w-full" disabled={busy || stockReason.trim().length < 3}>{busy ? 'Saving…' : 'Update Stock'}</button>
         </div>
       </Dialog>
     </div>

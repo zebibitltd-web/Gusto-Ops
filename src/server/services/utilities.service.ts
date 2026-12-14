@@ -113,3 +113,29 @@ export async function reallocateShared(tx: Tx, siteId: string, month: string) {
   }
   return { events: events.length, paidLocked };
 }
+
+/**
+ * Nightly job: keep rent/power bills and shared-expense allocations current for every site.
+ * Only unpaid bills change (PAID are never touched). Also covers the previous month for the first
+ * days of a new month so late-entered stocking/closing dates still land correctly.
+ */
+export async function refreshAllBills(today: Date) {
+  const sites = await prisma.site.findMany({ where: { active: true }, select: { id: true } });
+  const siteIds = sites.map(s => s.id);
+  const ym = (d: Date) => d.toISOString().slice(0, 7);
+  const months = [ym(today)];
+  if (today.getUTCDate() <= 5) months.push(ym(new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1))));
+
+  const summary: Record<string, unknown> = {};
+  for (const month of months) {
+    const fixed = await refreshFixedBills(siteIds, month);
+    let shared = 0;
+    for (const siteId of siteIds) {
+      await prisma.$transaction(async (tx) => { await reallocateShared(tx, siteId, month); });
+      shared++;
+    }
+    summary[month] = { created: fixed.created, updated: fixed.updated, removed: fixed.removed, skippedPaid: fixed.skippedPaid, missingRates: fixed.missing.length, sitesReallocated: shared };
+  }
+  await prisma.auditLog.create({ data: { entity: 'PondBill', entityId: 'nightly', action: 'nightly_refresh', userId: null, afterJson: summary as any } });
+  return summary;
+}

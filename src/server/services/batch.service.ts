@@ -67,7 +67,7 @@ export async function onboardBatch(
   if (!siteIds.includes(batch.pond.siteId)) throw Object.assign(new Error('Forbidden'), { status: 403 });
   if (batch.onboarding) throw Object.assign(new Error('Batch already onboarded'), { status: 409 });
 
-  const existingFeedReceipts = await prisma.inputReceipt.count({ where: { batchId: input.batchId, itemType: 'FEED', isBackfill: true } });
+  const existingFeedReceipts = await prisma.inputReceipt.count({ where: { batchId: input.batchId, itemType: 'FEED', isBackfill: true, voidedAt: null } });
   if (existingFeedReceipts > 0 && (input.priorFeedKg ?? 0) > 0) {
     throw Object.assign(new Error(`This batch has ${existingFeedReceipts} backfilled feed receipt(s). Leave priorFeedKg at 0.`), { status: 409 });
   }

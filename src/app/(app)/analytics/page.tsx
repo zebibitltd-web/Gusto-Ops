@@ -19,18 +19,20 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   const targetSiteIds = site && scope.siteIds.includes(site) ? [site] : scope.siteIds;
   const siteBatch = { pond: { site: { id: { in: targetSiteIds } } }, isTest: false };
 
-  const [ownSales, tradingSales, expenses, unallocatedInputs, feedStock, batches, harvestByBatch, sharedEvents] = await Promise.all([
+  const [ownSales, tradingSales, expenses, unallocatedInputs, feedStock, batches, harvestByBatch, sharedEvents, writeOffs] = await Promise.all([
     prisma.sale.aggregate({ where: { saleType: 'OWN_FARM', status: { notIn: ['PENDING_APPROVAL', 'REJECTED'] }, batch: siteBatch }, _sum: { totalAmount: true, paidAmount: true } }),
     prisma.sale.aggregate({ where: { saleType: { in: ['AGGREGATED', 'BROKERED'] }, status: { notIn: ['PENDING_APPROVAL', 'REJECTED'] }, referralSiteId: { in: targetSiteIds } }, _sum: { totalAmount: true, paidAmount: true, brokerageFee: true } }),
     prisma.expense.aggregate({ where: { farmId: scope.farmId, status: 'APPROVED', OR: [{ siteId: { in: targetSiteIds } }, { siteId: null }] }, _sum: { amount: true } }),
     // Non-feed purchases not tied to any batch (site-level supplies): a real cost, but not a batch cost.
-    prisma.inputReceipt.aggregate({ where: { siteId: { in: targetSiteIds }, batchId: null, itemType: { not: 'FEED' } }, _sum: { totalAmount: true } }),
+    prisma.inputReceipt.aggregate({ where: { siteId: { in: targetSiteIds }, batchId: null, voidedAt: null, itemType: { not: 'FEED' } }, _sum: { totalAmount: true } }),
     // Feed bought but not yet fed out is inventory (an asset), not a cost.
-    prisma.inputReceipt.findMany({ where: { siteId: { in: targetSiteIds }, itemType: 'FEED', remainingQty: { gt: 0 } }, select: { remainingQty: true, unitPrice: true } }),
+    prisma.inputReceipt.findMany({ where: { siteId: { in: targetSiteIds }, itemType: 'FEED', voidedAt: null, remainingQty: { gt: 0 } }, select: { remainingQty: true, unitPrice: true } }),
     prisma.batch.findMany({ where: siteBatch, select: { id: true, status: true, closeOut: { select: { finalFcr: true, finalSurvivalPct: true } } } }),
     prisma.harvestEvent.groupBy({ by: ['batchId'], where: { batch: siteBatch }, _sum: { liveWeightKg: true, fishCount: true } }),
     // Site expenses (e.g. diesel) with no active pond that day stay as overhead instead of vanishing.
     prisma.sharedExpense.findMany({ where: { siteId: { in: targetSiteIds }, status: 'ACTIVE' }, select: { amount: true, allocatedAmount: true } }),
+    // Feed written off in stock counts (shrinkage/spoilage): a real cost that belongs to no batch.
+    prisma.feedConsumption.findMany({ where: { kind: 'WRITE_OFF', receipt: { siteId: { in: targetSiteIds } } }, select: { quantityKg: true, unitCostPerKg: true } }),
   ]);
 
   const { byBatch, attributedPondExpenses } = await getBatchCosts(batches.map(b => b.id));
@@ -54,7 +56,8 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
 
   // Overhead = approved expenses that are not already inside a batch's cost.
   const unallocatedShared = sharedEvents.reduce((a, e) => a + Math.max(e.amount - e.allocatedAmount, 0), 0);
-  const overhead = Math.max((expenses._sum.amount ?? 0) - attributedPondExpenses, 0) + unallocatedShared;
+  const feedWriteOffs = writeOffs.reduce((a, w) => a + w.quantityKg * w.unitCostPerKg, 0);
+  const overhead = Math.max((expenses._sum.amount ?? 0) - attributedPondExpenses, 0) + unallocatedShared + feedWriteOffs;
   const unallocated = unallocatedInputs._sum.totalAmount ?? 0;
   const totalCosts = batchCostTotal + overhead + unallocated;
   const netProfit = ownRevenue + brokerageRevenue - totalCosts;
@@ -97,7 +100,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-4">
-        <Card label="Overhead Expenses" value={naira(overhead)} sub="Approved, not tied to a batch" />
+        <Card label="Overhead Expenses" value={naira(overhead)} sub={feedWriteOffs !== 0 ? `Incl. ${naira(feedWriteOffs)} feed write-offs` : 'Approved, not tied to a batch'} />
         <Card label="Unallocated Inputs" value={naira(unallocated)} sub="Non-feed supplies, no batch" />
         <Card label="Feed in Stock" value={naira(feedInventory)} sub="Inventory at cost (not a cost yet)" />
         <Card label="Own Farm Revenue" value={naira(ownRevenue)} sub="From harvested ponds" />

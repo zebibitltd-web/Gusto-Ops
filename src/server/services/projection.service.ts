@@ -78,7 +78,7 @@ export async function getProjection(batchId: string, targetWeightG = 959): Promi
     include: {
       pond: true, logs: { orderBy: { date: 'asc' } },
       checks: { orderBy: { dayNumber: 'asc' } }, onboarding: true,
-      inputReceipts: { where: { itemType: 'FEED', isBackfill: true, unit: 'kg' } },
+      inputReceipts: { where: { itemType: 'FEED', isBackfill: true, unit: 'kg', voidedAt: null } },
       sales: { orderBy: { date: 'desc' }, take: 5, include: { lines: true } },
       costs: true, harvests: { include: { costs: true } },
       feedHolds: true,

@@ -25,7 +25,8 @@ export function LogForm({ batchId, feeds, plan }: { batchId: string; feeds: Feed
     // Start on the first meal this batch is actually fed (AM-only / PM-only schedules).
     meal: (plan && !plan.AM.scheduled && plan.PM.scheduled ? 'PM' : 'AM') as 'AM' | 'PM',
     feedReason: '' as '' | FeedReason,
-    feedProductId: feeds[0]?.id ?? '',
+    // No silent default: a wrong default product mis-costs the feed (FIFO runs per product).
+    feedProductId: '',
     feedActualKg: '', ph: '', tanMgL: '', doMgL: '', flowHp: '', deaths: '0', notes: '',
   });
   const [photo, setPhoto] = useState<{ blob: Blob; preview: string } | null>(null);
@@ -50,9 +51,10 @@ export function LogForm({ batchId, feeds, plan }: { batchId: string; feeds: Feed
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (needsReason && !form.feedReason) { setMsg('Feed is below plan: choose a reason.'); return; }
+    if (fed > 0 && feeds.length > 0 && !form.feedProductId) { setMsg('Choose which feed was used (or "Not tracking stock").'); return; }
     const res = await submit(
       {
-        batchId, date: form.date, meal: form.meal, feedProductId: form.feedProductId || undefined,
+        batchId, date: form.date, meal: form.meal, feedProductId: form.feedProductId && form.feedProductId !== 'NONE' ? form.feedProductId : undefined,
         feedActualKg: Number(form.feedActualKg) || 0, ph: form.ph ? Number(form.ph) : undefined,
         tanMgL: form.tanMgL ? Number(form.tanMgL) : undefined, doMgL: form.doMgL ? Number(form.doMgL) : undefined,
         flowHp: form.flowHp ? Number(form.flowHp) : undefined, deaths: Number(form.deaths) || 0, notes: form.notes || undefined,
@@ -80,7 +82,7 @@ export function LogForm({ batchId, feeds, plan }: { batchId: string; feeds: Feed
         <div><label className="label">Meal</label><select value={form.meal} onChange={e => setForm({ ...form, meal: e.target.value as 'AM' | 'PM' })} className="input"><option value="AM">AM (09:00)</option><option value="PM">PM (17:30)</option></select></div>
       </div>
       {feeds.length > 0 ? (
-        <div><label className="label">Feed Used</label><select value={form.feedProductId} onChange={e => setForm({ ...form, feedProductId: e.target.value })} className="input"><option value="">— None / Not tracking —</option>{feeds.map(f => <option key={f.id} value={f.id} disabled={f.stockKg <= 0}>{f.brand} {f.name} · {f.pelletSizeMm ?? 0}mm ({f.stockKg.toFixed(0)}kg left)</option>)}</select></div>
+        <div><label className="label">Feed Used</label><select value={form.feedProductId} onChange={e => setForm({ ...form, feedProductId: e.target.value })} className="input"><option value="" disabled>Select the feed used…</option><option value="NONE">Not tracking stock</option>{feeds.map(f => <option key={f.id} value={f.id} disabled={f.stockKg <= 0}>{f.brand} {f.name} · {f.pelletSizeMm ?? 0}mm ({f.stockKg.toFixed(0)}kg left)</option>)}</select></div>
       ) : <div className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800 border border-amber-200">No feed products in inventory. Add them in Admin Settings.</div>}
       <div><label className="label">Feed actual (kg)</label><input type="number" step="0.01" value={form.feedActualKg} onChange={e => setForm({ ...form, feedActualKg: e.target.value })} className="input" required placeholder="2.50" /></div>
       {needsReason && (

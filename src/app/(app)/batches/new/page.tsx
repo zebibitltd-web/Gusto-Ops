@@ -1,3 +1,4 @@
+import { pondDisplayStatus } from '@/lib/pond-status';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { redirect } from 'next/navigation';
@@ -32,7 +33,7 @@ export default async function NewBatchPage() {
       </div>
       <NewBatchClient
         // FIX: We are now passing the status property
-        ponds={ponds.map(p => ({ id: p.id, code: p.code, siteCode: p.site.code, hasActiveBatch: p.batches.length > 0, status: p.status }))}
+        ponds={ponds.map(p => ({ id: p.id, code: p.code, siteCode: p.site.code, hasActiveBatch: p.batches.length > 0, status: pondDisplayStatus({ status: p.status, restingUntil: p.restingUntil }, p.batches.length) }))}
         feedProducts={feedProducts}
       />
     </div>

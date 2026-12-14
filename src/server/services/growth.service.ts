@@ -2,6 +2,8 @@ import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
 import { sgr, fcr, biomassKg } from '@/lib/automation/metrics';
 import { recommendedFeedKg } from '@/lib/automation/feed';
+import { computeSurvivors } from '@/lib/automation/survivors';
+import { scheduleInForce, holdState } from '@/lib/automation/feed-plan';
 
 export interface GrowthInput {
   batchId: string; dayNumber: number; weights: number[]; deathsToDate: number;
@@ -61,11 +63,21 @@ export async function submitGrowth(input: GrowthInput, userId: string, siteIds: 
     orderBy: { dayNumber: 'desc' },
   });
   const intervalSgr = prev ? sgr(prev.meanWeightG, mean, input.dayNumber - prev.dayNumber) : null;
-  const survivors = Math.max(batch.fingerlingsStocked - batch.fishTransferredOut - input.deathsToDate, 0);
+  const harvested = await prisma.harvestEvent.aggregate({ where: { batchId: input.batchId }, _sum: { fishCount: true, harvestMortalityCount: true } });
+  const survivors = computeSurvivors({
+    stocked: batch.fingerlingsStocked, transferredOut: batch.fishTransferredOut, deathsRecorded: input.deathsToDate,
+    harvestedFish: harvested._sum.fishCount ?? 0, harvestMortality: harvested._sum.harvestMortalityCount ?? 0,
+  });
   const feed = await prisma.dailyLog.aggregate({ where: { batchId: input.batchId }, _sum: { feedActualKg: true } });
   const gainKg = biomassKg(survivors, mean) - (batch.fingerlingsStocked * batch.avgStartWeightG) / 1000;
   const cumFcr = gainKg > 0 ? fcr(feed._sum.feedActualKg ?? 0, gainKg) : null;
-  const rec = recommendedFeedKg({ survivors, meanWeightG: mean, day: input.dayNumber });
+  const baseRec = recommendedFeedKg({ survivors, meanWeightG: mean, day: input.dayNumber });
+  // Respect the batch's feeding schedule (ration %) and any active hold/ramp, like the dashboard and log form.
+  const [schedRows, holdRows] = await Promise.all([
+    prisma.feedSchedule.findMany({ where: { batchId: input.batchId } }),
+    prisma.feedHold.findMany({ where: { batchId: input.batchId } }),
+  ]);
+  const rec = { ...baseRec, kg: Math.round(baseRec.kg * (scheduleInForce(schedRows, new Date()).rationPct / 100) * holdState(holdRows, new Date()).multiplier * 100) / 100 };
 
   await audit('GrowthCheck', check.id, 'upsert', userId, null, check);
   return { id: check.id, mean, sd, intervalSgr, cumFcr, recommendedDailyKg: rec.kg };

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { createPond, deletePond, setPondRate, forceEndResting } from '@/app/actions/admin-farms';
 import { useRouter } from 'next/navigation';
 import { Dialog } from '@/app/components/ui/Dialog';
+import { pondDisplayStatus, POND_DISPLAY_LABEL } from '@/lib/pond-status';
 
 export function PondsClient({ sites, currentSiteId }: { sites: any[], currentSiteId?: string }) {
   const router = useRouter();
@@ -103,7 +104,8 @@ export function PondsClient({ sites, currentSiteId }: { sites: any[], currentSit
             {site.ponds.map((p: any) => {
               const activeBatch = p.batches[0];
               const isActive = !!activeBatch;
-              const isResting = p.status === 'RESTING';
+              const display = pondDisplayStatus({ status: p.status, restingUntil: p.restingUntil ? new Date(p.restingUntil) : null }, p.batches.length);
+              const isResting = display === 'RESTING';
               
               const rentRate = p.rates.find((r: any) => r.type === 'RENT');
               const powerRate = p.rates.find((r: any) => r.type === 'POWER');
@@ -137,7 +139,7 @@ export function PondsClient({ sites, currentSiteId }: { sites: any[], currentSit
                         isResting ? 'bg-sky-100 text-sky-800' : 
                         'bg-slate-100 text-slate-600'
                       }`}>
-                        {p.status}
+                        {POND_DISPLAY_LABEL[display]}
                       </span>
                     </div>
 

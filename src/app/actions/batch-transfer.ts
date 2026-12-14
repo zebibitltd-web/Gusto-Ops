@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { getSessionScope } from '@/lib/sites';
 import { computeSurvivors } from '@/lib/automation/survivors';
+import { getBatchCost } from '@/server/services/cost.service';
+import { transferBasis, transferShare } from '@/lib/finance/transfer-cost';
 import { audit } from '@/lib/audit';
 import { ok, err, type ActionResult } from '@/lib/types/action-result';
 import { generateBatchTasks } from '@/server/services/task.service';
@@ -24,7 +26,7 @@ const schema = z.object({
   reason: z.string().max(500).optional(),
 });
 
-export async function transferFish(input: unknown): Promise<ActionResult<{ newBatchId: string }>> {
+export async function transferFish(input: unknown): Promise<ActionResult<{ newBatchId: string; sourceFishLeft: number; costMoved: number }>> {
   const g = await requireManagerOrOwner();
   if ('error' in g) return err(g.error ?? 'forbidden', 'Manager or Owner only');
 
@@ -55,6 +57,13 @@ export async function transferFish(input: unknown): Promise<ActionResult<{ newBa
   });
 
   const transferDate = new Date(p.data.transferDate);
+  if (Number.isNaN(transferDate.getTime())) return err('validation', 'Invalid transfer date');
+  if (transferDate.getTime() > Date.now() + 86_400_000) return err('validation', 'Transfer date cannot be in the future');
+  if (transferDate.getTime() < source.stockingDate.getTime() - 86_400_000) return err('validation', 'Transfer date is before the source batch was stocked');
+
+  // Fish-linked cost accumulated so far (feed, fingerlings, inputs, earlier transfers). Pond utilities are
+  // location-bound: they stay with the pond, and the destination accrues its own from the transfer date.
+  const basis = transferBasis(await getBatchCost(source.id));
 
   try {
     const result = await prisma.$transaction(async (tx) => {
@@ -82,6 +91,7 @@ export async function transferFish(input: unknown): Promise<ActionResult<{ newBa
         throw Object.assign(new Error('Destination pond has an active batch'), { status: 409 });
       }
 
+      const share = transferShare(basis, p.data.fishCount, available);
       const newBatch = await tx.batch.create({
         data: {
           pondId: p.data.toPondId,
@@ -101,6 +111,18 @@ export async function transferFish(input: unknown): Promise<ActionResult<{ newBa
         where: { id: source.id },
         data: { fishTransferredOut: { increment: p.data.fishCount } },
       });
+      // Cost travels with the fish: the destination starts with its share, the source gives it up,
+      // so the farm total is unchanged. Estimated and recorded parts stay separate.
+      const note = `${p.data.fishCount} of ${available} fish moved (${(share.ratio * 100).toFixed(1)}%)`;
+      const records: { batchId: string; category: string; amount: number; note: string }[] = [
+        { batchId: newBatch.id, category: 'TRANSFER_IN', amount: share.recorded, note: `From ${source.pond.code}: ${note}` },
+        { batchId: newBatch.id, category: 'TRANSFER_IN_EST', amount: share.estimated, note: `From ${source.pond.code}: ${note}` },
+        { batchId: source.id, category: 'TRANSFER_OUT', amount: share.recorded, note: `To ${dest.code}: ${note}` },
+        { batchId: source.id, category: 'TRANSFER_OUT_EST', amount: share.estimated, note: `To ${dest.code}: ${note}` },
+      ];
+      for (const rec of records) {
+        if (rec.amount > 0) await tx.costRecord.create({ data: { ...rec, date: transferDate } });
+      }
       // The destination now holds a live batch; it must no longer read as resting/empty.
       await tx.pond.update({ where: { id: dest.id }, data: { status: 'ACTIVE', restingUntil: null } });
       
@@ -117,15 +139,15 @@ export async function transferFish(input: unknown): Promise<ActionResult<{ newBa
       
       await audit('BatchTransfer', newBatch.id, 'create', g.scope.userId, null,
         { from: source.id, to: newBatch.id, count: p.data.fishCount }, undefined, tx);
-      return newBatch;
+      return { newBatch, fishLeft: available - p.data.fishCount, costMoved: share.recorded + share.estimated };
     });
 
-    await generateBatchTasks(result.id).catch(() => 0);
+    await generateBatchTasks(result.newBatch.id).catch(() => 0);
     revalidatePath(`/batches/${source.id}`);
-    revalidatePath(`/batches/${result.id}`);
+    revalidatePath(`/batches/${result.newBatch.id}`);
     revalidatePath('/batches');
 
-    return ok({ newBatchId: result.id });
+    return ok({ newBatchId: result.newBatch.id, sourceFishLeft: result.fishLeft, costMoved: result.costMoved });
   } catch (e: any) {
     return err('db_error', e.message);
   }

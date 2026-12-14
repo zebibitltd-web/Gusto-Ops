@@ -25,7 +25,7 @@ export async function getBatchCosts(batchIds: string[]): Promise<BatchCosts> {
       },
     }),
     prisma.inputReceipt.findMany({
-      where: { batchId: { in: batchIds } },
+      where: { batchId: { in: batchIds }, voidedAt: null },
       select: { batchId: true, itemType: true, isBackfill: true, unit: true, quantity: true, totalAmount: true },
     }),
     prisma.dailyLog.findMany({

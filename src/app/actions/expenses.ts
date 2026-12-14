@@ -5,87 +5,155 @@ import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
 import { ok, err, type ActionResult } from '@/lib/types/action-result';
 import { revalidatePath } from 'next/cache';
+import { canEditExpense, canDecideExpense, canReverseExpense, decisionNoteOk, canViewExpense } from '@/lib/finance/expense-rules';
+
+const refresh = () => { revalidatePath('/expenses'); revalidatePath('/dashboard'); revalidatePath('/analytics'); };
+
+const fields = {
+  category: z.string().min(1).max(50),
+  amount: z.number().positive().max(1e10),
+  note: z.string().max(500).optional(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  pondId: z.string().optional().nullable(),
+};
+
+async function pondSite(scopeSiteIds: string[], pondId?: string | null) {
+  if (!pondId) return { ok: true as const, siteId: null as string | null };
+  const pond = await prisma.pond.findUnique({ where: { id: pondId }, select: { siteId: true } });
+  if (!pond || !scopeSiteIds.includes(pond.siteId)) return { ok: false as const };
+  return { ok: true as const, siteId: pond.siteId };
+}
 
 export async function createExpense(input: unknown): Promise<ActionResult<{ id: string }>> {
   const scope = await getSessionScope();
   if (!scope) return err('unauthorized', 'Sign in');
-  
-  const schema = z.object({
-    siteId: z.string().optional().nullable(),
-    pondId: z.string().optional().nullable(),
-    category: z.string().min(1).max(50),
-    amount: z.number().positive(),
-    note: z.string().max(500).optional(),
-    date: z.string(),
-  });
-  const p = schema.safeParse(input);
+  const p = z.object({ ...fields, siteId: z.string().optional().nullable() }).safeParse(input);
   if (!p.success) return err('validation', p.error.issues[0].message);
+  const date = new Date(`${p.data.date}T12:00:00.000Z`);
+  if (date.getTime() > Date.now() + 86_400_000) return err('validation', 'Date cannot be in the future');
 
   try {
     const isHand = scope.role === 'FARM_HAND';
-
     if (p.data.siteId && !scope.siteIds.includes(p.data.siteId)) return err('forbidden', 'Wrong site');
-    if (p.data.pondId) {
-      const pond = await prisma.pond.findUnique({ where: { id: p.data.pondId }, select: { siteId: true } });
-      if (!pond || !scope.siteIds.includes(pond.siteId)) return err('forbidden', 'Wrong pond');
-    }
+    const pond = await pondSite(scope.siteIds, p.data.pondId);
+    if (!pond.ok) return err('forbidden', 'Wrong pond');
 
     const expense = await prisma.expense.create({
       data: {
         farmId: scope.farmId,
-        siteId: p.data.siteId || scope.siteId || scope.siteIds[0] || null,
+        // A pond-tagged expense belongs to that pond's site (previously it could be filed under a different site).
+        siteId: pond.siteId ?? (p.data.siteId || scope.siteId || scope.siteIds[0] || null),
         pondId: p.data.pondId || null,
-        category: p.data.category,
-        amount: p.data.amount,
-        note: p.data.note ?? null,
-        date: new Date(p.data.date),
+        category: p.data.category, amount: p.data.amount, note: p.data.note ?? null, date,
         recordedById: scope.userId,
         status: isHand ? 'PENDING' : 'APPROVED',
+        // Manager entries are auto-approved: record that, so the approver is never blank.
+        ...(isHand ? {} : { approvedById: scope.userId, approvedAt: new Date() }),
       },
     });
     await audit('Expense', expense.id, 'create', scope.userId, null, expense);
-    revalidatePath('/expenses');
-    revalidatePath('/dashboard');
+    refresh();
     return ok({ id: expense.id });
-  } catch (e) {
-    return err('db_error', 'Internal error');
-  }
+  } catch { return err('db_error', 'Internal error'); }
 }
 
-export async function approveExpense(id: string): Promise<ActionResult<{ id: string }>> {
-  const scope = await getSessionScope();
-  if (!scope) return err('unauthorized', 'Sign in');
-  if (scope.role === 'FARM_HAND') return err('forbidden', 'Manager or Owner only');
-
-  try {
-    const target = await prisma.expense.findFirst({ where: { id, farmId: scope.farmId }, select: { siteId: true } });
-    if (!target) return err('not_found', 'Expense not found');
-    if (target.siteId && !scope.siteIds.includes(target.siteId)) return err('forbidden', 'Wrong site');
-    await prisma.expense.update({ where: { id, farmId: scope.farmId }, data: { status: 'APPROVED' } });
-    await audit('Expense', id, 'approve', scope.userId, null, null);
-    revalidatePath('/expenses');
-    revalidatePath('/dashboard');
-    return ok({ id });
-  } catch (e) {
-    return err('db_error', 'Internal error');
+async function loadFor(scope: NonNullable<Awaited<ReturnType<typeof getSessionScope>>>, id: string) {
+  const e = await prisma.expense.findFirst({ where: { id, farmId: scope.farmId } });
+  if (!e) return { ok: false as const, code: 'not_found', message: 'Expense not found' };
+  if (!canViewExpense({ status: e.status, recordedById: e.recordedById, siteId: e.siteId }, { id: scope.userId, role: scope.role }, scope.siteIds)) {
+    return { ok: false as const, code: 'forbidden', message: 'Wrong site' };
   }
+  return { ok: true as const, e };
 }
 
-export async function rejectExpense(id: string): Promise<ActionResult<{ id: string }>> {
+/** Correct a PENDING expense (author or manager). */
+export async function updateExpense(input: unknown): Promise<ActionResult<{ id: string }>> {
   const scope = await getSessionScope();
   if (!scope) return err('unauthorized', 'Sign in');
-  if (scope.role === 'FARM_HAND') return err('forbidden', 'Manager or Owner only');
-
+  const p = z.object({ id: z.string().min(1), ...fields }).safeParse(input);
+  if (!p.success) return err('validation', p.error.issues[0].message);
+  const l = await loadFor(scope, p.data.id);
+  if (!l.ok) return err(l.code, l.message);
+  const chk = canEditExpense({ status: l.e.status, recordedById: l.e.recordedById }, { id: scope.userId, role: scope.role });
+  if (!chk.ok) return err('conflict', chk.reason);
+  const date = new Date(`${p.data.date}T12:00:00.000Z`);
+  if (date.getTime() > Date.now() + 86_400_000) return err('validation', 'Date cannot be in the future');
+  const pond = await pondSite(scope.siteIds, p.data.pondId);
+  if (!pond.ok) return err('forbidden', 'Wrong pond');
   try {
-    const target = await prisma.expense.findFirst({ where: { id, farmId: scope.farmId }, select: { siteId: true } });
-    if (!target) return err('not_found', 'Expense not found');
-    if (target.siteId && !scope.siteIds.includes(target.siteId)) return err('forbidden', 'Wrong site');
-    await prisma.expense.update({ where: { id, farmId: scope.farmId }, data: { status: 'REJECTED' } });
-    await audit('Expense', id, 'reject', scope.userId, null, null);
-    revalidatePath('/expenses');
-    revalidatePath('/dashboard');
-    return ok({ id });
-  } catch (e) {
-    return err('db_error', 'Internal error');
-  }
+    const updated = await prisma.expense.update({
+      where: { id: l.e.id },
+      data: {
+        category: p.data.category, amount: p.data.amount, note: p.data.note ?? null, date,
+        pondId: p.data.pondId || null, ...(pond.siteId ? { siteId: pond.siteId } : {}),
+      },
+    });
+    await audit('Expense', l.e.id, 'edit', scope.userId, l.e, updated);
+    refresh();
+    return ok({ id: l.e.id });
+  } catch { return err('db_error', 'Internal error'); }
+}
+
+/** Approve or reject a PENDING expense. Records who decided, when, and why (reason required to reject). */
+export async function decideExpense(input: { id: string; decision: 'APPROVE' | 'REJECT'; note?: string }): Promise<ActionResult<{ id: string }>> {
+  const scope = await getSessionScope();
+  if (!scope) return err('unauthorized', 'Sign in');
+  const l = await loadFor(scope, input.id);
+  if (!l.ok) return err(l.code, l.message);
+  const actor = { id: scope.userId, role: scope.role };
+  const can = canDecideExpense({ status: l.e.status, recordedById: l.e.recordedById }, actor);
+  if (!can.ok) return err(can.reason.startsWith('Manager') ? 'forbidden' : 'conflict', can.reason);
+  const note = decisionNoteOk(input.decision, input.note);
+  if (!note.ok) return err('validation', note.reason);
+  try {
+    const updated = await prisma.expense.update({
+      where: { id: l.e.id },
+      data: { status: input.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED', approvedById: scope.userId, approvedAt: new Date(), decisionNote: input.note?.trim() || null },
+    });
+    await audit('Expense', l.e.id, input.decision === 'APPROVE' ? 'approve' : 'reject', scope.userId, { status: l.e.status }, { status: updated.status, note: updated.decisionNote });
+    refresh();
+    return ok({ id: l.e.id });
+  } catch { return err('db_error', 'Internal error'); }
+}
+
+/** Reverse an approved expense (e.g. entered wrongly). It stops counting in costs; the record and reason are kept. */
+export async function reverseExpense(input: { id: string; reason: string }): Promise<ActionResult<{ id: string }>> {
+  const scope = await getSessionScope();
+  if (!scope) return err('unauthorized', 'Sign in');
+  const l = await loadFor(scope, input.id);
+  if (!l.ok) return err(l.code, l.message);
+  const can = canReverseExpense({ status: l.e.status, recordedById: l.e.recordedById }, { id: scope.userId, role: scope.role });
+  if (!can.ok) return err(can.reason.startsWith('Manager') ? 'forbidden' : 'conflict', can.reason);
+  const note = decisionNoteOk('REVERSE', input.reason);
+  if (!note.ok) return err('validation', note.reason);
+  try {
+    const updated = await prisma.expense.update({ where: { id: l.e.id }, data: { status: 'REJECTED', decisionNote: `Reversed: ${input.reason.trim()}`, approvedById: scope.userId, approvedAt: new Date() } });
+    await audit('Expense', l.e.id, 'reverse', scope.userId, { status: l.e.status, amount: l.e.amount }, { status: updated.status, reason: input.reason.trim() });
+    refresh();
+    return ok({ id: l.e.id });
+  } catch { return err('db_error', 'Internal error'); }
+}
+
+// Kept for older callers.
+export async function approveExpense(id: string) { return decideExpense({ id, decision: 'APPROVE' }); }
+export async function rejectExpense(id: string, note = 'Rejected') { return decideExpense({ id, decision: 'REJECT', note }); }
+
+export interface ExpenseEvent { at: string; action: string; by: string; detail: string | null }
+
+/** Activity trail for the details view. */
+export async function getExpenseHistory(id: string): Promise<ActionResult<{ events: ExpenseEvent[] }>> {
+  const scope = await getSessionScope();
+  if (!scope) return err('unauthorized', 'Sign in');
+  const l = await loadFor(scope, id);
+  if (!l.ok) return err(l.code, l.message);
+  const rows = await prisma.auditLog.findMany({ where: { entity: 'Expense', entityId: id }, orderBy: { createdAt: 'asc' } });
+  const users = await prisma.user.findMany({ where: { id: { in: [...new Set(rows.map(r => r.userId).filter((x): x is string => !!x))] } }, select: { id: true, name: true } });
+  const name = new Map(users.map(u => [u.id, u.name]));
+  const label: Record<string, string> = { create: 'Logged', edit: 'Edited', approve: 'Approved', reject: 'Rejected', reverse: 'Reversed' };
+  const events = rows.map(r => {
+    const after = (r.afterJson ?? {}) as Record<string, unknown>;
+    const detail = typeof after.note === 'string' ? after.note : typeof after.reason === 'string' ? after.reason : null;
+    return { at: r.createdAt.toISOString(), action: label[r.action] ?? r.action, by: (r.userId && name.get(r.userId)) || 'System', detail };
+  });
+  return ok({ events });
 }

@@ -10,6 +10,7 @@ import { DeleteBatchButton } from './DeleteBatchButton';
 import { BackButton } from '@/app/components/ui/BackButton';
 import { getBatchCost } from '@/server/services/cost.service';
 import { OpeningCosts } from './OpeningCosts';
+import { getBatchBaseline } from '@/lib/automation/baseline';
 import { FeedPlanPanel, type FeedPlanView } from './FeedPlanPanel';
 import { scheduleInForce, holdState, REASON_LABEL, type FeedReason } from '@/lib/automation/feed-plan';
 
@@ -50,6 +51,10 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
       ...feedHolds.map(h => ({ kind: 'Hold', label: `${h.levelPct === 0 ? 'withheld' : `${h.levelPct}%`} · ${REASON_LABEL[h.reason as FeedReason] ?? h.reason}${h.endedOn ? ` · resumed ${ymd(h.endedOn)}` : ' · open'}`, when: ymd(h.startedOn) })),
     ].sort((a, c) => c.when.localeCompare(a.when)).slice(0, 8),
   };
+
+  // After transfers/harvests a batch can be left with no fish but still open, so its pond keeps accruing rent/power.
+  const liveBaseline = (b.status === 'ACTIVE' || b.status === 'HARVESTING') ? await getBatchBaseline(b.id) : null;
+  const noFishLeft = !!liveBaseline && liveBaseline.survivors <= 0;
 
   const canSeeCosts = scope.role !== 'FARM_HAND';
   const cost = canSeeCosts ? await getBatchCost(b.id) : null;
@@ -137,6 +142,12 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
         <Link href={`/batches/${b.id}/closeout`} className="btn-secondary">Close-out</Link>
         <DeleteBatchButton batchId={b.id} status={b.status} />
       </div>
+
+      {noFishLeft && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+          <strong>No fish left in this batch.</strong> It is still open, so this pond keeps being billed rent and power. If all fish have been moved or sold, <Link href={`/batches/${b.id}/closeout`} className="underline font-medium">close it out</Link>.
+        </div>
+      )}
 
       {(b.status === 'ACTIVE' || b.status === 'HARVESTING') && (
         <FeedPlanPanel batchId={b.id} view={feedPlanView} canEdit={scope.role !== 'FARM_HAND'} today={ymd(todayD)} />

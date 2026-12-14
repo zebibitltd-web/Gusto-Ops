@@ -166,7 +166,13 @@ export async function changeUserRole(input: { userId: string, role: 'OWNER' | 'M
   
   try {
     const user = await prisma.user.findUnique({ where: { id: input.userId } });
-    if (!user) return err('not_found', 'User not found');
+    if (!user || user.farmId !== g.farmId) return err('not_found', 'User not found');
+
+    // Never leave a farm with no active owner (that would lock everyone out of admin).
+    if (user.role === 'OWNER' && input.role !== 'OWNER') {
+      const otherOwners = await prisma.user.count({ where: { farmId: g.farmId, role: 'OWNER', active: true, id: { not: user.id } } });
+      if (otherOwners === 0) return err('conflict', 'This is the only active Owner. Promote another Owner first.');
+    }
 
     // If demoting an Owner to a site-based role, they need a site
     if (user.role === 'OWNER' && input.role !== 'OWNER' && !user.siteId) {

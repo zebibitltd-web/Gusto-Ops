@@ -31,6 +31,8 @@ export interface CostBreakdown {
 }
 
 const OPENING = ['OPENING_FEED', 'OPENING_FINGERLINGS', 'OPENING_OTHER'] as const;
+/** Cost that moved with fish between batches. *_EST are the estimated share of that cost. */
+const TRANSFER = ['TRANSFER_IN', 'TRANSFER_IN_EST', 'TRANSFER_OUT', 'TRANSFER_OUT_EST'] as const;
 const FISH_STOCK = ['FINGERLINGS', 'LIVE_FISH'];
 
 const BILL_LABELS: Record<string, string> = {
@@ -42,6 +44,10 @@ export function buildCostBreakdown(raw: CostRaw): CostBreakdown {
   const warnings: string[] = [];
   const add = (key: string, label: string, amount: number, isEstimate = false) => {
     if (amount > 0) lines.push({ key, label, amount, isEstimate });
+  };
+  // Transfers can be negative (cost handed to another pond), so they use a signed adder.
+  const addSigned = (key: string, label: string, amount: number, isEstimate = false) => {
+    if (Math.abs(amount) > 1e-9) lines.push({ key, label, amount, isEstimate });
   };
   const opening = (cat: string) => raw.costRecords.filter(c => c.category === cat).reduce((a, c) => a + c.amount, 0);
 
@@ -79,7 +85,13 @@ export function buildCostBreakdown(raw: CostRaw): CostBreakdown {
   add('opening_other', 'Other opening costs', opening('OPENING_OTHER'));
 
   add('misc', 'Other batch costs',
-    raw.costRecords.filter(c => !(OPENING as readonly string[]).includes(c.category)).reduce((a, c) => a + c.amount, 0));
+    raw.costRecords
+      .filter(c => !(OPENING as readonly string[]).includes(c.category) && !(TRANSFER as readonly string[]).includes(c.category))
+      .reduce((a, c) => a + c.amount, 0));
+  addSigned('transfer_in', 'Cost transferred in (fish & feed)', opening('TRANSFER_IN'));
+  addSigned('transfer_in_est', 'Cost transferred in (estimated part)', opening('TRANSFER_IN_EST'), true);
+  addSigned('transfer_out', 'Cost transferred out with fish', -opening('TRANSFER_OUT'));
+  addSigned('transfer_out_est', 'Cost transferred out (estimated part)', -opening('TRANSFER_OUT_EST'), true);
   add('harvest', 'Harvest costs', raw.harvestCosts);
 
   // Utilities

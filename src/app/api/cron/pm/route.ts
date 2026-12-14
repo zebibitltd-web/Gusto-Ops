@@ -5,6 +5,7 @@ import { drainQueue } from '@/server/services/whatsapp.service';
 import { generateUpcomingTasks, sendTaskReminders, markOverdueTasks } from '@/server/services/task.service';
 import { checkLowStockAlerts } from '@/server/services/inventory.service';
 import { checkMissedLogs } from '@/server/services/missed-log.service';
+import { refreshAllBills } from '@/server/services/utilities.service';
 
 export const runtime = 'nodejs';
 
@@ -65,6 +66,13 @@ results.lowStockAlerts = lowStockAlerts;
 
     results.overdue = overdue.length;
   }
+
+  // Nightly: keep unpaid rent/power bills and shared-expense allocations current (paid bills are never touched).
+  const billsClaimed = await prisma.cronRun
+    .create({ data: { job: 'bills_refresh', dateKey: `${dateKey}:BILLS` } })
+    .then(() => true)
+    .catch((e: any) => e.code !== 'P2002');
+  if (billsClaimed) results.bills = await refreshAllBills(today).catch((e: any) => ({ error: String(e?.message ?? e) }));
 
   results.whatsapp = await drainQueue(25);
   return NextResponse.json({ ok: true, ...results });

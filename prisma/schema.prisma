@@ -458,6 +458,8 @@ model Expense {
   status       ExpenseStatus @default(PENDING)
   approvedById String?
   approvedAt   DateTime?
+  /// Why it was rejected / reversed (required for rejections).
+  decisionNote String?
 
   @@index([farmId, date])
 }
@@ -587,6 +589,11 @@ model InputReceipt {
   feedProductId String?
   feedProduct   FeedProduct?       @relation(fields: [feedProductId], references: [id])
   payments      InputPayment[]
+
+  /// Voided receipts are kept for audit but excluded from stock, FIFO and costs.
+  voidedAt      DateTime?
+  voidReason    String?
+  voidedById    String?
 
   consumptions  FeedConsumption[]
   @@index([siteId, deliveryDate])
@@ -938,9 +945,9 @@ model AttendanceLog {
 /// Lets an edited/deleted log reverse EXACTLY what it took, and makes feed cost auditable.
 model FeedConsumption {
   id            String       @id @default(cuid())
-  dailyLogId    String
-  dailyLog      DailyLog     @relation(fields: [dailyLogId], references: [id], onDelete: Cascade)
-  batchId       String
+  dailyLogId    String?
+  dailyLog      DailyLog?    @relation(fields: [dailyLogId], references: [id], onDelete: Cascade)
+  batchId       String?
   receiptId     String?
   receipt       InputReceipt? @relation(fields: [receiptId], references: [id], onDelete: SetNull)
   feedProductId String
@@ -948,7 +955,7 @@ model FeedConsumption {
   unitCostPerKg Float
   /// true when no receipt covered this slice and it was priced at the product's list cost.
   isEstimate    Boolean      @default(false)
-  /// CONSUMPTION (normal FIFO) | LEGACY (backfilled from a pre-layer log; stock-only reversal).
+  /// CONSUMPTION (normal FIFO) | LEGACY (backfilled from a pre-layer log; stock-only reversal) | WRITE_OFF (stock shrinkage/reconcile, no batch).
   kind          String       @default("CONSUMPTION")
   createdAt     DateTime     @default(now())
 

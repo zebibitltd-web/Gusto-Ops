@@ -14,6 +14,7 @@ export async function acknowledgeAlert(alertId: string): Promise<ActionResult<{ 
     include: { batch: { include: { pond: { select: { siteId: true } } } } },
   });
   if (!alert) return err('not_found', 'Alert not found');
+  if (alert.farmId && alert.farmId !== scope.farmId) return err('forbidden', 'Wrong farm');
   if (alert.batch && !scope.siteIds.includes(alert.batch.pond.siteId)) {
     return err('forbidden', 'Wrong site');
   }

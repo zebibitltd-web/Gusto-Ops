@@ -110,7 +110,7 @@ export async function submitLog(input: LogInput, userId: string, siteIds: string
         throw Object.assign(new Error(`Insufficient stock. Only ${feed.stockKg}kg left.`), { status: 400 });
       }
       const receipts = await tx.inputReceipt.findMany({
-        where: { feedProductId: input.feedProductId, remainingQty: { gt: 0 } },
+        where: { feedProductId: input.feedProductId, remainingQty: { gt: 0 }, voidedAt: null },
         orderBy: [{ deliveryDate: 'asc' }, { recordedAt: 'asc' }],
         include: { feedProduct: { select: { kgPerBag: true } } },
       });

@@ -11,7 +11,7 @@ export async function deleteOrArchiveBatch(batchId: string): Promise<ActionResul
   if (scope.role === 'FARM_HAND') return err('forbidden', 'Manager or Owner only');
 
   const batch = await prisma.batch.findUnique({
-    where: { id: batchId, pond: { site: { farmId: scope.farmId } } },
+    where: { id: batchId, pond: { siteId: { in: scope.siteIds } } },
     include: { _count: { select: { sales: true, harvests: true, inputReceipts: true, costs: true } } }
   });
 

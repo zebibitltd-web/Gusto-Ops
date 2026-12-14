@@ -9,7 +9,7 @@ export async function computeCloseOut(batchId: string, userId: string, siteIds: 
     include: {
       pond: true, logs: true, checks: { orderBy: { dayNumber: 'desc' }, take: 1 },
       harvests: { include: { lines: true, costs: true } }, sales: true, costs: true,
-      onboarding: true, inputReceipts: true,
+      onboarding: true, inputReceipts: { where: { voidedAt: null } },
     },
   });
   if (!b) throw Object.assign(new Error('Batch not found'), { status: 404 });

@@ -36,6 +36,7 @@ export function TransferClient({
     });
     setBusy(false);
     if (!res.ok) { setMsg(`Error: ${res.message}`); return; }
+    // Fish left in the source stays there; the source batch is NOT closed by a transfer.
     router.push(`/batches/${res.data?.newBatchId}`);
   }
 
@@ -49,6 +50,7 @@ export function TransferClient({
 
   return (
     <form onSubmit={onSubmit} className="card p-6 space-y-3">
+      <p className="text-xs text-slate-600">The source batch stays open and you can transfer to more ponds later. The cost of the fish moved (feed, fingerlings, inputs) goes with them; the new pond accrues its own rent and power from the transfer date.</p>
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className="label">Destination pond</label>
