@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { createFeedProduct, adjustStock, deleteFeedProduct, updateFeedProduct, reconcileStock } from '@/app/actions/admin-feed-products';
 import { useRouter } from 'next/navigation';
 import { Dialog } from '@/app/components/ui/Dialog';
+import { fmtQty } from '@/lib/qty';
 
 export function FeedClient({ feeds }: { feeds: any[] }) {
   const router = useRouter();
@@ -122,7 +123,7 @@ export function FeedClient({ feeds }: { feeds: any[] }) {
                   <td className="text-right">₦{f.costPerKg.toLocaleString('en-US')}</td>
                   <td className={`text-right font-bold ${f.stockKg < (f.lowStockThresholdKg ?? 100) ? 'text-rose-600' : 'text-emerald-600'}`}>{f.stockKg.toFixed(0)} kg</td>
                   <td className="text-right text-slate-600">
-                    {f.layerKg} kg
+                    {fmtQty(f.layerKg)} kg
                     {Math.abs(f.layerKg - f.stockKg) > 0.05 && f.layerKg > f.stockKg && <button onClick={() => handleReconcile(f)} className="block ml-auto text-[11px] text-amber-700 hover:underline">Reconcile {(f.layerKg - f.stockKg).toFixed(1)} kg</button>}
                     {Math.abs(f.layerKg - f.stockKg) > 0.05 && f.layerKg < f.stockKg && <span className="block text-[11px] text-amber-700">receipts short {(f.stockKg - f.layerKg).toFixed(1)} kg</span>}
                   </td>

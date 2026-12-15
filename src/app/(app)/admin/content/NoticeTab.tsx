@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { upsertNotice, deleteNotice } from '@/app/actions/admin-notices';
 import type { NoticeRow } from './AdminContentClient';
+import { DateTimePicker } from '@/app/components/ui/DatePicker';
 
 const EMPTY = {
   id: undefined as string | undefined,
@@ -90,11 +91,11 @@ export function NoticeTab({ notices }: { notices: NoticeRow[] }) {
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="label">Starts (optional)</label>
-            <input type="datetime-local" value={form.startsAt} onChange={e => setForm({ ...form, startsAt: e.target.value })} className="input" />
+            <DateTimePicker value={form.startsAt} className="input" onChange={(v) => setForm({ ...form, startsAt: v })} />
           </div>
           <div>
             <label className="label">Ends (optional)</label>
-            <input type="datetime-local" value={form.endsAt} onChange={e => setForm({ ...form, endsAt: e.target.value })} className="input" />
+            <DateTimePicker value={form.endsAt} className="input" onChange={(v) => setForm({ ...form, endsAt: v })} />
           </div>
         </div>
         <label className="flex items-center gap-2 text-sm">

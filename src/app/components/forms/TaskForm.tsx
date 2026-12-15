@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { createTask } from '@/app/actions/tasks';
 import { useRouter } from 'next/navigation';
+import { DateTimePicker } from '@/app/components/ui/DatePicker';
 
 export function TaskForm({ sites, ponds, batches, users, activeTasks }: any) {
   const router = useRouter();
@@ -27,7 +28,7 @@ export function TaskForm({ sites, ponds, batches, users, activeTasks }: any) {
         <div><label className="label">Site</label><select value={form.siteId} onChange={e => setForm({...form, siteId: e.target.value})} className="input">{sites.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>
         <div><label className="label">Assignee</label><select value={form.assignedToId} onChange={e => setForm({...form, assignedToId: e.target.value})} className="input"><option value="">— Unassigned —</option>{users.map((u: any) => <option key={u.id} value={u.id}>{u.name} ({u.role})</option>)}</select></div>
         <div><label className="label">Title</label><input required value={form.title} onChange={e => setForm({...form, title: e.target.value})} className="input" placeholder="e.g. Clean Pond 1" /></div>
-        <div><label className="label">Due Date</label><input required type="datetime-local" value={form.dueAt} onChange={e => setForm({...form, dueAt: e.target.value})} className="input" /></div>
+        <div><label className="label">Due Date</label><DateTimePicker value={form.dueAt} className="input" required onChange={(v) => setForm({...form, dueAt: v})} /></div>
         <div><label className="label">Type</label><select value={form.type} onChange={e => setForm({...form, type: e.target.value})} className="input"><option value="CUSTOM">Custom</option><option value="WEIGH">Weigh</option><option value="POND_CLEANING">Pond Cleaning</option><option value="WATER_TEST">Water Test</option><option value="MEDICATION">Medication</option></select></div>
         <div><label className="label">Depends On (Optional)</label><select value={form.dependsOnTaskId} onChange={e => setForm({...form, dependsOnTaskId: e.target.value})} className="input"><option value="">— No Dependency —</option>{(activeTasks || []).map((t: any) => <option key={t.id} value={t.id}>{t.title}</option>)}</select></div>
       </div>

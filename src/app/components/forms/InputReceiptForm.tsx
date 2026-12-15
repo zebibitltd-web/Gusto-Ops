@@ -1,6 +1,8 @@
 'use client';
 import { useState } from 'react';
 import { useOnlineMutation } from '@/lib/offline/useMutation';
+import { DatePicker } from '@/app/components/ui/DatePicker';
+import { todayLagos } from '@/lib/utils/date-input';
 import { ImageUploader } from '../ui/ImageUploader'; // IMPORTED UPLOADER
 
 interface Vendor { id: string; name: string; type: string; }
@@ -14,7 +16,7 @@ export function InputReceiptForm({ siteId, vendors, batches, feedProducts }: { s
   const [form, setForm] = useState({
     vendorId: vendors[0]?.id ?? '', batchId: '', itemType: 'FINGERLINGS' as typeof ITEM_TYPES[number],
     itemName: '', feedProductId: '', quantity: '', unit: 'fish', unitPrice: '',
-    deliveryDate: new Date().toISOString().slice(0, 10), receiptNo: '', notes: '', photoUrl: ''
+    deliveryDate: todayLagos(), receiptNo: '', notes: '', photoUrl: ''
   });
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -57,7 +59,7 @@ export function InputReceiptForm({ siteId, vendors, batches, feedProducts }: { s
         <div><label className="label">Unit</label><select value={form.unit} onChange={e => setForm({ ...form, unit: e.target.value })} className="input">{units.map(u => <option key={u}>{u}</option>)}</select></div>
         <div><label className="label">Unit price (₦)</label><input type="number" value={form.unitPrice} onChange={e => setForm({ ...form, unitPrice: e.target.value })} className="input" required /></div>
         <div><label className="label">Total</label><div className="input bg-slate-50 text-slate-900 font-medium">₦{total.toLocaleString('en-US')}</div></div>
-        <div><label className="label">Delivery date</label><input type="date" value={form.deliveryDate} onChange={e => setForm({ ...form, deliveryDate: e.target.value })} className="input" required /></div>
+        <div><label className="label">Delivery date</label><DatePicker value={form.deliveryDate} className="input" required onChange={(v) => setForm({ ...form, deliveryDate: v })} /></div>
         <div><label className="label">Receipt no.</label><input value={form.receiptNo} onChange={e => setForm({ ...form, receiptNo: e.target.value })} className="input" maxLength={60} /></div>
       </div>
       <div><label className="label">Notes</label><textarea value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} className="input" rows={2} maxLength={500} /></div>

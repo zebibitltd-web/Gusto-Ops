@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { EmptyState } from '@/app/components/EmptyState';
 import { generateMonthlyBills, logSharedExpense, voidSharedExpense, setPondRatesBulk, markBillPaid } from '@/app/actions/utilities';
+import { DatePicker, MonthPicker } from '@/app/components/ui/DatePicker';
 
 interface Bill { id: string; pond: string; type: string; amount: number; status: string }
 interface Ev { id: string; site: string; type: string; amount: number; allocated: number; date: string; litres: number | null; notes: string | null; status: string; voidReason: string | null }
@@ -69,7 +70,7 @@ export function UtilitiesClient(props: {
     <div className="space-y-6">
       <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex items-center justify-between">
         <div><label className="text-sm font-semibold text-slate-900 block">Month</label><p className="text-xs text-slate-500">View any month, past or current</p></div>
-        <input type="month" value={props.currentMonth} onChange={e => e.target.value && router.push(`/finance/utilities?month=${e.target.value}`)} className="input max-w-[200px]" />
+        <MonthPicker value={props.currentMonth} className="input max-w-[200px]" onChange={(v) => v && router.push(`/finance/utilities?month=${v}`)} />
       </div>
 
       {missingByPond.length > 0 && (
@@ -100,7 +101,7 @@ export function UtilitiesClient(props: {
             <div className="grid grid-cols-3 gap-2">
               <div><label className="label">Type</label><select className="input" value={rate.type} onChange={e => setRate({ ...rate, type: e.target.value, pondIds: [] })}><option value="RENT">Rent / month</option><option value="POWER">Power / month</option></select></div>
               <div><label className="label">₦ / month</label><input required type="number" min="0" className="input" value={rate.amount} onChange={e => setRate({ ...rate, amount: e.target.value })} /></div>
-              <div><label className="label">From</label><input required type="date" className="input" value={rate.effectiveFrom} onChange={e => setRate({ ...rate, effectiveFrom: e.target.value })} /></div>
+              <div><label className="label">From</label><DatePicker value={rate.effectiveFrom} className="input" required onChange={(v) => setRate({ ...rate, effectiveFrom: v })} /></div>
             </div>
             <div className="flex items-center justify-between"><span className="label">Ponds</span><button type="button" onClick={selectMissing} className="text-xs text-teal-700 hover:underline">Select ponds with no {TYPE_LABEL[rate.type].toLowerCase()} rate</button></div>
             <div className="max-h-32 overflow-y-auto grid grid-cols-3 gap-1 text-xs border border-slate-200 rounded-lg p-2">
@@ -120,7 +121,7 @@ export function UtilitiesClient(props: {
           {props.sites.length > 1 && <div><label className="label">Site</label><select className="input" value={shared.siteId} onChange={e => setShared({ ...shared, siteId: e.target.value })}>{props.sites.map(s => <option key={s.id} value={s.id}>{s.code}</option>)}</select></div>}
           <div><label className="label">Type</label><select className="input" value={shared.type} onChange={e => setShared({ ...shared, type: e.target.value })}><option value="DIESEL">Diesel (emergency)</option><option value="WATER">Water pumping</option><option value="LABOR">Shared labor</option><option value="DEPRECIATION">Depreciation</option></select></div>
           <div><label className="label">Amount (₦)</label><input required type="number" min="1" className="input" value={shared.amount} onChange={e => setShared({ ...shared, amount: e.target.value })} /></div>
-          <div><label className="label">Date</label><input required type="date" max={props.today} className="input" value={shared.date} onChange={e => setShared({ ...shared, date: e.target.value })} /></div>
+          <div><label className="label">Date</label><DatePicker value={shared.date} max={props.today} className="input" required onChange={(v) => setShared({ ...shared, date: v })} /></div>
           {shared.type === 'DIESEL' && <div><label className="label">Litres</label><input type="number" min="0" step="0.1" className="input" value={shared.litres} onChange={e => setShared({ ...shared, litres: e.target.value })} /></div>}
           <div><label className="label">Notes</label><input className="input" value={shared.notes} onChange={e => setShared({ ...shared, notes: e.target.value })} placeholder="e.g. NEPA outage" /></div>
           <button disabled={busy || !shared.amount} className="btn">Log</button>

@@ -2,6 +2,8 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { transferFish } from '@/app/actions/batch-transfer';
+import { DatePicker } from '@/app/components/ui/DatePicker';
+import { todayLagos } from '@/lib/utils/date-input';
 
 interface PondOpt { id: string; code: string; siteCode: string; }
 
@@ -18,7 +20,7 @@ export function TransferClient({
     toPondId: ponds[0]?.id ?? '',
     fishCount: '',
     avgWeightG: defaultAvgWeightG.toFixed(0),
-    transferDate: new Date().toISOString().slice(0, 10),
+    transferDate: todayLagos(),
     reason: '',
   });
   const [msg, setMsg] = useState<string | null>(null);
@@ -68,7 +70,7 @@ export function TransferClient({
         </div>
         <div>
           <label className="label">Transfer date</label>
-          <input type="date" value={form.transferDate} onChange={e => setForm({ ...form, transferDate: e.target.value })} className="input" required />
+          <DatePicker value={form.transferDate} className="input" required onChange={(v) => setForm({ ...form, transferDate: v })} />
         </div>
       </div>
       <div>

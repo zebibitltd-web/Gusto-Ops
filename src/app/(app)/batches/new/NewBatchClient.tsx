@@ -2,6 +2,8 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useOnlineMutation } from '@/lib/offline/useMutation';
+import { DatePicker } from '@/app/components/ui/DatePicker';
+import { todayLagos } from '@/lib/utils/date-input';
 
 interface PondOpt { id: string; code: string; siteCode: string; hasActiveBatch: boolean; status: string; }
 interface FeedOpt { id: string; name: string; brand: string; proteinPct: number; }
@@ -11,7 +13,7 @@ export function NewBatchClient({ ponds, feedProducts }: { ponds: PondOpt[], feed
   const { submit, online } = useOnlineMutation<{ id: string }>('/api/batches');
   const [form, setForm] = useState({
     pondId: ponds.find(p => !p.hasActiveBatch)?.id ?? '',
-    stockingDate: new Date().toISOString().slice(0, 10),
+    stockingDate: todayLagos(),
     fingerlingsStocked: '800',
     avgStartWeightG: '60',
     feedProductId: feedProducts[0]?.id ?? '',
@@ -67,7 +69,7 @@ export function NewBatchClient({ ponds, feedProducts }: { ponds: PondOpt[], feed
         </select>
         {isResting && <p className="text-xs text-amber-600 mt-1 font-medium">⚠️ This pond is resting. You will be prompted to override.</p>}
       </div>
-      <div><label className="label">Stocking date</label><input type="date" value={form.stockingDate} onChange={e => setForm({ ...form, stockingDate: e.target.value })} className="input" required /></div>
+      <div><label className="label">Stocking date</label><DatePicker value={form.stockingDate} className="input" required onChange={(v) => setForm({ ...form, stockingDate: v })} /></div>
       <div><label className="label">Fingerlings stocked</label><input type="number" value={form.fingerlingsStocked} onChange={e => setForm({ ...form, fingerlingsStocked: e.target.value })} className="input" required min={1} /></div>
       <div><label className="label">Average start weight (g)</label><input type="number" step="0.1" value={form.avgStartWeightG} onChange={e => setForm({ ...form, avgStartWeightG: e.target.value })} className="input" required /></div>
       

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { setFeedSchedule, startFeedHold, resumeFeeding } from '@/app/actions/feed-plan';
 import { FEED_REASONS, REASON_LABEL, type FeedReason } from '@/lib/automation/feed-plan';
+import { DatePicker } from '@/app/components/ui/DatePicker';
 
 const MEALS_LABEL: Record<string, string> = { BOTH: 'Both meals (AM + PM)', AM_ONLY: 'AM only', PM_ONLY: 'PM only' };
 
@@ -59,7 +60,7 @@ export function FeedPlanPanel({ batchId, view, canEdit, today }: { batchId: stri
         <form className="mt-3 grid grid-cols-2 md:grid-cols-4 gap-3 items-end" onSubmit={e => { e.preventDefault(); go(() => setFeedSchedule({ batchId, meals: sch.meals, rationPct: Number(sch.rationPct), effectiveFrom: sch.effectiveFrom, note: sch.note || undefined })); }}>
           <div><label className="label">Meals fed</label><select className="input" value={sch.meals} onChange={e => setSch({ ...sch, meals: e.target.value })}><option value="BOTH">Both (AM + PM)</option><option value="AM_ONLY">AM only</option><option value="PM_ONLY">PM only</option></select></div>
           <div><label className="label">Ration % of plan</label><input type="number" min="10" max="150" className="input" value={sch.rationPct} onChange={e => setSch({ ...sch, rationPct: e.target.value })} /></div>
-          <div><label className="label">From</label><input type="date" max={today} className="input" value={sch.effectiveFrom} onChange={e => setSch({ ...sch, effectiveFrom: e.target.value })} /></div>
+          <div><label className="label">From</label><DatePicker value={sch.effectiveFrom} max={today} className="input" onChange={(v) => setSch({ ...sch, effectiveFrom: v })} /></div>
           <div><label className="label">Note</label><input className="input" value={sch.note} onChange={e => setSch({ ...sch, note: e.target.value })} /></div>
           <button className="btn col-span-2 md:col-span-4" disabled={busy}>{busy ? 'Saving…' : 'Save schedule'}</button>
           <p className="text-xs text-slate-500 col-span-2 md:col-span-4">The full daily ration moves into the meal(s) you keep. Earlier days keep their old schedule. The unfed meal stops raising missed-log alerts.</p>
@@ -70,7 +71,7 @@ export function FeedPlanPanel({ batchId, view, canEdit, today }: { batchId: stri
         <form className="mt-3 grid grid-cols-2 md:grid-cols-4 gap-3 items-end" onSubmit={e => { e.preventDefault(); go(() => startFeedHold({ batchId, levelPct: Number(hold.levelPct), reason: hold.reason, startedOn: hold.startedOn, note: hold.note || undefined })); }}>
           <div><label className="label">Feed level</label><select className="input" value={hold.levelPct} onChange={e => setHold({ ...hold, levelPct: e.target.value })}><option value="0">Withhold (0%)</option><option value="25">Reduced to 25%</option><option value="50">Reduced to 50%</option><option value="75">Reduced to 75%</option></select></div>
           <div><label className="label">Reason</label><select className="input" value={hold.reason} onChange={e => setHold({ ...hold, reason: e.target.value as FeedReason })}>{FEED_REASONS.map(r => <option key={r} value={r}>{REASON_LABEL[r]}</option>)}</select></div>
-          <div><label className="label">Started</label><input type="date" max={today} className="input" value={hold.startedOn} onChange={e => setHold({ ...hold, startedOn: e.target.value })} /></div>
+          <div><label className="label">Started</label><DatePicker value={hold.startedOn} max={today} className="input" onChange={(v) => setHold({ ...hold, startedOn: v })} /></div>
           <div><label className="label">Note</label><input className="input" value={hold.note} onChange={e => setHold({ ...hold, note: e.target.value })} placeholder="e.g. treatment name" /></div>
           <button className="btn col-span-2 md:col-span-4" disabled={busy}>{busy ? 'Saving…' : 'Start hold'}</button>
           <p className="text-xs text-slate-500 col-span-2 md:col-span-4">No end date: the hold stays open until you press Resume. Logs are still required (enter the kg actually fed and the water readings). You are warned if it runs 3+ days.</p>
@@ -79,7 +80,7 @@ export function FeedPlanPanel({ batchId, view, canEdit, today }: { batchId: stri
 
       {open === 'resume' && view.hold && (
         <form className="mt-3 grid grid-cols-2 md:grid-cols-3 gap-3 items-end" onSubmit={e => { e.preventDefault(); go(() => resumeFeeding({ holdId: view.hold!.id, resumedOn: res.resumedOn, ramp: res.ramp })); }}>
-          <div><label className="label">Feeding resumes on</label><input type="date" max={today} className="input" value={res.resumedOn} onChange={e => setRes({ ...res, resumedOn: e.target.value })} /></div>
+          <div><label className="label">Feeding resumes on</label><DatePicker value={res.resumedOn} max={today} className="input" onChange={(v) => setRes({ ...res, resumedOn: v })} /></div>
           <div><label className="label">Ramp back up</label><select className="input" value={res.ramp} onChange={e => setRes({ ...res, ramp: e.target.value as 'NONE' | 'STANDARD' })}><option value="STANDARD">Gentle: 50% then 75% then full</option><option value="NONE">None: straight to full</option></select></div>
           <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Resume feeding'}</button>
         </form>

@@ -1,6 +1,8 @@
 'use client';
 import { useState } from 'react';
 import { useOnlineMutation } from '@/lib/offline/useMutation';
+import { DatePicker } from '@/app/components/ui/DatePicker';
+import { todayLagos } from '@/lib/utils/date-input';
 
 interface Line { gradeCode: string; weightKg: number; unitPrice: number; }
 interface Buyer { id: string; name: string; }
@@ -16,7 +18,7 @@ export function SaleForm({ batches, buyers, sites }: { batches: BatchOpt[], buye
     referralSiteId: sites[0]?.id ?? '',
     brokerageFee: '',
     buyerId: buyers[0]?.id ?? '', 
-    date: new Date().toISOString().slice(0, 10), 
+    date: todayLagos(), 
     paymentTermsDays: 0 
   });
   
@@ -95,7 +97,7 @@ export function SaleForm({ batches, buyers, sites }: { batches: BatchOpt[], buye
           </select>
         </div>
 
-        <div><label className="label">Date</label><input type="date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} className="input" required /></div>
+        <div><label className="label">Date</label><DatePicker value={form.date} className="input" required onChange={(v) => setForm({ ...form, date: v })} /></div>
         <div><label className="label">Terms (days, 0 = cash)</label><input type="number" min={0} value={form.paymentTermsDays} onChange={e => setForm({ ...form, paymentTermsDays: Number(e.target.value) })} className="input" /></div>
         
         {/* BROKERAGE FEE FIELD */}

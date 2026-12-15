@@ -1,10 +1,12 @@
 'use client';
 import { useState } from 'react';
 import { useOnlineMutation } from '@/lib/offline/useMutation';
+import { DatePicker } from '@/app/components/ui/DatePicker';
+import { todayLagos } from '@/lib/utils/date-input';
 
 export function PaymentForm({ saleId, outstanding }: { saleId: string; outstanding: number }) {
   const { submit, online, pending } = useOnlineMutation<{ id: string }>('/api/payments');
-  const [form, setForm] = useState({ date: new Date().toISOString().slice(0, 10), amount: '', method: 'transfer', reference: '' });
+  const [form, setForm] = useState({ date: todayLagos(), amount: '', method: 'transfer', reference: '' });
   const [msg, setMsg] = useState<string | null>(null);
 
   async function onSubmit(e: React.FormEvent) {
@@ -17,7 +19,7 @@ export function PaymentForm({ saleId, outstanding }: { saleId: string; outstandi
     <form onSubmit={onSubmit} className="card p-6 space-y-3">
       <div className="text-xs text-slate-500">{online ? 'Online' : 'Offline — queued'} · Outstanding: <strong>₦{outstanding.toLocaleString()}</strong></div>
       <div className="grid grid-cols-2 gap-3">
-        <div><label className="label">Date</label><input type="date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} className="input" required /></div>
+        <div><label className="label">Date</label><DatePicker value={form.date} className="input" required onChange={(v) => setForm({ ...form, date: v })} /></div>
         <div><label className="label">Amount (₦)</label><input type="number" value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })} className="input" required max={outstanding} /></div>
       </div>
       <div>

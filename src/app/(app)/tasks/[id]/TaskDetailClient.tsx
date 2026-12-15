@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { skipTask, assignTask, updateTask } from '@/app/actions/tasks';
 import { useOnlineMutation } from '@/lib/offline/useMutation';
 import { Dialog } from '@/app/components/ui/Dialog';
+import { DateTimePicker } from '@/app/components/ui/DatePicker';
 
 export function TaskDetailClient({ task, users, role }: { task: any, users: any[], role: string }) {
   const router = useRouter();
@@ -99,7 +100,7 @@ export function TaskDetailClient({ task, users, role }: { task: any, users: any[
       <Dialog isOpen={isEditOpen} onClose={() => setIsEditOpen(false)} title="Edit Task">
         <form onSubmit={handleEditSubmit} className="space-y-4">
           <div><label className="label">Title</label><input required value={editForm.title} onChange={e => setEditForm({...editForm, title: e.target.value})} className="input" /></div>
-          <div><label className="label">Due Date</label><input required type="datetime-local" value={editForm.dueAt} onChange={e => setEditForm({...editForm, dueAt: e.target.value})} className="input" /></div>
+          <div><label className="label">Due Date</label><DateTimePicker value={editForm.dueAt} className="input" required onChange={(v) => setEditForm({...editForm, dueAt: v})} /></div>
           <div>
             <label className="label">Assignee</label>
             <select value={editForm.assignedToId} onChange={e => setEditForm({...editForm, assignedToId: e.target.value})} className="input">

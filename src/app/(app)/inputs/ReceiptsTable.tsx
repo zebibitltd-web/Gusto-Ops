@@ -4,6 +4,8 @@ import { useRouter } from 'next/navigation';
 import { Dialog } from '@/app/components/ui/Dialog';
 import { EmptyState } from '@/app/components/EmptyState';
 import { editInputReceipt, payInputReceipt, voidInputReceipt } from '@/app/actions/receipts';
+import { fmtQty, cleanQty } from '@/lib/qty';
+import { DatePicker } from '@/app/components/ui/DatePicker';
 
 export interface ReceiptRow {
   id: string; date: string; vendor: string; itemType: string; itemName: string;
@@ -33,7 +35,7 @@ export function ReceiptsTable({ receipts, today }: { receipts: ReceiptRow[]; tod
     if (r.ok) { setSel(null); router.refresh(); } else setMsg(r.message ?? 'Failed');
   }
 
-  const used = sel ? Math.max(sel.quantity - sel.remaining, 0) : 0;
+  const used = sel ? cleanQty(Math.max(sel.quantity - sel.remaining, 0)) : 0;
   const newTotal = (Number(f.quantity) || 0) * (Number(f.unitPrice) || 0);
   const outstanding = sel ? Math.max(sel.total - sel.paid, 0) : 0;
 
@@ -49,8 +51,8 @@ export function ReceiptsTable({ receipts, today }: { receipts: ReceiptRow[]; tod
               <tr key={r.id} className={r.voided ? 'opacity-50' : ''}>
                 <td>{r.date}</td><td>{r.vendor}</td>
                 <td className={r.voided ? 'line-through' : ''}>{r.itemType} — {r.itemName}{r.voided && <span className="ml-2 text-xs text-rose-600 no-underline">voided: {r.voidReason}</span>}</td>
-                <td className="text-right">{r.quantity} {r.unit}</td>
-                <td className="text-right font-medium text-teal-700">{r.remaining} {r.unit}</td>
+                <td className="text-right">{fmtQty(r.quantity)} {r.unit}</td>
+                <td className="text-right font-medium text-teal-700">{fmtQty(r.remaining)} {r.unit}</td>
                 <td className="text-right">{naira(r.total)}</td>
                 <td>{r.batch ?? '—'}</td>
                 <td><span className={badge(r.status)}>{r.voided ? 'voided' : r.status.toLowerCase()}</span></td>
@@ -75,10 +77,10 @@ export function ReceiptsTable({ receipts, today }: { receipts: ReceiptRow[]; tod
                 <div className="grid grid-cols-2 gap-3">
                   <div><label className="label">Quantity ({sel.unit})</label><input type="number" step="any" min="0" className="input" value={f.quantity} onChange={e => setF({ ...f, quantity: e.target.value })} /></div>
                   <div><label className="label">Unit price (₦)</label><input type="number" step="any" min="0" className="input" value={f.unitPrice} onChange={e => setF({ ...f, unitPrice: e.target.value })} /></div>
-                  <div className="col-span-2"><label className="label">Delivery date</label><input type="date" max={today} className="input" value={f.deliveryDate} onChange={e => setF({ ...f, deliveryDate: e.target.value })} /></div>
+                  <div className="col-span-2"><label className="label">Delivery date</label><DatePicker value={f.deliveryDate} max={today} className="input" onChange={(v) => setF({ ...f, deliveryDate: v })} /></div>
                 </div>
                 <p className="text-xs text-slate-600">New total: <strong>{naira(newTotal)}</strong>{sel.paid > 0 && <> · already paid {naira(sel.paid)}</>}</p>
-                {used > 0 && <p className="text-xs text-amber-700">{used} {sel.unit} already used: quantity cannot go below this. A price change re-prices the feed already fed from this receipt, so batch costs update.</p>}
+                {used > 0 && <p className="text-xs text-amber-700">{fmtQty(used)} {sel.unit} already used: quantity cannot go below this. A price change re-prices the feed already fed from this receipt, so batch costs update.</p>}
                 <button className="btn w-full" disabled={busy}>{busy ? 'Saving…' : 'Save correction'}</button>
               </form>
             )}
@@ -90,7 +92,7 @@ export function ReceiptsTable({ receipts, today }: { receipts: ReceiptRow[]; tod
                   <>
                     <div className="grid grid-cols-2 gap-3">
                       <div><label className="label">Amount (₦)</label><input type="number" step="any" min="0" className="input" value={f.payAmount} onChange={e => setF({ ...f, payAmount: e.target.value })} /></div>
-                      <div><label className="label">Date</label><input type="date" max={today} className="input" value={f.payDate} onChange={e => setF({ ...f, payDate: e.target.value })} /></div>
+                      <div><label className="label">Date</label><DatePicker value={f.payDate} max={today} className="input" onChange={(v) => setF({ ...f, payDate: v })} /></div>
                       <div><label className="label">Method</label><select className="input" value={f.method} onChange={e => setF({ ...f, method: e.target.value })}><option value="TRANSFER">Transfer</option><option value="CASH">Cash</option><option value="POS">POS</option><option value="CHEQUE">Cheque</option><option value="OTHER">Other</option></select></div>
                       <div><label className="label">Reference</label><input className="input" value={f.reference} onChange={e => setF({ ...f, reference: e.target.value })} /></div>
                     </div>

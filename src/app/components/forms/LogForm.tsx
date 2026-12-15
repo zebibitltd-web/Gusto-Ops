@@ -3,6 +3,8 @@ import { useState } from 'react';
 import { useOnlineMutation } from '@/lib/offline/useMutation';
 import { compressImage } from '@/lib/utils/image';
 import { FEED_REASONS, REASON_LABEL, type FeedReason } from '@/lib/automation/feed-plan';
+import { DatePicker } from '@/app/components/ui/DatePicker';
+import { todayLagos } from '@/lib/utils/date-input';
 
 interface FeedProduct {
   id: string;
@@ -21,7 +23,7 @@ export interface LogPlan {
 export function LogForm({ batchId, feeds, plan }: { batchId: string; feeds: FeedProduct[]; plan?: LogPlan }) {
   const { submit, pending, online } = useOnlineMutation<any>('/api/logs');
   const [form, setForm] = useState({
-    date: new Date().toISOString().slice(0, 10),
+    date: todayLagos(),
     // Start on the first meal this batch is actually fed (AM-only / PM-only schedules).
     meal: (plan && !plan.AM.scheduled && plan.PM.scheduled ? 'PM' : 'AM') as 'AM' | 'PM',
     feedReason: '' as '' | FeedReason,
@@ -78,7 +80,7 @@ export function LogForm({ batchId, feeds, plan }: { batchId: string; feeds: Feed
         </div>
       )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div><label className="label">Date</label><input type="date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} className="input" required /></div>
+        <div><label className="label">Date</label><DatePicker value={form.date} className="input" required onChange={(v) => setForm({ ...form, date: v })} /></div>
         <div><label className="label">Meal</label><select value={form.meal} onChange={e => setForm({ ...form, meal: e.target.value as 'AM' | 'PM' })} className="input"><option value="AM">AM (09:00)</option><option value="PM">PM (17:30)</option></select></div>
       </div>
       {feeds.length > 0 ? (

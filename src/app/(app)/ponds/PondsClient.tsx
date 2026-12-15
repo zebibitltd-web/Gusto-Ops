@@ -4,6 +4,7 @@ import { createPond, deletePond, setPondRate, forceEndResting } from '@/app/acti
 import { useRouter } from 'next/navigation';
 import { Dialog } from '@/app/components/ui/Dialog';
 import { pondDisplayStatus, POND_DISPLAY_LABEL } from '@/lib/pond-status';
+import { DatePicker } from '@/app/components/ui/DatePicker';
 
 export function PondsClient({ sites, currentSiteId }: { sites: any[], currentSiteId?: string }) {
   const router = useRouter();
@@ -209,7 +210,7 @@ export function PondsClient({ sites, currentSiteId }: { sites: any[], currentSit
       <Dialog isOpen={!!editingRate} onClose={() => setEditingRate(null)} title={`Set ${editingRate?.type} Rate`}>
         <form onSubmit={handleSaveRate} className="space-y-4">
           <div><label className="label">Amount (₦)</label><input required type="number" value={rateAmount} onChange={e => setRateAmount(e.target.value)} className="input" placeholder="e.g. 50000" /></div>
-          <div><label className="label">Effective From</label><input required type="date" value={rateDate} onChange={e => setRateDate(e.target.value)} className="input" /></div>
+          <div><label className="label">Effective From</label><DatePicker value={rateDate} className="input" required onChange={(v) => setRateDate(v)} /></div>
           <button type="submit" disabled={busy} className="btn w-full">{busy ? 'Saving…' : 'Save Rate'}</button>
         </form>
       </Dialog>

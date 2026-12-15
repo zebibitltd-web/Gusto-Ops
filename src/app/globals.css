@@ -63,3 +63,17 @@
   .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 }
 body { overflow-x: hidden; }
+
+/* Calendar (react-day-picker) themed to the app */
+.rdp-root {
+  --rdp-accent-color: #0d9488;
+  --rdp-accent-background-color: #ccfbf1;
+  --rdp-day-height: 38px;
+  --rdp-day-width: 38px;
+  --rdp-day_button-height: 36px;
+  --rdp-day_button-width: 36px;
+  --rdp-day_button-border-radius: 8px;
+  font-size: 0.875rem;
+}
+.rdp-root .rdp-today:not(.rdp-selected) { font-weight: 700; color: #0f766e; }
+.rdp-root .rdp-dropdown_root select { background: white; border: 1px solid #e2e8f0; border-radius: 6px; padding: 2px 6px; }

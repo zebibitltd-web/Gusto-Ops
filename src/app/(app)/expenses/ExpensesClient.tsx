@@ -4,6 +4,8 @@ import { useRouter } from 'next/navigation';
 import { Dialog } from '@/app/components/ui/Dialog';
 import { createExpense, updateExpense, decideExpense, reverseExpense, getExpenseHistory, type ExpenseEvent } from '@/app/actions/expenses';
 import { canEditExpense, canDecideExpense, canReverseExpense } from '@/lib/finance/expense-rules';
+import { DatePicker } from '@/app/components/ui/DatePicker';
+import { todayLagos } from '@/lib/utils/date-input';
 
 export interface ExpenseRow {
   id: string; category: string; amount: number; note: string | null; status: 'PENDING' | 'APPROVED' | 'REJECTED';
@@ -17,7 +19,7 @@ const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { timeZone: 
 
 export function ExpensesClient({ initialExpenses, ponds, role, userId }: { initialExpenses: ExpenseRow[]; ponds: { id: string; code: string }[]; role: string; userId: string }) {
   const router = useRouter();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayLagos();
   const [form, setForm] = useState({ category: CATEGORIES[0], amount: '', note: '', date: today, pondId: '' });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
@@ -77,7 +79,7 @@ export function ExpensesClient({ initialExpenses, ponds, role, userId }: { initi
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div><label className="label">Category</label><select value={form.category} onChange={e => setForm({ ...form, category: e.target.value })} className="input">{CATEGORIES.map(c => <option key={c}>{c}</option>)}</select></div>
           <div><label className="label">Amount (₦)</label><input required type="number" min="1" placeholder="0" value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })} className="input" /></div>
-          <div><label className="label">Date</label><input required type="date" max={today} value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} className="input" /></div>
+          <div><label className="label">Date</label><DatePicker value={form.date} max={today} className="input" required onChange={(v) => setForm({ ...form, date: v })} /></div>
           <div><label className="label">Pond Allocation</label><select value={form.pondId} onChange={e => setForm({ ...form, pondId: e.target.value })} className="input"><option value="">— Farm-wide —</option>{ponds.map(p => <option key={p.id} value={p.id}>Pond {p.code}</option>)}</select></div>
           <div className="md:col-span-2"><label className="label">Note</label><input placeholder="e.g. Filled generator" value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} className="input" /></div>
         </div>
@@ -159,7 +161,7 @@ export function ExpensesClient({ initialExpenses, ponds, role, userId }: { initi
                 <div className="grid grid-cols-2 gap-3">
                   <div><label className="label">Category</label><select className="input" value={edit.category} onChange={e => setEdit({ ...edit, category: e.target.value })}>{[...new Set([edit.category, ...CATEGORIES])].map(c => <option key={c}>{c}</option>)}</select></div>
                   <div><label className="label">Amount (₦)</label><input type="number" min="1" className="input" value={edit.amount} onChange={e => setEdit({ ...edit, amount: e.target.value })} /></div>
-                  <div><label className="label">Date</label><input type="date" max={today} className="input" value={edit.date} onChange={e => setEdit({ ...edit, date: e.target.value })} /></div>
+                  <div><label className="label">Date</label><DatePicker value={edit.date} max={today} className="input" onChange={(v) => setEdit({ ...edit, date: v })} /></div>
                   <div><label className="label">Pond</label><select className="input" value={edit.pondId} onChange={e => setEdit({ ...edit, pondId: e.target.value })}><option value="">— Farm-wide —</option>{ponds.map(p => <option key={p.id} value={p.id}>Pond {p.code}</option>)}</select></div>
                   <div className="col-span-2"><label className="label">Note</label><input className="input" value={edit.note} onChange={e => setEdit({ ...edit, note: e.target.value })} /></div>
                 </div>

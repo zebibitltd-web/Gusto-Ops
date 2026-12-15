@@ -6,10 +6,11 @@ import { audit } from '@/lib/audit';
 import { ok, err, type ActionResult } from '@/lib/types/action-result';
 import { revalidatePath } from 'next/cache';
 import { FEED_REASONS, STANDARD_RAMP } from '@/lib/automation/feed-plan';
+import { todayLagos } from '@/lib/utils/date-input';
 
 const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const utcMidnight = (s: string) => new Date(`${s}T00:00:00.000Z`);
-const todayStr = () => new Date().toISOString().slice(0, 10);
+const todayStr = () => todayLagos();
 
 async function loadBatch(batchId: string) {
   const scope = await getSessionScope();

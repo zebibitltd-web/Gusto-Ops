@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { UtilitiesClient } from './UtilitiesClient';
 import { isValidMonth, monthBounds } from '@/lib/finance/utilities';
 import { previewFixedBills } from '@/server/services/utilities.service';
+import { todayLagos } from '@/lib/utils/date-input';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,7 +14,7 @@ export default async function UtilitiesPage({ searchParams }: { searchParams: Pr
   if (!scope) redirect('/login');
   if (scope.role === 'FARM_HAND') redirect('/dashboard');
 
-  const thisMonth = new Date().toISOString().slice(0, 7);
+  const thisMonth = todayLagos().slice(0, 7);
   const selectedMonth = month && isValidMonth(month) ? month : thisMonth;
   const { start, end } = monthBounds(selectedMonth);
 
@@ -47,7 +48,7 @@ export default async function UtilitiesPage({ searchParams }: { searchParams: Pr
       </div>
       <UtilitiesClient
         currentMonth={selectedMonth}
-        today={new Date().toISOString().slice(0, 10)}
+        today={todayLagos()}
         bills={bills.map(b => ({ id: b.id, pond: b.pond.code, type: b.type, amount: b.amount, status: b.status }))}
         events={events.map(e => ({
           id: e.id, site: e.site.code, type: e.type, amount: e.amount, allocated: e.allocatedAmount,

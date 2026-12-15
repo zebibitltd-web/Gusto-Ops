@@ -2,13 +2,15 @@
 import { useState } from 'react';
 import { useOnlineMutation } from '@/lib/offline/useMutation';
 import { ImageUploader } from '../ui/ImageUploader';
+import { DatePicker } from '@/app/components/ui/DatePicker';
+import { todayLagos } from '@/lib/utils/date-input';
 
 interface Line { gradeCode: string; count: number; weightKg: number; unitPrice: number; }
 
 export function HarvestForm({ batchId }: { batchId: string }) {
   const { submit, online, pending } = useOnlineMutation<{ id: string }>('/api/harvests');
   const [form, setForm] = useState({
-    date: new Date().toISOString().slice(0, 10), type: 'PARTIAL' as 'PARTIAL' | 'FINAL',
+    date: todayLagos(), type: 'PARTIAL' as 'PARTIAL' | 'FINAL',
     method: 'seine', fishCount: 0, liveWeightKg: 0, deliveredWeightKg: '',
     harvestMortalityCount: 0, cullWeightKg: 0, photoUrl: ''
   });
@@ -38,7 +40,7 @@ export function HarvestForm({ batchId }: { batchId: string }) {
       <div className="text-xs text-slate-500">{online ? 'Online' : 'Offline — queued'}</div>
       
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div><label className="label">Date</label><input type="date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} className="input" required /></div>
+        <div><label className="label">Date</label><DatePicker value={form.date} className="input" required onChange={(v) => setForm({ ...form, date: v })} /></div>
         <div><label className="label">Type</label><select value={form.type} onChange={e => setForm({ ...form, type: e.target.value as any })} className="input"><option value="PARTIAL">Partial</option><option value="FINAL">Final</option></select></div>
         <div><label className="label">Method</label><input value={form.method} onChange={e => setForm({ ...form, method: e.target.value })} className="input" /></div>
         <div><label className="label">Fish count</label><input type="number" value={form.fishCount || ''} onChange={e => setForm({ ...form, fishCount: Number(e.target.value) })} className="input" required /></div>

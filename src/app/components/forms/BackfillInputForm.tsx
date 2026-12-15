@@ -2,6 +2,8 @@
 import { useState } from 'react';
 import { useOnlineMutation } from '@/lib/offline/useMutation';
 import { compressImage } from '@/lib/utils/image';
+import { DatePicker } from '@/app/components/ui/DatePicker';
+import { todayLagos } from '@/lib/utils/date-input';
 
 interface Vendor { id: string; name: string; type: string; }
 const ITEM_TYPES = ['FINGERLINGS', 'FEED', 'MEDICATION', 'CHEMICALS', 'EQUIPMENT', 'PACKAGING', 'ICE', 'TRANSPORT', 'OTHER'] as const;
@@ -21,7 +23,7 @@ export function BackfillInputForm({ batchId, vendors, onSaved }: {
   const [msg, setMsg] = useState<string | null>(null);
 
   const isFeed = form.itemType === 'FEED';
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = todayLagos();
 
   async function onPhoto(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0]; if (!f) return;
@@ -79,8 +81,8 @@ export function BackfillInputForm({ batchId, vendors, onSaved }: {
         </div>
         <div><label className="label">Unit price (₦)</label><input type="number" step="1" value={form.unitPrice} onChange={e => setForm({ ...form, unitPrice: e.target.value })} className="input" required /></div>
         <div><label className="label">Total</label><div className="input bg-white text-slate-900 font-medium">₦{((Number(form.quantity) || 0) * (Number(form.unitPrice) || 0)).toLocaleString()}</div></div>
-        <div><label className="label">Delivery date (must be past)</label><input type="date" value={form.deliveryDate} onChange={e => setForm({ ...form, deliveryDate: e.target.value })} className="input" max={todayIso} required /></div>
-        <div><label className="label">Due date (if credit)</label><input type="date" value={form.dueDate} onChange={e => setForm({ ...form, dueDate: e.target.value })} className="input" /></div>
+        <div><label className="label">Delivery date (must be past)</label><DatePicker value={form.deliveryDate} max={todayIso} className="input" required onChange={(v) => setForm({ ...form, deliveryDate: v })} /></div>
+        <div><label className="label">Due date (if credit)</label><DatePicker value={form.dueDate} className="input" onChange={(v) => setForm({ ...form, dueDate: v })} /></div>
         <div><label className="label">Receipt no.</label><input value={form.receiptNo} onChange={e => setForm({ ...form, receiptNo: e.target.value })} className="input" maxLength={60} /></div>
         <div><label className="label">Source</label>
           <select value={form.source} onChange={e => setForm({ ...form, source: e.target.value as 'receipt' | 'estimate' })} className="input">

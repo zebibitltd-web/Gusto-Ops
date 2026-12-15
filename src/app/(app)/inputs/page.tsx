@@ -5,6 +5,7 @@ import { daysBetween } from '@/lib/utils/date';
 import { InputReceiptForm } from '@/app/components/forms/InputReceiptForm';
 import Link from 'next/link';
 import { ReceiptsTable } from './ReceiptsTable';
+import { todayLagos } from '@/lib/utils/date-input';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,7 +49,7 @@ export default async function InputsPage() {
       <section className="space-y-4">
         <h2 className="font-semibold text-slate-900">Recent receipts</h2>
         <ReceiptsTable
-          today={new Date().toISOString().slice(0, 10)}
+          today={todayLagos()}
           receipts={receipts.map(r => ({
             id: r.id, date: r.deliveryDate.toISOString().slice(0, 10), vendor: r.vendor.name, itemType: r.itemType, itemName: r.itemName,
             quantity: r.quantity, remaining: r.remainingQty ?? r.quantity, unit: r.unit, unitPrice: r.unitPrice, total: r.totalAmount,
