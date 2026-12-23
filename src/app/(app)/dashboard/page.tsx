@@ -1,7 +1,8 @@
 import { getSessionScope } from '@/lib/sites';
 import { prisma } from '@/lib/prisma';
 import { sgr, fcr, biomassKg } from '@/lib/automation/metrics';
-import { recommendedFeedKg, plannedFeedForDay } from '@/lib/automation/feed';
+import { getBatchFeedState } from '@/server/services/batch-state.service';
+import { getBatchPerformance } from '@/server/services/performance.service';
 import { dailyPlan, scheduleInForce } from '@/lib/automation/feed-plan';
 import { computeSurvivors } from '@/lib/automation/survivors';
 import { daysBetween, todayUTC } from '@/lib/utils/date';
@@ -64,39 +65,25 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   let totalFeedNeeded = 0;
   let totalAlerts = 0;
 
-  const batchStats = batches.map(batch => {
-    const day = daysBetween(batch.stockingDate, new Date()) + 1;
-    const totalDeaths = batch.logs.reduce((a, l) => a + l.deaths, 0);
-    const totalFeed = batch.logs.reduce((a, l) => a + (l.feedActualKg ?? 0), 0);
-    // Same rule as feed advice, alerts, projection and transfers (includes harvests and onboarding deaths).
-    const survivors = computeSurvivors({
-      stocked: batch.fingerlingsStocked, transferredOut: batch.fishTransferredOut,
-      deathsRecorded: totalDeaths + (batch.onboarding?.priorDeaths ?? 0),
-      harvestedFish: batch.harvests.reduce((a, h) => a + h.fishCount, 0),
-      harvestMortality: batch.harvests.reduce((a, h) => a + h.harvestMortalityCount, 0),
+  // One consistent source for weight band, ration, SGR and FCR (see batch-state and performance services).
+  const batchStats = await Promise.all(batches.map(async batch => {
+    const [state, perf] = await Promise.all([getBatchFeedState(batch.id), getBatchPerformance(batch.id)]);
+    const eff = dailyPlan({
+      date: todayUTC(), schedules: batch.feedSchedules, holds: batch.feedHolds,
+      ration: { targetDailyKg: state.ration.targetDailyKg, referenceDailyKg: state.ration.referenceDailyKg },
     });
-    const latest = batch.checks[0];
-    const prev = batch.checks[1];
-    const mean = latest?.meanWeightG ?? batch.avgStartWeightG;
-    
-    const bKg = biomassKg(survivors, mean);
-    const intervalSgr = latest && prev ? sgr(prev.meanWeightG, latest.meanWeightG, latest.dayNumber - prev.dayNumber) : 0;
-    const gainKg = bKg - (batch.fingerlingsStocked * batch.avgStartWeightG) / 1000;
-    const cumFcr = gainKg > 0 ? fcr(totalFeed, gainKg) : 0;
-    
-    const plan = plannedFeedForDay(day);
-    // Schedule + hold aware: AM-only / PM-only batches and feed holds change today's plan and recommendation.
-    const eff = dailyPlan({ dayNumber: day, date: todayUTC(), schedules: batch.feedSchedules, holds: batch.feedHolds });
     const sched = scheduleInForce(batch.feedSchedules, todayUTC());
-    const base = recommendedFeedKg({ survivors, meanWeightG: mean, day });
-    const rec = { ...base, kg: Math.round(base.kg * (sched.rationPct / 100) * eff.hold.multiplier * 100) / 100 };
-    
-    totalBiomass += bKg;
-    totalFeedNeeded += rec.kg;
+    // Whole-batch target for today after the schedule's ration % and any active hold / ramp.
+    const recKg = Math.round(state.ration.targetDailyKg * (sched.rationPct / 100) * eff.hold.multiplier * 100) / 100;
+    const headFcr = perf?.lastInterval?.fcr ?? perf?.sinceBaseline?.fcr ?? null;
+    const headSgr = perf?.lastInterval?.sgr ?? perf?.sinceBaseline?.sgr ?? null;
+
+    totalBiomass += state.biomassKg;
+    totalFeedNeeded += recKg;
     totalAlerts += batch.alerts.length;
 
-    return { batch, day, survivors, mean, bKg, intervalSgr, cumFcr, plan, rec, eff };
-  });
+    return { batch, day: state.dayNumber, survivors: state.survivors, state, perf, eff, recKg, headFcr, headSgr };
+  }));
 
   return (
     <div className="space-y-6 animate-fade-in max-w-7xl mx-auto">
@@ -158,7 +145,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </div>
       ) : (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-          {batchStats.map(({ batch, day, survivors, mean, bKg, intervalSgr, cumFcr, plan, rec, eff }) => {
+          {batchStats.map(({ batch, day, survivors, state, perf, eff, recKg, headFcr, headSgr }) => {
             const openAlerts = batch.alerts.length;
             return (
               <section key={batch.id} className="bg-white border border-slate-200 rounded-2xl shadow-sm p-6 space-y-5 transition-all duration-200 hover:shadow-md">
@@ -179,21 +166,21 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                   <Card label="Survivors" value={survivors.toString()} sub={`${((survivors / Math.max(batch.fingerlingsStocked, 1)) * 100).toFixed(1)}% survival`} />
-                  <Card label="Mean weight" value={`${mean.toFixed(0)} g`} sub={intervalSgr ? `SGR ${intervalSgr.toFixed(2)}%/day` : 'No check yet'} trend={intervalSgr > 0 ? 'up' : 'neutral'} />
-                  <Card label="Biomass" value={`${bKg.toFixed(1)} kg`} />
-                  <Card label="FCR" value={cumFcr ? cumFcr.toFixed(2) : '—'} sub="Target 1.20" trend={cumFcr > 1.2 ? 'down' : 'up'} />
+                  <Card label={state.weight.estimated ? 'Mean weight (est.)' : 'Mean weight'} value={`${state.weight.weightG.toFixed(state.weight.weightG < 10 ? 1 : 0)} g`} sub={headSgr != null ? `SGR ${headSgr.toFixed(2)}%/day` : 'Weigh again for SGR'} trend={headSgr != null && headSgr > 0 ? 'up' : 'neutral'} />
+                  <Card label="Biomass" value={`${state.biomassKg.toFixed(1)} kg`} sub={state.stage === 'NURSERY' ? 'Nursery' : undefined} />
+                  <Card label="FCR" value={headFcr != null ? headFcr.toFixed(2) : '—'} sub={headFcr != null ? `Target ${state.fcrTarget} · FAO ~${perf?.benchmark.achievable}` : (perf?.note ?? 'Needs a weigh-in')} trend={perf?.fcrClass === 'GOOD' ? 'up' : perf?.fcrClass ? 'down' : 'neutral'} />
                 </div>
 
                 <div className="flex items-center justify-between gap-4 text-xs text-slate-600 bg-slate-50/80 p-3 rounded-xl border border-slate-100 flex-wrap">
                   <div className="flex items-center gap-2">
-                    <span className="badge-info">{plan.pelletMm} mm</span>
+                    <span className="badge-info">{state.pelletMm} mm</span>
                     <span>
-                      {eff.meals === 'AM_ONLY' ? `AM only ${eff.am.targetKg}kg` : eff.meals === 'PM_ONLY' ? `PM only ${eff.pm.targetKg}kg` : `AM ${eff.am.targetKg}kg / PM ${eff.pm.targetKg}kg`}
+                      {eff.meals === 'AM_ONLY' ? `Day only ${eff.am.targetKg}kg` : eff.meals === 'PM_ONLY' ? `Evening only ${eff.pm.targetKg}kg` : `Day ${eff.am.targetKg}kg / Evening ${eff.pm.targetKg}kg`}
                       {eff.hold.state === 'HOLD' && <span className="badge-warning ml-2">Feed hold</span>}
                       {eff.hold.state === 'RAMP' && <span className="badge-info ml-2">Ramping up</span>}
                     </span>
                   </div>
-                  <div>Recommended: <strong className="text-teal-700">{rec.kg} kg</strong></div>
+                  <div>Target: <strong className="text-teal-700">{recKg} kg</strong> <span className="text-slate-400">(FAO {eff.referenceKg} kg · {state.band} g band · {state.tempC}°C{state.tempSource === 'DEFAULT' ? ' assumed' : ''})</span></div>
                   {openAlerts > 0 && <Link href="/alerts" className="badge-warning animate-pulse">{openAlerts} alerts</Link>}
                 </div>
 

@@ -5,10 +5,10 @@ import { setFeedSchedule, startFeedHold, resumeFeeding } from '@/app/actions/fee
 import { FEED_REASONS, REASON_LABEL, type FeedReason } from '@/lib/automation/feed-plan';
 import { DatePicker } from '@/app/components/ui/DatePicker';
 
-const MEALS_LABEL: Record<string, string> = { BOTH: 'Both meals (AM + PM)', AM_ONLY: 'AM only', PM_ONLY: 'PM only' };
+const MEALS_LABEL: Record<string, string> = { BOTH: 'Day and evening shifts', AM_ONLY: 'Day shift only', PM_ONLY: 'Evening shift only' };
 
 export interface FeedPlanView {
-  meals: string; rationPct: number;
+  meals: string; rationPct: number; amSharePct: number;
   hold: { id: string; startedOn: string; days: number; levelPct: number; reason: string } | null;
   rampNote: string | null;
   history: { kind: string; label: string; when: string }[];
@@ -19,7 +19,7 @@ export function FeedPlanPanel({ batchId, view, canEdit, today }: { batchId: stri
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [open, setOpen] = useState<'schedule' | 'hold' | 'resume' | null>(null);
-  const [sch, setSch] = useState({ meals: view.meals, rationPct: String(view.rationPct), effectiveFrom: today, note: '' });
+  const [sch, setSch] = useState({ meals: view.meals, rationPct: String(view.rationPct), amSharePct: String(view.amSharePct), effectiveFrom: today, note: '' });
   const [hold, setHold] = useState({ levelPct: '0', reason: 'MEDICATION' as FeedReason, startedOn: today, note: '' });
   const [res, setRes] = useState({ resumedOn: today, ramp: 'STANDARD' as 'NONE' | 'STANDARD' });
 
@@ -35,7 +35,7 @@ export function FeedPlanPanel({ batchId, view, canEdit, today }: { batchId: stri
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
           <h2 className="font-semibold text-slate-900">Feeding plan</h2>
-          <p className="text-xs text-slate-500">Schedule: <strong>{MEALS_LABEL[view.meals] ?? view.meals}</strong> · ration {view.rationPct}% of plan</p>
+          <p className="text-xs text-slate-500">Schedule: <strong>{MEALS_LABEL[view.meals] ?? view.meals}</strong>{view.meals === 'BOTH' ? ` (day ${Math.round(view.amSharePct)}% / evening ${Math.round(100 - view.amSharePct)}%)` : ''} · ration {view.rationPct}% of target</p>
         </div>
         {canEdit && (
           <div className="flex gap-2 flex-wrap">
@@ -57,8 +57,9 @@ export function FeedPlanPanel({ batchId, view, canEdit, today }: { batchId: stri
       {!view.hold && view.rampNote && <div className="mt-3 rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">{view.rampNote}</div>}
 
       {open === 'schedule' && (
-        <form className="mt-3 grid grid-cols-2 md:grid-cols-4 gap-3 items-end" onSubmit={e => { e.preventDefault(); go(() => setFeedSchedule({ batchId, meals: sch.meals, rationPct: Number(sch.rationPct), effectiveFrom: sch.effectiveFrom, note: sch.note || undefined })); }}>
-          <div><label className="label">Meals fed</label><select className="input" value={sch.meals} onChange={e => setSch({ ...sch, meals: e.target.value })}><option value="BOTH">Both (AM + PM)</option><option value="AM_ONLY">AM only</option><option value="PM_ONLY">PM only</option></select></div>
+        <form className="mt-3 grid grid-cols-2 md:grid-cols-4 gap-3 items-end" onSubmit={e => { e.preventDefault(); go(() => setFeedSchedule({ batchId, meals: sch.meals, rationPct: Number(sch.rationPct), amSharePct: sch.meals === 'BOTH' ? Number(sch.amSharePct) : undefined, effectiveFrom: sch.effectiveFrom, note: sch.note || undefined })); }}>
+          <div><label className="label">Shifts that feed</label><select className="input" value={sch.meals} onChange={e => setSch({ ...sch, meals: e.target.value })}><option value="BOTH">Day and evening</option><option value="AM_ONLY">Day shift only</option><option value="PM_ONLY">Evening shift only</option></select></div>
+          {sch.meals === 'BOTH' && <div><label className="label">Day shift share %</label><input type="number" min="5" max="95" className="input" value={sch.amSharePct} onChange={e => setSch({ ...sch, amSharePct: e.target.value })} /></div>}
           <div><label className="label">Ration % of plan</label><input type="number" min="10" max="150" className="input" value={sch.rationPct} onChange={e => setSch({ ...sch, rationPct: e.target.value })} /></div>
           <div><label className="label">From</label><DatePicker value={sch.effectiveFrom} max={today} className="input" onChange={(v) => setSch({ ...sch, effectiveFrom: v })} /></div>
           <div><label className="label">Note</label><input className="input" value={sch.note} onChange={e => setSch({ ...sch, note: e.target.value })} /></div>

@@ -16,6 +16,7 @@ export function NewBatchClient({ ponds, feedProducts }: { ponds: PondOpt[], feed
     stockingDate: todayLagos(),
     fingerlingsStocked: '800',
     avgStartWeightG: '60',
+    stage: 'AUTO',
     feedProductId: feedProducts[0]?.id ?? '',
   });
   const [msg, setMsg] = useState<string | null>(null);
@@ -42,6 +43,7 @@ export function NewBatchClient({ ponds, feedProducts }: { ponds: PondOpt[], feed
       stockingDate: form.stockingDate,
       fingerlingsStocked: Number(form.fingerlingsStocked),
       avgStartWeightG: Number(form.avgStartWeightG),
+      stage: form.stage === 'AUTO' ? undefined : (form.stage as 'NURSERY' | 'GROW_OUT'),
       feedProductId: form.feedProductId,
       forceOverrideResting: forceOverride,
     });
@@ -72,7 +74,16 @@ export function NewBatchClient({ ponds, feedProducts }: { ponds: PondOpt[], feed
       <div><label className="label">Stocking date</label><DatePicker value={form.stockingDate} className="input" required onChange={(v) => setForm({ ...form, stockingDate: v })} /></div>
       <div><label className="label">Fingerlings stocked</label><input type="number" value={form.fingerlingsStocked} onChange={e => setForm({ ...form, fingerlingsStocked: e.target.value })} className="input" required min={1} /></div>
       <div><label className="label">Average start weight (g)</label><input type="number" step="0.1" value={form.avgStartWeightG} onChange={e => setForm({ ...form, avgStartWeightG: e.target.value })} className="input" required /></div>
-      
+      <div>
+        <label className="label">Stage</label>
+        <select value={form.stage} onChange={e => setForm({ ...form, stage: e.target.value })} className="input">
+          <option value="AUTO">Automatic (nursery if under 25 g)</option>
+          <option value="NURSERY">Nursery (fry / fingerlings)</option>
+          <option value="GROW_OUT">Grow-out</option>
+        </select>
+        <p className="text-xs text-slate-500 mt-1">Nursery ponds are fed by the small-fish band, weighed weekly in bulk, and compared to nursery FCR benchmarks.</p>
+      </div>
+
       <div>
         <label className="label">Feed Product</label>
         <select value={form.feedProductId} onChange={e => setForm({ ...form, feedProductId: e.target.value })} className="input" required>

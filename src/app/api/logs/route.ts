@@ -15,6 +15,7 @@ const schema = z.object({
   tanMgL: z.number().nonnegative().max(100).optional(),
   doMgL: z.number().nonnegative().max(30).optional(),
   flowHp: z.number().nonnegative().optional(),
+  waterTempC: z.number().min(5).max(42).optional(),
   deaths: z.number().int().nonnegative().max(50000).default(0),
   notes: z.string().max(500).optional(),
   feedReason: z.enum(FEED_REASONS).optional(),

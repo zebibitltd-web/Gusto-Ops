@@ -98,6 +98,9 @@ export async function transferFish(input: unknown): Promise<ActionResult<{ newBa
           stockingDate: transferDate,
           fingerlingsStocked: p.data.fishCount,
           avgStartWeightG: p.data.avgWeightG,
+          // The branched batch starts from the weight it was moved at, so growth and FCR are measured from the transfer.
+          stage: p.data.avgWeightG >= 25 ? 'GROW_OUT' : source.stage,
+          targetWeightG: p.data.avgWeightG >= 25 && source.stage === 'NURSERY' ? null : source.targetWeightG,
           feedBrand: source.feedBrand,
           proteinPct: source.proteinPct,
           feedProductId: source.feedProductId,

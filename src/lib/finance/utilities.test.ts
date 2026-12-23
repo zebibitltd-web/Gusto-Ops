@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computeFixedBills, allocateShares, activeOn, rateInForce, isValidMonth, type BillRate } from './utilities';
+import { computeFixedBills, allocateShares, activeOn, rateInForce, isValidMonth, monthRange, type BillRate } from './utilities';
 
 const D = (s: string) => new Date(`${s}T00:00:00Z`);
 const rate = (id: string, pondId: string, type: string, amount: number, from: string, created = '2026-01-01T00:00:00Z'): BillRate =>
@@ -116,5 +116,17 @@ describe('activeOn / isValidMonth', () => {
     expect(isValidMonth('2026-12')).toBe(true);
     expect(isValidMonth('2026-13')).toBe(false);
     expect(isValidMonth('26-12')).toBe(false);
+  });
+});
+
+describe('monthRange', () => {
+  it('lists months inclusively across a year boundary', () => {
+    expect(monthRange('2026-10', '2027-01')).toEqual(['2026-10', '2026-11', '2026-12', '2027-01']);
+    expect(monthRange('2026-12', '2026-12')).toEqual(['2026-12']);
+  });
+  it('returns nothing for bad or reversed input and caps the length', () => {
+    expect(monthRange('2026-12', '2026-01')).toEqual([]);
+    expect(monthRange('x', '2026-01')).toEqual([]);
+    expect(monthRange('2010-01', '2026-12')).toHaveLength(36);
   });
 });

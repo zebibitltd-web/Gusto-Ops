@@ -91,3 +91,16 @@ export function activeOn<T extends { stockingDate: Date; closedAt: Date | null }
   const d = utcDay(day);
   return batches.filter(b => utcDay(b.stockingDate) <= d && (!b.closedAt || utcDay(b.closedAt) >= d));
 }
+
+/** Inclusive list of 'YYYY-MM' from `from` to `to` (capped so a bad date cannot create hundreds of months). */
+export function monthRange(from: string, to: string, cap = 36): string[] {
+  if (!isValidMonth(from) || !isValidMonth(to) || from > to) return [];
+  const out: string[] = [];
+  let [y, m] = from.split('-').map(Number);
+  const [ty, tm] = to.split('-').map(Number);
+  while ((y < ty || (y === ty && m <= tm)) && out.length < cap) {
+    out.push(`${y}-${String(m).padStart(2, '0')}`);
+    m++; if (m > 12) { m = 1; y++; }
+  }
+  return out;
+}

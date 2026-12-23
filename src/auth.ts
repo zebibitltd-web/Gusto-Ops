@@ -3,7 +3,7 @@ import Credentials from 'next-auth/providers/credentials';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/prisma';
 import { rateLimit } from '@/lib/rate-limit';
-import { authConfig } from './auth.config';
+import { authConfig, applyIdleLimit } from './auth.config';
 import { formatPhone } from '@/lib/utils/phone';
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
@@ -58,11 +58,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.siteId = (params.user as any).siteId;
         token.mustChangePin = (params.user as any).mustChangePin;
         token.sessionVersion = (params.user as any).sessionVersion ?? 0;
+        token.lastActive = Date.now();
         return token;
       }
 
-      // Subsequent requests
+      // Subsequent requests: managers/owners expire after 12 h idle (farm hands keep the 7-day session)
       if (token?.id) {
+        token = applyIdleLimit(token);
+        if (!token) return null;
         try {
           const dbUser = await prisma.user.findUnique({ 
             where: { id: token.id as string },

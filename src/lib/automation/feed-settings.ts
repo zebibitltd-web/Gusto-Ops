@@ -1,0 +1,65 @@
+/**
+ * Farm-level feeding and performance settings (operational flexibility on top of the FAO references).
+ * Stored as JSON in the Config table under FEED_SETTINGS_KEY; every field is optional and clamped.
+ */
+import { parseScenarios } from './performance';
+
+export const FEED_SETTINGS_KEY = 'feed.settings';
+
+export interface FeedSettings {
+  /** Share of the FAO satiation ration used as the operational daily target (0.3 to 1.2). */
+  rationFactor: number;
+  /** Fed below this share of the target counts as reduced (and asks for a reason). */
+  shortfallTolerance: number;
+  /** Water temperature assumed when none has been logged recently. */
+  defaultTempC: number;
+  fcrTargetGrowout: number;
+  fcrTargetNursery: number;
+  /** FCR above target x this is shown as HIGH. */
+  fcrAlertMultiplier: number;
+  /** FCR scenarios shown in projections. */
+  fcrScenarios: number[];
+  targetWeightGrowoutG: number;
+  targetWeightNurseryG: number;
+  /** A weight older than this many days is treated as stale and estimated forward. */
+  staleWeightDays: number;
+}
+
+export const DEFAULT_FEED_SETTINGS: FeedSettings = {
+  rationFactor: 0.75,
+  shortfallTolerance: 0.75,
+  defaultTempC: 28,
+  fcrTargetGrowout: 1.3,
+  fcrTargetNursery: 1.1,
+  fcrAlertMultiplier: 1.25,
+  fcrScenarios: [1.2, 1.4, 1.6],
+  targetWeightGrowoutG: 960,
+  targetWeightNurseryG: 15,
+  staleWeightDays: 3,
+};
+
+const clamp = (n: unknown, lo: number, hi: number, d: number) => {
+  const x = typeof n === 'number' ? n : Number(n);
+  return Number.isFinite(x) ? Math.min(Math.max(x, lo), hi) : d;
+};
+
+export function normalizeFeedSettings(raw: unknown): FeedSettings {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const d = DEFAULT_FEED_SETTINGS;
+  return {
+    rationFactor: clamp(r.rationFactor, 0.3, 1.2, d.rationFactor),
+    shortfallTolerance: clamp(r.shortfallTolerance, 0.3, 1, d.shortfallTolerance),
+    defaultTempC: clamp(r.defaultTempC, 16, 34, d.defaultTempC),
+    fcrTargetGrowout: clamp(r.fcrTargetGrowout, 0.8, 3, d.fcrTargetGrowout),
+    fcrTargetNursery: clamp(r.fcrTargetNursery, 0.6, 3, d.fcrTargetNursery),
+    fcrAlertMultiplier: clamp(r.fcrAlertMultiplier, 1.05, 2, d.fcrAlertMultiplier),
+    fcrScenarios: parseScenarios(r.fcrScenarios as string | number[] | undefined, d.fcrScenarios),
+    targetWeightGrowoutG: clamp(r.targetWeightGrowoutG, 100, 3000, d.targetWeightGrowoutG),
+    targetWeightNurseryG: clamp(r.targetWeightNurseryG, 3, 100, d.targetWeightNurseryG),
+    staleWeightDays: clamp(r.staleWeightDays, 1, 21, d.staleWeightDays),
+  };
+}
+
+export function fcrTargetFor(stage: string, s: FeedSettings): number {
+  return stage === 'NURSERY' ? s.fcrTargetNursery : s.fcrTargetGrowout;
+}

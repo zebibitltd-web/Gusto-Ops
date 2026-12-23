@@ -57,3 +57,12 @@ export async function checkProlongedHolds(today: Date) {
   }
   return raised;
 }
+
+/** Missed-log alerts older than `days` are history, not action items: close them so real alerts stay visible. */
+export async function expireStaleMissedLogAlerts(days = 3): Promise<number> {
+  const r = await prisma.alert.updateMany({
+    where: { type: 'MISSED_LOG', acknowledgedAt: null, createdAt: { lt: new Date(Date.now() - days * DAY) } },
+    data: { acknowledgedAt: new Date() },
+  });
+  return r.count;
+}

@@ -41,10 +41,12 @@ export async function generateBatchTasks(batchId: string) {
   const batch = await prisma.batch.findUnique({ where: { id: batchId }, include: { pond: true } });
   if (!batch) return 0;
 
-  // DYNAMIC SCHEDULE: Weigh every 14 days until the target cycle day
+  // DYNAMIC SCHEDULE: grow-out batches are weighed every 14 days; nursery fish grow fast, so weekly (bulk weigh).
+  const nursery = batch.stage === 'NURSERY';
+  const step = nursery ? 7 : 14;
   const weighDays = [];
-  const target = batch.targetCycleDays || 133;
-  for (let day = 14; day <= target; day += 14) {
+  const target = batch.targetCycleDays || (nursery ? 42 : 133);
+  for (let day = step; day <= target; day += step) {
     weighDays.push(day);
   }
 
@@ -60,7 +62,8 @@ export async function generateBatchTasks(batchId: string) {
     await prisma.task.create({
       data: {
         siteId: batch.pond.siteId, pondId: batch.pondId, batchId,
-        title: `Weigh 20 fish — Day ${day}`, description: 'Sample 20 fish.',
+        title: nursery ? `Weigh 50 fish (bulk) — Day ${day}` : `Weigh 20 fish — Day ${day}`,
+        description: nursery ? 'Weigh at least 50 fish together; record the count and the total weight (bulk weigh), and re-count survivors.' : 'Sample 20 fish.',
         type: 'WEIGH', dueAt, status: isPast ? 'OVERDUE' : 'PENDING',
       },
     });

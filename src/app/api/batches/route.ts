@@ -13,6 +13,9 @@ const schema = z.object({
   feedProductId: z.string(),
   parentBatchId: z.string().optional(),
   forceOverrideResting: z.boolean().optional(), // ADDED: Allows override
+  stage: z.enum(['NURSERY', 'GROW_OUT']).optional(),
+  targetWeightG: z.number().positive().max(5000).optional(),
+  targetCycleDays: z.number().int().min(7).max(400).optional(),
 });
 
 export async function POST(req: Request) {

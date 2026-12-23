@@ -71,6 +71,25 @@ export function ProjectionCard({ projection }: { projection: Projection }) {
                 )}
               </dl>
             )}
+            {feed && feed.scenarios.length > 0 && (
+              <div className="mt-4 pt-4 border-t border-slate-200">
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">Feed scenarios (FCR)</h3>
+                <table className="w-full text-sm">
+                  <thead><tr className="text-xs text-slate-500 text-left"><th className="font-medium">FCR</th><th className="font-medium text-right">Feed</th><th className="font-medium text-right">Feed cost</th><th className="font-medium text-right">Per kg fish</th></tr></thead>
+                  <tbody>
+                    {feed.scenarios.map(sc => (
+                      <tr key={sc.fcr}>
+                        <td className="font-semibold text-slate-900">{sc.fcr.toFixed(2)}</td>
+                        <td className="text-right text-slate-900">{sc.kgRequired.toLocaleString()} kg</td>
+                        <td className="text-right text-slate-900">{sc.feedCost != null ? `₦${sc.feedCost.toLocaleString()}` : '—'}</td>
+                        <td className="text-right text-slate-900">{sc.costPerKg != null ? `₦${sc.costPerKg.toLocaleString()}` : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p className="text-xs text-slate-500 mt-1">Scenarios and target FCR are set in Admin &gt; Feeding settings. Point estimate uses {harvest.fcrBasis === 'MEASURED' ? 'the measured FCR' : `the farm target (${harvest.fcrTarget.toFixed(2)})`}.</p>
+              </div>
+            )}
             {finance && (
               <dl className="text-sm space-y-1.5 mt-4 pt-4 border-t border-slate-200">
                 <div className="flex justify-between"><dt className="text-slate-600">Cost so far</dt><dd className="text-slate-900">₦{(finance.totalCostSoFar ?? 0).toLocaleString()}</dd></div>

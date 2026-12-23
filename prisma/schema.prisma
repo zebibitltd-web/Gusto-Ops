@@ -185,6 +185,12 @@ model Batch {
   isTest    Boolean  @default(false)
   feedSchedules FeedSchedule[]
   feedHolds     FeedHold[]
+  /// NURSERY (fry/fingerlings, bulk weighing, FAO 1-25 g bands) | GROW_OUT
+  stage         String   @default("GROW_OUT")
+  /// Target harvest/graduation weight; null = farm default for the stage.
+  targetWeightG Float?
+  /// Per-batch override of the farm ration factor (share of the FAO ration).
+  rationFactor  Float?
 }
 
 model BatchOnboarding {
@@ -719,6 +725,7 @@ enum AlertType {
   LOW_FEED_STOCK
   HARVEST_PRICE_DEVIATION
   FEED_HOLD_PROLONGED
+  TEMP_OUT_OF_RANGE
 }
 
 enum Severity {
@@ -1001,6 +1008,8 @@ model FeedSchedule {
   meals         String
   /// Daily ration as % of the plan (default 100)
   rationPct     Float    @default(100)
+  /// Day-shift share of the daily ration when both shifts feed (null = default 40%).
+  amSharePct    Float?
   note          String?
   createdById   String
   createdAt     DateTime @default(now())

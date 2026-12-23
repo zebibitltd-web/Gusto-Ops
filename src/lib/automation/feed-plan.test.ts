@@ -1,16 +1,17 @@
 import { describe, it, expect } from 'vitest';
-import { scheduleInForce, holdState, mealPlan, dailyPlan, classifyFeed, resolveReason, requiredMeals, parseRamp, type ScheduleRow, type HoldRow } from './feed-plan';
-import { plannedFeedForDay } from './feed';
+import { scheduleInForce, holdState, mealPlan, dailyPlan, classifyFeed, resolveReason, requiredMeals, parseRamp, splitFor, type ScheduleRow, type HoldRow } from './feed-plan';
+
+const ration = { targetDailyKg: 10, referenceDailyKg: 14 };
 
 const D = (s: string) => new Date(`${s}T00:00:00Z`);
-const sched = (from: string, meals: string, ration = 100, created = '2026-01-01T00:00:00Z'): ScheduleRow =>
-  ({ effectiveFrom: D(from), meals, rationPct: ration, createdAt: new Date(created) });
+const sched = (from: string, meals: string, rationPct = 100, created = '2026-01-01T00:00:00Z', amSharePct: number | null = null): ScheduleRow =>
+  ({ effectiveFrom: D(from), meals, rationPct, amSharePct, createdAt: new Date(created) });
 const hold = (start: string, end: string | null, level = 0, ramp: string | null = null, reason = 'MEDICATION'): HoldRow =>
   ({ startedOn: D(start), endedOn: end ? D(end) : null, levelPct: level, reason, rampPcts: ramp });
 
 describe('scheduleInForce', () => {
   it('defaults to both meals at 100%', () => {
-    expect(scheduleInForce([], D('2026-12-10'))).toEqual({ meals: 'BOTH', rationPct: 100 });
+    expect(scheduleInForce([], D('2026-12-10'))).toEqual({ meals: 'BOTH', rationPct: 100, amSharePct: 40 });
   });
   it('is effective-dated: past days keep the old schedule', () => {
     const rows = [sched('2026-11-01', 'BOTH'), sched('2026-12-05', 'AM_ONLY')];
@@ -24,30 +25,41 @@ describe('scheduleInForce', () => {
 });
 
 describe('mealPlan', () => {
-  const day = 90;
-  const total = plannedFeedForDay(day).totalKg;
-  it('splits 40/60 when both meals are fed', () => {
-    const am = mealPlan({ dayNumber: day, date: D('2026-12-10'), meal: 'AM', schedules: [], holds: [] });
-    const pm = mealPlan({ dayNumber: day, date: D('2026-12-10'), meal: 'PM', schedules: [], holds: [] });
-    expect(am.planKg + pm.planKg).toBeCloseTo(total, 1);
+  const date = D('2026-12-10');
+  it('splits 40/60 by default when both shifts feed, and the shares add up to the daily target', () => {
+    const am = mealPlan({ date, meal: 'AM', schedules: [], holds: [], ration });
+    const pm = mealPlan({ date, meal: 'PM', schedules: [], holds: [], ration });
+    expect(am.planKg).toBe(4);
+    expect(pm.planKg).toBe(6);
+    expect(am.planKg + pm.planKg).toBe(ration.targetDailyKg);
     expect(am.scheduled && pm.scheduled).toBe(true);
   });
-  it('AM-only puts the whole ration in AM and nothing is scheduled for PM', () => {
-    const s = [sched('2026-12-01', 'AM_ONLY')];
-    const am = mealPlan({ dayNumber: day, date: D('2026-12-10'), meal: 'AM', schedules: s, holds: [] });
-    const pm = mealPlan({ dayNumber: day, date: D('2026-12-10'), meal: 'PM', schedules: s, holds: [] });
-    expect(am.planKg).toBeCloseTo(total, 1);
-    expect(pm.scheduled).toBe(false);
-    expect(pm.planKg).toBe(0);
+  it('the day/evening split is configurable per batch', () => {
+    const s = [sched('2026-12-01', 'BOTH', 100, '2026-01-01T00:00:00Z', 70)];
+    expect(mealPlan({ date, meal: 'AM', schedules: s, holds: [], ration }).planKg).toBe(7);
+    expect(mealPlan({ date, meal: 'PM', schedules: s, holds: [], ration }).planKg).toBe(3);
+    expect(splitFor('BOTH', 'AM', 50)).toBe(0.5);
   });
-  it('ration % scales the plan', () => {
-    const am = mealPlan({ dayNumber: day, date: D('2026-12-10'), meal: 'AM', schedules: [sched('2026-12-01', 'AM_ONLY', 80)], holds: [] });
-    expect(am.planKg).toBeCloseTo(total * 0.8, 1);
+  it('a one-shift schedule puts the whole ration in that shift; the other is not scheduled', () => {
+    const am = [sched('2026-12-01', 'AM_ONLY')];
+    expect(mealPlan({ date, meal: 'AM', schedules: am, holds: [], ration }).planKg).toBe(10);
+    expect(mealPlan({ date, meal: 'PM', schedules: am, holds: [], ration }).scheduled).toBe(false);
+    const pm = [sched('2026-12-01', 'PM_ONLY')];
+    expect(mealPlan({ date, meal: 'PM', schedules: pm, holds: [], ration }).planKg).toBe(10);
+  });
+  it('ration % scales the plan and the FAO reference share, not the reference itself', () => {
+    const m = mealPlan({ date, meal: 'AM', schedules: [sched('2026-12-01', 'AM_ONLY', 80)], holds: [], ration });
+    expect(m.planKg).toBe(8);
+    expect(m.referenceKg).toBe(11.2);
   });
   it('a withheld hold zeroes the target but keeps the plan', () => {
-    const m = mealPlan({ dayNumber: day, date: D('2026-12-10'), meal: 'AM', schedules: [], holds: [hold('2026-12-09', null)] });
+    const m = mealPlan({ date, meal: 'AM', schedules: [], holds: [hold('2026-12-09', null)], ration });
     expect(m.targetKg).toBe(0);
     expect(m.planKg).toBeGreaterThan(0);
+  });
+  it('scales with the batch: the same schedule on a bigger ration gives a bigger plan', () => {
+    const big = mealPlan({ date, meal: 'AM', schedules: [], holds: [], ration: { targetDailyKg: 100, referenceDailyKg: 140 } });
+    expect(big.planKg).toBe(40);
   });
 });
 
@@ -79,6 +91,8 @@ describe('classifyFeed / resolveReason', () => {
     expect(classifyFeed({ actualKg: 0, planKg: 5 })).toBe('WITHHELD');
     expect(classifyFeed({ actualKg: 2, planKg: 5 })).toBe('REDUCED');
     expect(classifyFeed({ actualKg: 4.6, planKg: 5 })).toBe('NORMAL');
+    expect(classifyFeed({ actualKg: 3.9, planKg: 5 })).toBe('NORMAL');      // 78% is within the default 75% tolerance
+    expect(classifyFeed({ actualKg: 3.9, planKg: 5, tolerance: 0.9 })).toBe('REDUCED'); // stricter farm setting
   });
   it('an unscheduled meal is never a shortfall', () => {
     expect(classifyFeed({ actualKg: 0, planKg: 0 })).toBe('NORMAL');
@@ -103,9 +117,10 @@ describe('misc', () => {
     expect(parseRamp('50, 75,x,150')).toEqual([50, 75]);
     expect(parseRamp(null)).toEqual([]);
   });
-  it('dailyPlan sums scheduled meals', () => {
-    const p = dailyPlan({ dayNumber: 90, date: D('2026-12-10'), schedules: [sched('2026-12-01', 'PM_ONLY')], holds: [] });
+  it('dailyPlan sums scheduled shifts', () => {
+    const p = dailyPlan({ date: D('2026-12-10'), schedules: [sched('2026-12-01', 'PM_ONLY')], holds: [], ration });
     expect(p.am.planKg).toBe(0);
-    expect(p.planKg).toBeCloseTo(plannedFeedForDay(90).totalKg, 1);
+    expect(p.planKg).toBe(10);
+    expect(p.referenceKg).toBe(14);
   });
 });

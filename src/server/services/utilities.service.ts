@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import type { Prisma } from '@prisma/client';
-import { computeFixedBills, allocateShares, activeOn, monthBounds, FIXED_TYPES } from '@/lib/finance/utilities';
+import { computeFixedBills, allocateShares, activeOn, monthBounds, monthRange, FIXED_TYPES } from '@/lib/finance/utilities';
 
 export const SHARED_TYPES = ['DIESEL', 'WATER', 'LABOR', 'DEPRECIATION'] as const;
 /** Diesel is an emergency expense: split equally per active pond. Others follow biomass. */
@@ -20,14 +20,15 @@ function overlap(month: string) {
 export async function previewFixedBills(siteIds: string[], month: string, today = new Date()) {
   const batches = await prisma.batch.findMany({
     where: { pond: { siteId: { in: siteIds } }, isTest: false, ...overlap(month) },
-    select: { id: true, pondId: true, stockingDate: true, closedAt: true, pond: { select: { code: true } } },
+    select: { id: true, pondId: true, stockingDate: true, closedAt: true, pond: { select: { code: true, site: { select: { code: true } } } } },
   });
   const rates = await prisma.pondRate.findMany({
     where: { pondId: { in: [...new Set(batches.map(b => b.pondId))] }, isTest: false },
     select: { id: true, pondId: true, type: true, amount: true, effectiveFrom: true, createdAt: true },
   });
   const computed = computeFixedBills({ month, today, batches, rates });
-  const code = new Map(batches.map(b => [b.pondId, b.pond.code]));
+  // Pond codes repeat across sites, so labels carry the site.
+  const code = new Map(batches.map(b => [b.pondId, `${b.pond.site.code} · ${b.pond.code}`]));
   const missing = [...new Map(computed.missing.map(m => [`${m.pondId}|${m.type}`, { pond: code.get(m.pondId) ?? m.pondId, type: m.type }])).values()]
     .sort((a, b) => a.pond.localeCompare(b.pond));
   return { batches, computed, missing };
@@ -138,4 +139,39 @@ export async function refreshAllBills(today: Date) {
   }
   await prisma.auditLog.create({ data: { entity: 'PondBill', entityId: 'nightly', action: 'nightly_refresh', userId: null, afterJson: summary as any } });
   return summary;
+}
+
+export interface BackfillRow { month: string; expectedTotal: number; billedTotal: number; missingRates: number }
+
+/** Read-only: for every month from the first stocking to now, what rent/power should be billed vs what is. */
+export async function previewBackfill(siteIds: string[], today = new Date()): Promise<BackfillRow[]> {
+  const first = await prisma.batch.findFirst({
+    where: { pond: { siteId: { in: siteIds } }, isTest: false }, orderBy: { stockingDate: 'asc' }, select: { stockingDate: true },
+  });
+  if (!first) return [];
+  const months = monthRange(first.stockingDate.toISOString().slice(0, 7), today.toISOString().slice(0, 7));
+  const rows: BackfillRow[] = [];
+  for (const month of months) {
+    const [pv, billed] = await Promise.all([
+      previewFixedBills(siteIds, month, today),
+      prisma.pondBill.aggregate({ where: { month, type: { in: [...FIXED_TYPES] }, pond: { siteId: { in: siteIds } } }, _sum: { amount: true } }),
+    ]);
+    rows.push({
+      month, expectedTotal: Math.round(pv.computed.bills.reduce((a, b) => a + b.amount, 0) * 100) / 100,
+      billedTotal: Math.round((billed._sum.amount ?? 0) * 100) / 100, missingRates: pv.missing.length,
+    });
+  }
+  return rows;
+}
+
+/** Create or refresh rent/power bills for every month that needs it. Paid bills are never changed. */
+export async function backfillFixedBills(siteIds: string[], today = new Date()) {
+  const rows = await previewBackfill(siteIds, today);
+  const todo = rows.filter(r => Math.abs(r.expectedTotal - r.billedTotal) > 0.005);
+  const results: { month: string; created: number; updated: number; skippedPaid: number; removed: number }[] = [];
+  for (const r of todo) {
+    const x = await refreshFixedBills(siteIds, r.month);
+    results.push({ month: r.month, created: x.created, updated: x.updated, skippedPaid: x.skippedPaid, removed: x.removed });
+  }
+  return { months: todo.length, results };
 }

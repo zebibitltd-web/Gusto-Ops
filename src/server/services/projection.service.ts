@@ -1,6 +1,8 @@
 import { prisma } from '@/lib/prisma';
 import { daysBetween } from '@/lib/utils/date';
-import { DEFAULT_PHASES } from '@/lib/automation/feed';
+import { fcrTargetFor } from '@/lib/automation/feed-settings';
+import { getFeedSettings } from './feed-settings.service';
+import { getBatchPerformance } from './performance.service';
 import { computeSurvivors } from '@/lib/automation/survivors';
 import { getBatchCost } from './cost.service';
 import { holdState, REASON_LABEL, type FeedReason } from '@/lib/automation/feed-plan';
@@ -20,10 +22,14 @@ export interface Projection {
     targetWeightG: number; projectedDate: Date; daysFromNow: number;
     weightAtHarvest: Range3; finalSurvivalPct: Range3; finalFcr: Range3;
     finalBiomassKg: Range3; onTrackVsPlan: number;
+    /** FCR assumed for the point estimate and where it came from. */
+    fcrBasis: 'MEASURED' | 'TARGET'; fcrTarget: number;
   } | null;
   feed: {
     kgRequiredToHarvest: Range3; daysOfStockRemaining: number | null;
     reorderBy: Date | null; currentStockKg: number | null;
+    /** Feed needed to harvest at each configured FCR scenario (Admin > Feeding settings). */
+    scenarios: { fcr: number; kgRequired: number; feedCost: number | null; costPerKg: number | null }[];
   } | null;
   finance: {
     projectedTotalCost: number | null; projectedCostPerKg: number | null;
@@ -35,11 +41,10 @@ export interface Projection {
 
 interface CheckPoint { day: number; weight: number; }
 
-function targetWeightForDay(day: number): number {
-  const p = DEFAULT_PHASES.find(p => day >= p.startDay && day <= p.endDay)
-    ?? DEFAULT_PHASES[DEFAULT_PHASES.length - 1];
-  const t = Math.max(0, Math.min(1, (day - p.startDay) / Math.max(p.endDay - p.startDay, 1)));
-  return p.startWeightG + t * (p.endWeightG - p.startWeightG);
+/** Straight-line plan from start weight to target over the batch's planned cycle (no hard-coded curve). */
+function planWeightForDay(day: number, startG: number, targetG: number, cycleDays: number): number {
+  const t = Math.max(0, Math.min(1, (day - 1) / Math.max(cycleDays - 1, 1)));
+  return startG + t * (targetG - startG);
 }
 
 function fitSgrModel(points: CheckPoint[]): ((w: number) => number) | null {
@@ -72,7 +77,7 @@ function projectHarvestDay(startDay: number, startWeight: number, targetWeight: 
   return w >= targetWeight ? startDay + maxDays : null;
 }
 
-export async function getProjection(batchId: string, targetWeightG = 959): Promise<Projection> {
+export async function getProjection(batchId: string, targetWeightOverrideG?: number): Promise<Projection> {
   const batch = await prisma.batch.findUnique({
     where: { id: batchId },
     include: {
@@ -85,10 +90,14 @@ export async function getProjection(batchId: string, targetWeightG = 959): Promi
     },
   });
   if (!batch) throw new Error('Batch not found');
+  const farmId = (await prisma.pond.findUnique({ where: { id: batch.pondId }, select: { site: { select: { farmId: true } } } }))!.site.farmId;
+  const settings = await getFeedSettings(farmId);
+  const perf = await getBatchPerformance(batchId);
+  const fcrTarget = fcrTargetFor(batch.stage, settings);
+  const targetWeightG = targetWeightOverrideG ?? batch.targetWeightG
+    ?? (batch.stage === 'NURSERY' ? settings.targetWeightNurseryG : settings.targetWeightGrowoutG);
 
   const currentDay = Math.max(1, daysBetween(batch.stockingDate, new Date()) + 1);
-  const priorFeedKg = batch.inputReceipts.reduce((a, r) => a + r.quantity, 0)
-    || batch.onboarding?.priorFeedKg || 0;
 
   const points: CheckPoint[] = [];
   if (batch.onboarding) points.push({ day: batch.onboarding.actualDayNumber, weight: batch.onboarding.actualMeanWeightG });
@@ -117,11 +126,8 @@ export async function getProjection(batchId: string, targetWeightG = 959): Promi
   const recentDays = Math.max(new Set(recentLogs.map(l => l.date.toISOString().slice(0, 10))).size, 1);
   const recentMortalityRate = currentSurvivors > 0 ? recentDeaths / recentDays / currentSurvivors : 0;
 
-  const initialBiomassKg = (batch.fingerlingsStocked * batch.avgStartWeightG) / 1000;
-  const systemFeedKg = batch.logs.reduce((a, l) => a + (l.feedActualKg ?? 0), 0);
-  const currentFeedKg = priorFeedKg + systemFeedKg;
-  const currentGainKg = currentBiomassKg - initialBiomassKg;
-  const currentFcr = currentGainKg > 0 ? currentFeedKg / currentGainKg : null;
+  const measuredFcr = perf?.sinceBaseline && perf.sinceBaseline.quality === 'OK' ? perf.sinceBaseline.fcr : null;
+  const currentFcr = measuredFcr;
 
   const lastCheckRecent = daysSinceLastCheck <= 10;
   const hasSpike = batch.logs.some(l => l.date >= new Date(Date.now() - 7 * 86_400_000)
@@ -154,7 +160,7 @@ export async function getProjection(batchId: string, targetWeightG = 959): Promi
   if (confidence === 'INSUFFICIENT') warnings.push('Need at least 2 growth checks to project reliably.');
   if (daysSinceLastCheck > 14 && uniquePoints.length >= 2) warnings.push(`Last growth check ${daysSinceLastCheck}d ago — weigh again.`);
   if (hasSpike) warnings.push('Mortality spike in last 7 days — confidence downgraded.');
-  if (currentFcr && currentFcr > 1.5) warnings.push(`Current FCR ${currentFcr.toFixed(2)} is above plan target 1.20.`);
+  if (currentFcr && currentFcr > fcrTarget * settings.fcrAlertMultiplier) warnings.push(`Measured FCR ${currentFcr.toFixed(2)} is above the farm target ${fcrTarget.toFixed(2)}.`);
 
   let predictSgr: ((w: number) => number) | null = fitSgrModel(uniquePoints);
   if (!predictSgr && uniquePoints.length >= 2) {
@@ -176,7 +182,7 @@ export async function getProjection(batchId: string, targetWeightG = 959): Promi
       for (let d = 0; d < daysFromNow; d++) surv = surv * (1 - recentMortalityRate);
       const projectedHarvestWeightG = Math.max(targetWeightG, currentWeightG);
       const finalBiomassKg = (surv * projectedHarvestWeightG) / 1000;
-      const fcrBase = Math.max(1.15, currentFcr ?? 1.20);
+      const fcrBase = currentFcr && currentFcr >= 0.8 ? currentFcr : fcrTarget;
       const survivalPct = (surv / batch.fingerlingsStocked) * 100;
 
       harvest = {
@@ -203,7 +209,8 @@ export async function getProjection(batchId: string, targetWeightG = 959): Promi
           low: Math.round(finalBiomassKg * (1 - rangeFactor) * 10) / 10,
           high: Math.round(finalBiomassKg * (1 + rangeFactor) * 10) / 10,
         },
-        onTrackVsPlan: Math.round(currentWeightG - targetWeightForDay(currentDay)),
+        onTrackVsPlan: Math.round(currentWeightG - planWeightForDay(currentDay, batch.avgStartWeightG, targetWeightG, batch.targetCycleDays)),
+        fcrBasis: currentFcr && currentFcr >= 0.8 ? 'MEASURED' : 'TARGET', fcrTarget,
       };
     }
   }
@@ -247,6 +254,12 @@ export async function getProjection(batchId: string, targetWeightG = 959): Promi
         high: Math.round(gainNeeded * harvest.finalFcr.high),
       },
       daysOfStockRemaining, reorderBy, currentStockKg,
+      scenarios: settings.fcrScenarios.map(f => {
+        const kg = Math.round(gainNeeded * f);
+        const cost = feedProduct?.costPerKg != null ? Math.round(kg * feedProduct.costPerKg) : null;
+        return { fcr: f, kgRequired: kg, feedCost: cost,
+          costPerKg: cost != null && harvest!.finalBiomassKg.point > 0 ? Math.round(cost / harvest!.finalBiomassKg.point) : null };
+      }),
     };
   }
 

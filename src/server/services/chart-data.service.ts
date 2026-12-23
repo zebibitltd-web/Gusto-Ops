@@ -1,6 +1,8 @@
 import { prisma } from '@/lib/prisma';
 import { daysBetween } from '@/lib/utils/date';
-import { DEFAULT_PHASES } from '@/lib/automation/feed';
+import { fcrTargetFor } from '@/lib/automation/feed-settings';
+import { getFeedSettings } from './feed-settings.service';
+import { getBatchPerformance } from './performance.service';
 
 export interface GrowthPoint { day: number; actual: number | null; target: number; }
 export interface FcrPoint    { day: number; fcr: number | null; target: number; }
@@ -14,16 +16,16 @@ export interface ChartData {
   feed: FeedPoint[];
   mortality: MortalityPoint[];
   water: WaterPoint[];
+  fcrTarget: number;
   hasData: boolean;
 }
 
-const EMPTY: ChartData = { growth: [], fcr: [], feed: [], mortality: [], water: [], hasData: false };
+const EMPTY: ChartData = { growth: [], fcr: [], feed: [], mortality: [], water: [], fcrTarget: 1.3, hasData: false };
 
-function targetWeightForDay(day: number): number {
-  const p = DEFAULT_PHASES.find(p => day >= p.startDay && day <= p.endDay)
-    ?? DEFAULT_PHASES[DEFAULT_PHASES.length - 1];
-  const t = Math.max(0, Math.min(1, (day - p.startDay) / Math.max(p.endDay - p.startDay, 1)));
-  return Math.round((p.startWeightG + t * (p.endWeightG - p.startWeightG)) * 10) / 10;
+/** Straight-line plan from the batch's start weight to its target weight over its planned cycle. */
+function planWeight(day: number, startG: number, targetG: number, cycleDays: number): number {
+  const t = Math.max(0, Math.min(1, (day - 1) / Math.max(cycleDays - 1, 1)));
+  return Math.round((startG + t * (targetG - startG)) * 10) / 10;
 }
 
 export async function getChartData(batchId: string): Promise<ChartData> {
@@ -33,14 +35,16 @@ export async function getChartData(batchId: string): Promise<ChartData> {
       logs: { orderBy: [{ date: 'asc' }, { meal: 'asc' }] },
       checks: { orderBy: { dayNumber: 'asc' } },
       onboarding: true,
-      inputReceipts: { where: { itemType: 'FEED', isBackfill: true, unit: 'kg' } },
     },
   });
   if (!batch) return EMPTY;
 
   const currentDay = Math.max(1, daysBetween(batch.stockingDate, new Date()) + 1);
-  const priorFeedKg = batch.inputReceipts.reduce((a, r) => a + r.quantity, 0)
-    || batch.onboarding?.priorFeedKg || 0;
+  const farmId = (await prisma.pond.findUnique({ where: { id: batch.pondId }, select: { site: { select: { farmId: true } } } }))!.site.farmId;
+  const settings = await getFeedSettings(farmId);
+  const fcrTarget = fcrTargetFor(batch.stage, settings);
+  const targetG = batch.targetWeightG ?? (batch.stage === 'NURSERY' ? settings.targetWeightNurseryG : settings.targetWeightGrowoutG);
+  const perf = await getBatchPerformance(batchId);
 
   const checkByDay = new Map<number, number>();
   for (const c of batch.checks) checkByDay.set(c.dayNumber, c.meanWeightG);
@@ -49,7 +53,7 @@ export async function getChartData(batchId: string): Promise<ChartData> {
   }
   const growth: GrowthPoint[] = [];
   for (let d = 1; d <= currentDay; d++) {
-    growth.push({ day: d, target: targetWeightForDay(d), actual: checkByDay.get(d) ?? null });
+    growth.push({ day: d, target: planWeight(d, batch.avgStartWeightG, targetG, batch.targetCycleDays), actual: checkByDay.get(d) ?? null });
   }
 
   const feedByDay = new Map<number, number>();
@@ -58,18 +62,17 @@ export async function getChartData(batchId: string): Promise<ChartData> {
     if (day < 1) continue;
     feedByDay.set(day, (feedByDay.get(day) ?? 0) + (log.feedActualKg ?? 0));
   }
-  const initialBiomass = (batch.fingerlingsStocked * batch.avgStartWeightG) / 1000;
+  // Cumulative FCR from the measured baseline (same definition as everywhere else), one point per weigh-in.
   const fcr: FcrPoint[] = [];
-  for (const check of batch.checks) {
-    let feedToCheck = priorFeedKg;
-    for (const [day, kg] of feedByDay) if (day <= check.dayNumber) feedToCheck += kg;
-    const survivors = Math.max(batch.fingerlingsStocked - check.deathsToDate, 0);
-    const gainKg = (survivors * check.meanWeightG) / 1000 - initialBiomass;
-    fcr.push({
-      day: check.dayNumber,
-      fcr: gainKg > 0 ? Math.round((feedToCheck / gainKg) * 100) / 100 : null,
-      target: 1.2,
-    });
+  if (perf) {
+    const base = perf.points[0];
+    const baseBiomass = (base.survivors * base.weightG) / 1000;
+    for (const pt of perf.points.slice(1)) {
+      let feedToCheck = 0;
+      for (const [day, kg] of feedByDay) if (day > base.day && day <= pt.day) feedToCheck += kg;
+      const gainKg = (pt.survivors * pt.weightG) / 1000 - baseBiomass;
+      fcr.push({ day: pt.day, fcr: gainKg > 0 && feedToCheck > 0 ? Math.round((feedToCheck / gainKg) * 100) / 100 : null, target: fcrTarget });
+    }
   }
 
   const feedMap = new Map<string, { target: number; actual: number }>();
@@ -121,7 +124,7 @@ export async function getChartData(batchId: string): Promise<ChartData> {
     .map(([date, v]) => ({ date, ph: avg(v.ph), tan: avg(v.tan), do: avg(v.do) }));
 
   return {
-    growth, fcr, feed, mortality, water,
+    growth, fcr, feed, mortality, water, fcrTarget,
     hasData: batch.logs.length > 0 || batch.checks.length > 0,
   };
 }

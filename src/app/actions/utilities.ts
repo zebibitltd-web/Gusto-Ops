@@ -6,7 +6,8 @@ import { audit } from '@/lib/audit';
 import { ok, err, type ActionResult } from '@/lib/types/action-result';
 import { revalidatePath } from 'next/cache';
 import { isValidMonth } from '@/lib/finance/utilities';
-import { refreshFixedBills, reallocateShared, SHARED_TYPES } from '@/server/services/utilities.service';
+import { refreshFixedBills, reallocateShared, SHARED_TYPES, previewBackfill, backfillFixedBills, type BackfillRow } from '@/server/services/utilities.service';
+import { rateInForce } from '@/lib/finance/utilities';
 
 async function managerScope() {
   const scope = await getSessionScope();
@@ -93,7 +94,7 @@ const bulkRateSchema = z.object({
 });
 
 /** Set the same monthly rent or flat power rate on several ponds at once. */
-export async function setPondRatesBulk(input: unknown): Promise<ActionResult<{ count: number }>> {
+export async function setPondRatesBulk(input: unknown): Promise<ActionResult<{ count: number; skipped: number }>> {
   const g = await managerScope();
   if (!g.ok) return err(g.code, g.message);
   const p = bulkRateSchema.safeParse(input);
@@ -103,14 +104,20 @@ export async function setPondRatesBulk(input: unknown): Promise<ActionResult<{ c
   try {
     const ponds = await prisma.pond.findMany({ where: { id: { in: p.data.pondIds }, siteId: { in: g.scope.siteIds } }, select: { id: true } });
     if (ponds.length !== p.data.pondIds.length) return err('forbidden', 'One or more ponds are outside your sites');
+    // Skip ponds that already have exactly this rate in force on that date (avoids duplicate rows on repeat saves).
+    const existing = await prisma.pondRate.findMany({
+      where: { pondId: { in: ponds.map(x => x.id) }, type: p.data.type, isTest: false },
+      select: { id: true, pondId: true, type: true, amount: true, effectiveFrom: true, createdAt: true },
+    });
+    const todo = ponds.filter(pd => rateInForce(existing, pd.id, p.data.type, effective.getTime())?.amount !== p.data.amount);
     await prisma.$transaction(async (tx) => {
-      for (const pd of ponds) {
+      for (const pd of todo) {
         const rate = await tx.pondRate.create({ data: { pondId: pd.id, type: p.data.type, amount: p.data.amount, effectiveFrom: effective } });
         await audit('PondRate', rate.id, 'create', g.scope.userId, null, rate, undefined, tx);
       }
     });
     refresh();
-    return ok({ count: ponds.length });
+    return ok({ count: todo.length, skipped: ponds.length - todo.length });
   } catch { return err('db_error', 'Internal error'); }
 }
 
@@ -125,5 +132,26 @@ export async function markBillPaid(id: string): Promise<ActionResult<{ id: strin
     await audit('PondBill', id, 'mark_paid', g.scope.userId, { status: bill.status }, { status: 'PAID' });
     refresh();
     return ok({ id });
+  } catch { return err('db_error', 'Internal error'); }
+}
+
+/** Read-only preview of every month that rent/power bills would be created or changed for. */
+export async function previewBillBackfill(): Promise<ActionResult<{ rows: BackfillRow[] }>> {
+  const g = await managerScope();
+  if (!g.ok) return err(g.code, g.message);
+  try { return ok({ rows: await previewBackfill(g.scope.siteIds) }); } catch { return err('db_error', 'Internal error'); }
+}
+
+/** Create/refresh rent and power bills for every month from the first stocking to now (paid bills untouched). */
+export async function runBillBackfill(): Promise<ActionResult<{ months: number; created: number; updated: number }>> {
+  const g = await managerScope();
+  if (!g.ok) return err(g.code, g.message);
+  try {
+    const r = await backfillFixedBills(g.scope.siteIds);
+    const created = r.results.reduce((a, x) => a + x.created, 0);
+    const updated = r.results.reduce((a, x) => a + x.updated, 0);
+    await audit('PondBill', 'bulk', 'backfill_fixed_bills', g.scope.userId, null, { months: r.months, created, updated });
+    refresh();
+    return ok({ months: r.months, created, updated });
   } catch { return err('db_error', 'Internal error'); }
 }

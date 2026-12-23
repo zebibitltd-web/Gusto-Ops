@@ -27,6 +27,8 @@ const scheduleSchema = z.object({
   batchId: z.string().min(1),
   meals: z.enum(['BOTH', 'AM_ONLY', 'PM_ONLY']),
   rationPct: z.number().min(10).max(150),
+  /** Day-shift share of the daily ration when both shifts feed (default 40). */
+  amSharePct: z.number().min(5).max(95).optional(),
   effectiveFrom: ymd,
   note: z.string().max(300).optional(),
 });
@@ -42,7 +44,7 @@ export async function setFeedSchedule(input: unknown): Promise<ActionResult<{ id
   if (from < utcMidnight(g.batch.stockingDate.toISOString().slice(0, 10))) return err('validation', 'Date is before the batch was stocked');
   try {
     const row = await prisma.feedSchedule.create({
-      data: { batchId: g.batch.id, effectiveFrom: from, meals: p.data.meals, rationPct: p.data.rationPct, note: p.data.note ?? null, createdById: g.scope.userId },
+      data: { batchId: g.batch.id, effectiveFrom: from, meals: p.data.meals, rationPct: p.data.rationPct, amSharePct: p.data.meals === 'BOTH' ? (p.data.amSharePct ?? null) : null, note: p.data.note ?? null, createdById: g.scope.userId },
     });
     await audit('FeedSchedule', row.id, 'create', g.scope.userId, null, row);
     done(g.batch.id);

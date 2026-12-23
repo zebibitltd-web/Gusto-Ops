@@ -22,7 +22,7 @@ export function DashboardCharts({ data }: { data: ChartData }) {
   return (
     <div className="grid md:grid-cols-2 gap-4">
       <GrowthChart data={data.growth} />
-      <FcrChart data={data.fcr} />
+      <FcrChart data={data.fcr} target={data.fcrTarget} />
       <FeedChart data={data.feed} />
       <MortalityChart data={data.mortality} />
       <WaterChart data={data.water} />
@@ -65,10 +65,10 @@ function GrowthChart({ data }: { data: ChartData['growth'] }) {
   );
 }
 
-function FcrChart({ data }: { data: ChartData['fcr'] }) {
+function FcrChart({ data, target }: { data: ChartData['fcr']; target: number }) {
   if (data.filter(p => p.fcr != null).length < 1) return <ChartCard title="FCR trend"><Empty msg="Needs at least 1 growth check" /></ChartCard>;
   return (
-    <ChartCard title="FCR trend" hint="Cumulative FCR vs 1.20 target">
+    <ChartCard title="FCR trend" hint={`Cumulative FCR since baseline vs ${target.toFixed(2)} target`}>
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={data}>
           <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
@@ -76,7 +76,7 @@ function FcrChart({ data }: { data: ChartData['fcr'] }) {
           <YAxis tick={{ fontSize: 11 }} domain={['auto', 'auto']} />
           <Tooltip contentStyle={{ fontSize: 12 }} />
           <Legend wrapperStyle={{ fontSize: 11 }} />
-          <ReferenceLine y={1.2} stroke={C.amber} strokeDasharray="4 4" label={{ value: 'Target 1.20', fontSize: 10, fill: C.amber, position: 'insideTopRight' }} />
+          <ReferenceLine y={target} stroke={C.amber} strokeDasharray="4 4" label={{ value: `Target ${target.toFixed(2)}`, fontSize: 10, fill: C.amber, position: 'insideTopRight' }} />
           <Line type="monotone" dataKey="fcr" stroke={C.teal} dot={{ r: 3 }} connectNulls name="FCR" />
         </LineChart>
       </ResponsiveContainer>

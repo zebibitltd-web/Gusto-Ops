@@ -8,6 +8,8 @@ export async function createBatch(
     pondId: string; stockingDate: string; fingerlingsStocked: number;
     avgStartWeightG: number; feedProductId: string; parentBatchId?: string;
     forceOverrideResting?: boolean;
+    /** NURSERY (fry/fingerlings) or GROW_OUT. Inferred from the start weight when omitted. */
+    stage?: 'NURSERY' | 'GROW_OUT'; targetWeightG?: number; targetCycleDays?: number;
   },
   userId: string,
   siteIds: string[],
@@ -24,6 +26,7 @@ export async function createBatch(
   if (!feed) throw Object.assign(new Error('Feed product not found'), { status: 404 });
 
   const daysSinceStocking = daysBetween(new Date(input.stockingDate), todayUTC());
+  const stage = input.stage ?? (input.avgStartWeightG < 25 ? 'NURSERY' : 'GROW_OUT');
 
   const batch = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "Pond" WHERE id = ${pond.id} FOR UPDATE`;
@@ -41,6 +44,8 @@ export async function createBatch(
         feedProductId: input.feedProductId,
         feedBrand: feed.brand, proteinPct: feed.proteinPct,
         parentBatchId: input.parentBatchId ?? null,
+        stage, targetWeightG: input.targetWeightG ?? null,
+        ...(input.targetCycleDays ? { targetCycleDays: input.targetCycleDays } : stage === 'NURSERY' ? { targetCycleDays: 42 } : {}),
         cohortCode,
       },
     });

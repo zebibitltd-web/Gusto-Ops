@@ -21,8 +21,8 @@ export default async function UtilitiesPage({ searchParams }: { searchParams: Pr
   const [bills, events, sites, ponds, preview] = await Promise.all([
     prisma.pondBill.findMany({
       where: { pond: { siteId: { in: scope.siteIds } }, month: selectedMonth },
-      include: { pond: { select: { code: true } } },
-      orderBy: [{ pond: { code: 'asc' } }, { type: 'asc' }],
+      include: { pond: { select: { code: true, site: { select: { code: true } } } } },
+      orderBy: [{ pond: { site: { code: 'asc' } } }, { pond: { code: 'asc' } }, { type: 'asc' }],
     }),
     prisma.sharedExpense.findMany({
       where: { siteId: { in: scope.siteIds }, date: { gte: new Date(start), lt: new Date(end + 86_400_000) } },
@@ -49,7 +49,7 @@ export default async function UtilitiesPage({ searchParams }: { searchParams: Pr
       <UtilitiesClient
         currentMonth={selectedMonth}
         today={todayLagos()}
-        bills={bills.map(b => ({ id: b.id, pond: b.pond.code, type: b.type, amount: b.amount, status: b.status }))}
+        bills={bills.map(b => ({ id: b.id, pond: `${b.pond.site.code} · ${b.pond.code}`, type: b.type, amount: b.amount, status: b.status }))}
         events={events.map(e => ({
           id: e.id, site: e.site.code, type: e.type, amount: e.amount, allocated: e.allocatedAmount,
           date: e.date.toISOString().slice(0, 10), litres: e.litres, notes: e.notes, status: e.status, voidReason: e.voidReason,

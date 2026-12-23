@@ -1,17 +1,19 @@
 import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
-import { plannedFeedForDay, recommendedFeedKg } from '@/lib/automation/feed';
 import { evaluateWater } from '@/lib/automation/alerts';
 import { getBatchBaseline } from '@/lib/automation/baseline';
 import { planFifo, sliceCost } from '@/lib/automation/fifo';
 import { raiseAlerts } from './alerts.service';
-import { daysBetween } from '@/lib/utils/date';
 import { mealPlan, classifyFeed, resolveReason, scheduleInForce, holdState } from '@/lib/automation/feed-plan';
+import { dailyRation } from '@/lib/automation/ration';
+import { getBatchFeedState } from './batch-state.service';
 
 export interface LogInput {
   batchId: string; date: string; meal: 'AM' | 'PM';
   feedProductId?: string;
   feedActualKg: number; ph?: number; tanMgL?: number; doMgL?: number; flowHp?: number;
+  /** Water temperature (C): sets the FAO ration and the toxicity of ammonia. */
+  waterTempC?: number;
   deaths: number; notes?: string; photoUrl?: string;
   /** Why feed was below plan (required when short and no feed hold explains it). */
   feedReason?: string;
@@ -26,18 +28,22 @@ export async function submitLog(input: LogInput, userId: string, siteIds: string
   const baseline = await getBatchBaseline(input.batchId);
   if (!baseline) throw Object.assign(new Error('Batch not found'), { status: 404 });
 
-  const day = baseline.dayNumber;
-  const plan = plannedFeedForDay(day);
   const safeDate = new Date(`${input.date}T12:00:00.000Z`);
 
-  // Effective plan for THIS log's date: base plan x feeding schedule (AM/PM/both) x feed hold / ramp.
+  // Effective plan for THIS log's date: ration (biomass x FAO band/temperature x farm factor)
+  // x feeding schedule (day/evening shifts and split) x feed hold / ramp.
+  const state = await getBatchFeedState(input.batchId, safeDate);
+  const day = state.dayNumber;
+  const tempC = input.waterTempC ?? state.tempC;
+  const ration = input.waterTempC != null
+    ? dailyRation({ biomassKg: state.biomassKg, weightG: state.weight.weightG, tempC, factor: state.factor })
+    : state.ration;
   const [schedules, holds] = await Promise.all([
     prisma.feedSchedule.findMany({ where: { batchId: input.batchId } }),
     prisma.feedHold.findMany({ where: { batchId: input.batchId } }),
   ]);
-  const logDay = Math.max(1, daysBetween(batch.stockingDate, safeDate) + 1);
-  const mp = mealPlan({ dayNumber: logDay, date: safeDate, meal: input.meal, schedules, holds });
-  const feedStatus = classifyFeed({ actualKg: input.feedActualKg, planKg: mp.planKg });
+  const mp = mealPlan({ date: safeDate, meal: input.meal, schedules, holds, ration: { targetDailyKg: ration.targetDailyKg, referenceDailyKg: ration.referenceDailyKg } });
+  const feedStatus = classifyFeed({ actualKg: input.feedActualKg, planKg: mp.planKg, tolerance: state.settings.shortfallTolerance });
   const rr = resolveReason({ status: feedStatus, inputReason: input.feedReason, hold: mp.hold });
   if (rr.missing) {
     throw Object.assign(new Error('Feed was below plan: choose a reason (medication, stress, low appetite, ...), or ask a manager to start a feed hold.'), { status: 400 });
@@ -62,7 +68,7 @@ export async function submitLog(input: LogInput, userId: string, siteIds: string
       where: { batchId_date_meal: { batchId: input.batchId, date: safeDate, meal: input.meal } },
       create: {
         batchId: input.batchId, date: safeDate, meal: input.meal,
-        pelletSizeMm: plan.pelletMm, feedTargetKg: mp.targetKg, feedPlanKg: mp.planKg, feedStatus, feedReason: rr.reason,
+        pelletSizeMm: state.pelletMm, waterTempC: input.waterTempC ?? null, feedTargetKg: mp.targetKg, feedPlanKg: mp.planKg, feedStatus, feedReason: rr.reason,
         feedActualKg: input.feedActualKg,
         feedProductId: input.feedProductId ?? null, ph: input.ph ?? null, tanMgL: input.tanMgL ?? null,
         doMgL: input.doMgL ?? null, flowHp: input.flowHp ?? null, deaths: input.deaths,
@@ -73,6 +79,7 @@ export async function submitLog(input: LogInput, userId: string, siteIds: string
         doMgL: input.doMgL ?? null, flowHp: input.flowHp ?? null, deaths: input.deaths,
         notes: input.notes ?? null, photoUrl: input.photoUrl ?? null, syncedAt: new Date(),
         feedProductId: input.feedProductId ?? null,
+        waterTempC: input.waterTempC ?? null,
         feedTargetKg: mp.targetKg, feedPlanKg: mp.planKg, feedStatus, feedReason: rr.reason,
       },
     });
@@ -141,15 +148,16 @@ export async function submitLog(input: LogInput, userId: string, siteIds: string
     return { log: l, survivorsAfterToday, deathDelta };
   }, { timeout: 20_000, maxWait: 10_000 });
 
-  const drafts = evaluateWater({ ph: input.ph, tanMgL: input.tanMgL, doMgL: input.doMgL }, day, input.deaths, log.survivorsAfterToday);
+  const drafts = evaluateWater({ ph: input.ph, tanMgL: input.tanMgL, doMgL: input.doMgL, tempC: input.waterTempC }, day, input.deaths, log.survivorsAfterToday);
   await raiseAlerts(input.batchId, drafts, { pondCode: batch.pond.code });
   await audit('DailyLog', log.log.id, 'upsert', userId, null, log.log);
 
   return {
     id: log.log.id, alerts: drafts.length,
-    // Body-weight recommendation, scaled by the ration % and any active hold / ramp for this date.
-    recommendedKg: Math.round(recommendedFeedKg({ survivors: log.survivorsAfterToday, meanWeightG: baseline.meanWeightG, day }).kg
-      * (scheduleInForce(schedules, safeDate).rationPct / 100) * holdState(holds, safeDate).multiplier * 100) / 100,
+    // Daily target for the whole batch after the schedule's ration % and any active hold / ramp.
+    recommendedKg: Math.round(ration.targetDailyKg * (scheduleInForce(schedules, safeDate).rationPct / 100) * holdState(holds, safeDate).multiplier * 100) / 100,
+    referenceDailyKg: ration.referenceDailyKg, weightG: Math.round(state.weight.weightG * 10) / 10,
+    weightEstimated: state.weight.estimated, band: state.band, tempC,
     baselineStale: baseline.daysSinceBaseline > 21,
     daysSinceBaseline: baseline.daysSinceBaseline,
   };

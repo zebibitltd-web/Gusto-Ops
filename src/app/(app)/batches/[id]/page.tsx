@@ -10,6 +10,11 @@ import { DeleteBatchButton } from './DeleteBatchButton';
 import { BackButton } from '@/app/components/ui/BackButton';
 import { getBatchCost } from '@/server/services/cost.service';
 import { OpeningCosts } from './OpeningCosts';
+import { BatchFeedingCard } from './BatchFeedingCard';
+import { ProjectionCard } from '@/app/components/ProjectionCard';
+import { getProjection } from '@/server/services/projection.service';
+import { getBatchFeedState } from '@/server/services/batch-state.service';
+import { getBatchPerformance } from '@/server/services/performance.service';
 import { getBatchBaseline } from '@/lib/automation/baseline';
 import { FeedPlanPanel, type FeedPlanView } from './FeedPlanPanel';
 import { scheduleInForce, holdState, REASON_LABEL, type FeedReason } from '@/lib/automation/feed-plan';
@@ -43,7 +48,7 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
   const openHold = feedHolds.find(h => !h.endedOn) ?? null;
   const ymd = (d: Date) => d.toISOString().slice(0, 10);
   const feedPlanView: FeedPlanView = {
-    meals: curSched.meals, rationPct: curSched.rationPct,
+    meals: curSched.meals, rationPct: curSched.rationPct, amSharePct: curSched.amSharePct,
     hold: openHold ? { id: openHold.id, startedOn: ymd(openHold.startedOn), days: Math.max(1, daysBetween(openHold.startedOn, todayD) + 1), levelPct: openHold.levelPct, reason: openHold.reason } : null,
     rampNote: curHold.state === 'RAMP' ? `Ramping back up after a hold: feeding ${Math.round(curHold.multiplier * 100)}% of plan today.` : null,
     history: [
@@ -56,8 +61,12 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
   const liveBaseline = (b.status === 'ACTIVE' || b.status === 'HARVESTING') ? await getBatchBaseline(b.id) : null;
   const noFishLeft = !!liveBaseline && liveBaseline.survivors <= 0;
 
+  const isOpen = b.status === 'ACTIVE' || b.status === 'HARVESTING';
+  const [feedState, perf] = isOpen ? await Promise.all([getBatchFeedState(b.id), getBatchPerformance(b.id)]) : [null, null];
+
   const canSeeCosts = scope.role !== 'FARM_HAND';
   const cost = canSeeCosts ? await getBatchCost(b.id) : null;
+  const projection = isOpen && canSeeCosts ? await getProjection(b.id).catch(() => null) : null;
   const openingRecords = canSeeCosts
     ? await prisma.costRecord.findMany({ where: { batchId: b.id, category: { startsWith: 'OPENING_' } }, select: { category: true, amount: true } })
     : [];
@@ -148,6 +157,9 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
           <strong>No fish left in this batch.</strong> It is still open, so this pond keeps being billed rent and power. If all fish have been moved or sold, <Link href={`/batches/${b.id}/closeout`} className="underline font-medium">close it out</Link>.
         </div>
       )}
+
+      {projection && <ProjectionCard projection={projection} />}
+      {feedState && <BatchFeedingCard state={feedState} perf={perf} canEdit={scope.role !== 'FARM_HAND'} batchId={b.id} targetWeightG={b.targetWeightG} rationFactor={b.rationFactor} />}
 
       {(b.status === 'ACTIVE' || b.status === 'HARVESTING') && (
         <FeedPlanPanel batchId={b.id} view={feedPlanView} canEdit={scope.role !== 'FARM_HAND'} today={ymd(todayD)} />

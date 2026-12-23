@@ -9,9 +9,10 @@ export const runtime = 'nodejs';
 const schema = z.object({
   batchId: z.string(),
   dayNumber: z.number().int().positive(),
-  weights: z.array(z.number().positive()).min(10).max(100),
+  weights: z.array(z.number().positive()).min(10).max(100).optional(),
+  bulk: z.object({ count: z.number().int().min(20).max(5000), totalG: z.number().positive() }).optional(),
   deathsToDate: z.number().int().nonnegative(),
-});
+}).refine(v => !!v.weights || !!v.bulk, { message: 'Enter individual weights or a bulk sample' });
 
 export async function POST(req: Request) {
   const scope = await getSessionScope();

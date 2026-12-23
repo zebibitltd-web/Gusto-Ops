@@ -1,12 +1,17 @@
 /**
- * Effective feeding plan = base daily plan x feeding schedule (which meals, ration %) x feed hold / ramp.
- * Pure: callers load schedule + hold rows and pass them in. Everything that cares about "what should
- * this batch be fed today" (log service, cron, dashboard, projection, forms) must use this module.
+ * Effective feeding plan = daily ration (from biomass, weight band, temperature, farm factor)
+ *                          x feeding schedule (which shifts, ration %, day/evening split)
+ *                          x feed hold / ramp.
+ * Pure: callers load schedule + hold rows and the ration, and pass them in. Everything that cares about
+ * "what should this batch be fed in this shift" (log service, cron, dashboard, forms) uses this module.
+ *
+ * Shifts: AM = the day shift, PM = the evening shift.
  */
-import { plannedFeedForDay } from './feed';
-
 export type Meals = 'BOTH' | 'AM_ONLY' | 'PM_ONLY';
 export type Meal = 'AM' | 'PM';
+export const SHIFT_LABEL: Record<Meal, string> = { AM: 'Day', PM: 'Evening' };
+export const MEALS_LABEL: Record<Meals, string> = { BOTH: 'Day and evening', AM_ONLY: 'Day shift only', PM_ONLY: 'Evening shift only' };
+
 export const FEED_REASONS = ['MEDICATION', 'WATER_STRESS', 'LOW_APPETITE', 'WEATHER', 'HANDLING', 'PRE_HARVEST', 'OTHER'] as const;
 export type FeedReason = (typeof FEED_REASONS)[number];
 export const REASON_LABEL: Record<FeedReason, string> = {
@@ -15,10 +20,12 @@ export const REASON_LABEL: Record<FeedReason, string> = {
 };
 export type FeedStatus = 'NORMAL' | 'REDUCED' | 'WITHHELD';
 
-/** An entry below this share of plan counts as REDUCED. */
-export const SHORTFALL_TOLERANCE = 0.9;
+/** Default: an entry below this share of the operational target counts as REDUCED (farm-configurable). */
+export const SHORTFALL_TOLERANCE = 0.75;
+/** Default day-shift share when both shifts feed and no split is set. */
+export const DEFAULT_AM_SHARE_PCT = 40;
 
-export interface ScheduleRow { effectiveFrom: Date; meals: string; rationPct: number; createdAt: Date }
+export interface ScheduleRow { effectiveFrom: Date; meals: string; rationPct: number; amSharePct?: number | null; createdAt: Date }
 export interface HoldRow { startedOn: Date; endedOn: Date | null; levelPct: number; reason: string; rampPcts: string | null }
 
 const DAY = 86_400_000;
@@ -32,15 +39,22 @@ export function parseRamp(s: string | null | undefined): number[] {
   return s.split(',').map(x => Number(x.trim())).filter(n => Number.isFinite(n) && n >= 0 && n <= 100);
 }
 
-/** Schedule in force on `day`: latest effectiveFrom <= day, ties -> newest. Default: both meals, 100%. */
-export function scheduleInForce(rows: ScheduleRow[], day: Date): { meals: Meals; rationPct: number } {
+export interface ScheduleState { meals: Meals; rationPct: number; amSharePct: number }
+
+/** Schedule in force on `day`: latest effectiveFrom <= day, ties -> newest. Default: both shifts, 100%, 40/60. */
+export function scheduleInForce(rows: ScheduleRow[], day: Date): ScheduleState {
   let best: ScheduleRow | null = null;
   for (const r of rows) {
     if (utcDay(r.effectiveFrom) > utcDay(day)) continue;
     if (!best || utcDay(r.effectiveFrom) > utcDay(best.effectiveFrom)
       || (utcDay(r.effectiveFrom) === utcDay(best.effectiveFrom) && r.createdAt.getTime() > best.createdAt.getTime())) best = r;
   }
-  return best ? { meals: asMeals(best.meals), rationPct: best.rationPct } : { meals: 'BOTH', rationPct: 100 };
+  if (!best) return { meals: 'BOTH', rationPct: 100, amSharePct: DEFAULT_AM_SHARE_PCT };
+  const share = best.amSharePct;
+  return {
+    meals: asMeals(best.meals), rationPct: best.rationPct,
+    amSharePct: share != null && share > 0 && share < 100 ? share : DEFAULT_AM_SHARE_PCT,
+  };
 }
 
 export interface HoldState {
@@ -70,49 +84,66 @@ export function holdState(rows: HoldRow[], day: Date): HoldState {
   return out;
 }
 
-export function splitFor(meals: Meals, meal: Meal): number {
+/** Share of the daily ration given in this shift. */
+export function splitFor(meals: Meals, meal: Meal, amSharePct: number = DEFAULT_AM_SHARE_PCT): number {
   if (meals === 'AM_ONLY') return meal === 'AM' ? 1 : 0;
   if (meals === 'PM_ONLY') return meal === 'PM' ? 1 : 0;
-  return meal === 'AM' ? 0.4 : 0.6;
+  const am = Math.min(Math.max(amSharePct, 1), 99) / 100;
+  return meal === 'AM' ? am : 1 - am;
 }
 
 export function requiredMeals(meals: Meals): Meal[] {
   return meals === 'AM_ONLY' ? ['AM'] : meals === 'PM_ONLY' ? ['PM'] : ['AM', 'PM'];
 }
 
+export interface DailyRationKg {
+  /** Operational daily target for the whole batch (FAO reference x farm factor). */
+  targetDailyKg: number;
+  /** FAO satiation reference for the whole batch. */
+  referenceDailyKg: number;
+}
+
 export interface MealPlan {
   scheduled: boolean;
-  /** Full plan for this meal (schedule + ration applied, hold NOT applied). */
+  /** Operational plan for this shift (schedule ration % and shift share applied, hold NOT applied). */
   planKg: number;
   /** What should actually be fed (hold / ramp applied). */
   targetKg: number;
+  /** FAO reference for this shift, for comparison. */
+  referenceKg: number;
   meals: Meals;
   hold: HoldState;
 }
 
-export function mealPlan(o: { dayNumber: number; date: Date; meal: Meal; schedules: ScheduleRow[]; holds: HoldRow[] }): MealPlan {
+export function mealPlan(o: { date: Date; meal: Meal; schedules: ScheduleRow[]; holds: HoldRow[]; ration: DailyRationKg }): MealPlan {
   const sched = scheduleInForce(o.schedules, o.date);
   const hold = holdState(o.holds, o.date);
-  const split = splitFor(sched.meals, o.meal);
-  const total = plannedFeedForDay(o.dayNumber).totalKg * (sched.rationPct / 100);
-  const planKg = r2(total * split);
-  return { scheduled: split > 0, planKg, targetKg: r2(planKg * hold.multiplier), meals: sched.meals, hold };
+  const split = splitFor(sched.meals, o.meal, sched.amSharePct);
+  const k = (sched.rationPct / 100) * split;
+  const planKg = r2(o.ration.targetDailyKg * k);
+  return {
+    scheduled: split > 0, planKg, targetKg: r2(planKg * hold.multiplier),
+    referenceKg: r2(o.ration.referenceDailyKg * k), meals: sched.meals, hold,
+  };
 }
 
-/** Whole-day plan (all scheduled meals), used for recommendations and dashboards. */
-export function dailyPlan(o: { dayNumber: number; date: Date; schedules: ScheduleRow[]; holds: HoldRow[] }) {
+/** Whole-day plan (all scheduled shifts), used for recommendations and dashboards. */
+export function dailyPlan(o: { date: Date; schedules: ScheduleRow[]; holds: HoldRow[]; ration: DailyRationKg }) {
   const am = mealPlan({ ...o, meal: 'AM' });
   const pm = mealPlan({ ...o, meal: 'PM' });
-  return { am, pm, planKg: r2(am.planKg + pm.planKg), targetKg: r2(am.targetKg + pm.targetKg), meals: am.meals, hold: am.hold };
+  return {
+    am, pm, meals: am.meals, hold: am.hold,
+    planKg: r2(am.planKg + pm.planKg), targetKg: r2(am.targetKg + pm.targetKg), referenceKg: r2(am.referenceKg + pm.referenceKg),
+  };
 }
 
-export function classifyFeed(o: { actualKg: number; planKg: number }): FeedStatus {
-  if (o.planKg <= 0) return 'NORMAL';           // unscheduled meal: nothing was expected
+export function classifyFeed(o: { actualKg: number; planKg: number; tolerance?: number }): FeedStatus {
+  if (o.planKg <= 0) return 'NORMAL';           // unscheduled shift: nothing was expected
   if (o.actualKg <= 0) return 'WITHHELD';
-  return o.actualKg < o.planKg * SHORTFALL_TOLERANCE ? 'REDUCED' : 'NORMAL';
+  return o.actualKg < o.planKg * (o.tolerance ?? SHORTFALL_TOLERANCE) ? 'REDUCED' : 'NORMAL';
 }
 
-/** A reason is needed when a scheduled meal came in short and no active hold already explains it. */
+/** A reason is needed when a scheduled shift came in short and no active hold already explains it. */
 export function resolveReason(o: { status: FeedStatus; inputReason?: string | null; hold: HoldState }):
   { reason: string | null; missing: boolean } {
   if (o.status === 'NORMAL') return { reason: o.inputReason ?? null, missing: false };

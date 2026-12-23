@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { Card } from '@/app/components/Card';
 import { SiteFilter } from '@/app/components/SiteFilter';
 import { getBatchCosts } from '@/server/services/cost.service';
+import { getFeedSettings } from '@/server/services/feed-settings.service';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,6 +16,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   if (!scope) redirect('/login');
   if (scope.role === 'FARM_HAND') redirect('/dashboard');
 
+  const feedSettings = await getFeedSettings(scope.farmId);
   const sites = await prisma.site.findMany({ where: { farmId: scope.farmId, active: true }, orderBy: { name: 'asc' } });
   const targetSiteIds = site && scope.siteIds.includes(site) ? [site] : scope.siteIds;
   const siteBatch = { pond: { site: { id: { in: targetSiteIds } } }, isTest: false };
@@ -113,7 +115,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
 
       <h2 className="text-sm font-bold uppercase tracking-wider text-slate-500 mt-8 mb-2">Operational Metrics</h2>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card label="Average FCR" value={avgFcr.toFixed(2)} sub="Target: 1.20" trend={avgFcr < 1.3 ? 'up' : 'down'} />
+        <Card label="Average FCR" value={avgFcr.toFixed(2)} sub={`Target: ${feedSettings.fcrTargetGrowout.toFixed(2)}`} trend={avgFcr > 0 && avgFcr <= feedSettings.fcrTargetGrowout * feedSettings.fcrAlertMultiplier ? 'up' : 'down'} />
         <Card label="Average Survival" value={`${avgSurvival.toFixed(1)}%`} sub="Across closed batches" />
         <Card label="Total Harvested" value={`${totalHarvestedKg.toLocaleString('en-US')} kg`} sub={`${totalFishHarvested.toLocaleString('en-US')} fish`} />
         <Card label="Batches Completed" value={closed.length.toString()} sub="Historical data set" />

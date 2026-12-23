@@ -49,6 +49,16 @@ export async function POST(req: Request) {
     }
   }
 
+  // A weigh task is only done when weights are recorded (the growth check completes it automatically).
+  if (task.type === 'WEIGH' && task.batchId) {
+    const m = /Day (\d+)/.exec(task.title);
+    const checks = await prisma.growthCheck.findMany({ where: { batchId: task.batchId }, select: { dayNumber: true } });
+    const recorded = m ? checks.some(c => Math.abs(c.dayNumber - Number(m[1])) <= 4) : checks.length > 0;
+    if (!recorded) {
+      return NextResponse.json({ error: 'Record the weight sample first (Growth check). The weigh task completes automatically once weights are saved. To drop it, use Skip.' }, { status: 409 });
+    }
+  }
+
   // NEW: Auto-approve for Managers and Owners
   const isManager = scope.role === 'OWNER' || scope.role === 'MANAGER';
   const newStatus = isManager ? 'COMPLETED' : 'PENDING_VERIFICATION';

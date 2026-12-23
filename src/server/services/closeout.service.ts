@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
-import { fcr } from '@/lib/automation/metrics';
+import { closeoutFcr } from '@/lib/automation/performance';
+import { getBatchPerformance } from './performance.service';
 import { getBatchCost } from './cost.service';
 
 export async function computeCloseOut(batchId: string, userId: string, siteIds: string[], wastageKg: number = 0) {
@@ -10,6 +11,7 @@ export async function computeCloseOut(batchId: string, userId: string, siteIds: 
       pond: true, logs: true, checks: { orderBy: { dayNumber: 'desc' }, take: 1 },
       harvests: { include: { lines: true, costs: true } }, sales: true, costs: true,
       onboarding: true, inputReceipts: { where: { voidedAt: null } },
+      children: { select: { fingerlingsStocked: true, avgStartWeightG: true } },
     },
   });
   if (!b) throw Object.assign(new Error('Batch not found'), { status: 404 });
@@ -36,9 +38,18 @@ export async function computeCloseOut(batchId: string, userId: string, siteIds: 
   const mean = b.checks[0]?.meanWeightG ?? b.onboarding?.actualMeanWeightG ?? b.avgStartWeightG;
 
   const mortalityBiomass = (harvestDeaths * mean) / 1000;
-  const initialBiomass = (b.fingerlingsStocked * b.avgStartWeightG) / 1000;
-  const gain = harvestedKg + mortalityBiomass - initialBiomass;
-  const finalFcr = gain > 0 ? fcr(totalFeed, gain) : 0;
+  // One FCR definition everywhere: measured from the batch's own baseline (stocking, or onboarding weigh-in
+  // for legacy batches, whose earlier feed history is not mixed in). Fish moved alive to another pond count as output.
+  const perf = await getBatchPerformance(batchId);
+  const onboarded = !!b.onboarding;
+  const finalFcr = closeoutFcr({
+    onboarded,
+    baselineWeightG: perf?.baseline.weightG ?? b.avgStartWeightG,
+    baselineSurvivors: perf?.baseline.survivors ?? b.fingerlingsStocked,
+    harvestedKg, harvestMortalityKg: mortalityBiomass,
+    systemFeedKg, priorFeedKg,
+    transferredOutKg: b.children.reduce((a, c) => a + (c.fingerlingsStocked * c.avgStartWeightG) / 1000, 0),
+  });
   const revenue = b.sales.reduce((a, s) => a + s.totalAmount, 0) + (b.onboarding?.priorRevenue ?? 0);
   
   const expectedKg = (survivors * mean) / 1000;

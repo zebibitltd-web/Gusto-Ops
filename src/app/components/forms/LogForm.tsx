@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { useOnlineMutation } from '@/lib/offline/useMutation';
 import { compressImage } from '@/lib/utils/image';
-import { FEED_REASONS, REASON_LABEL, type FeedReason } from '@/lib/automation/feed-plan';
+import { FEED_REASONS, REASON_LABEL, SHIFT_LABEL, type FeedReason } from '@/lib/automation/feed-plan';
 import { DatePicker } from '@/app/components/ui/DatePicker';
 import { todayLagos } from '@/lib/utils/date-input';
 
@@ -14,10 +14,16 @@ interface FeedProduct {
   stockKg: number;
 }
 
+export interface ShiftPlan { scheduled: boolean; planKg: number; targetKg: number; referenceKg: number }
 export interface LogPlan {
-  AM: { scheduled: boolean; planKg: number; targetKg: number };
-  PM: { scheduled: boolean; planKg: number; targetKg: number };
+  AM: ShiftPlan;
+  PM: ShiftPlan;
   hold: { state: 'NONE' | 'HOLD' | 'RAMP'; reason: string | null };
+  info: {
+    stage: string; weightG: number; weightEstimated: boolean; band: string;
+    tempC: number; tempSource: 'LOGGED' | 'DEFAULT'; factor: number; tolerance: number;
+    referenceDailyKg: number; targetDailyKg: number; pelletMm: number; pelletSource: 'PRODUCT' | 'TYPICAL';
+  };
 }
 
 export function LogForm({ batchId, feeds, plan }: { batchId: string; feeds: FeedProduct[]; plan?: LogPlan }) {
@@ -29,7 +35,7 @@ export function LogForm({ batchId, feeds, plan }: { batchId: string; feeds: Feed
     feedReason: '' as '' | FeedReason,
     // No silent default: a wrong default product mis-costs the feed (FIFO runs per product).
     feedProductId: '',
-    feedActualKg: '', ph: '', tanMgL: '', doMgL: '', flowHp: '', deaths: '0', notes: '',
+    feedActualKg: '', waterTempC: '', ph: '', tanMgL: '', doMgL: '', flowHp: '', deaths: '0', notes: '',
   });
   const [photo, setPhoto] = useState<{ blob: Blob; preview: string } | null>(null);
   const [compressing, setCompressing] = useState(false);
@@ -46,8 +52,8 @@ export function LogForm({ batchId, feeds, plan }: { batchId: string; feeds: Feed
 
   const mp = plan?.[form.meal];
   const fed = Number(form.feedActualKg) || 0;
-  // Mirrors the server rule: a scheduled meal fed below 90% of plan needs a reason unless a hold explains it.
-  const short = !!mp && mp.planKg > 0 && fed < mp.planKg * 0.9;
+  // Mirrors the server rule: a scheduled shift fed below the farm's tolerance share of its plan needs a reason unless a hold explains it.
+  const short = !!mp && mp.planKg > 0 && fed < mp.planKg * (plan?.info.tolerance ?? 0.75);
   const needsReason = short && plan?.hold.state === 'NONE';
 
   async function onSubmit(e: React.FormEvent) {
@@ -59,7 +65,7 @@ export function LogForm({ batchId, feeds, plan }: { batchId: string; feeds: Feed
         batchId, date: form.date, meal: form.meal, feedProductId: form.feedProductId && form.feedProductId !== 'NONE' ? form.feedProductId : undefined,
         feedActualKg: Number(form.feedActualKg) || 0, ph: form.ph ? Number(form.ph) : undefined,
         tanMgL: form.tanMgL ? Number(form.tanMgL) : undefined, doMgL: form.doMgL ? Number(form.doMgL) : undefined,
-        flowHp: form.flowHp ? Number(form.flowHp) : undefined, deaths: Number(form.deaths) || 0, notes: form.notes || undefined,
+        flowHp: form.flowHp ? Number(form.flowHp) : undefined, waterTempC: form.waterTempC ? Number(form.waterTempC) : undefined, deaths: Number(form.deaths) || 0, notes: form.notes || undefined,
         feedReason: short && form.feedReason ? form.feedReason : undefined,
       },
       photo ? { blob: photo.blob, fieldName: 'photoUrl' } : undefined,
@@ -75,13 +81,18 @@ export function LogForm({ batchId, feeds, plan }: { batchId: string; feeds: Feed
         <div className="space-y-2">
           {plan.hold.state === 'HOLD' && <div className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900 border border-amber-200"><strong>Feed hold active</strong>{plan.hold.reason ? ` (${REASON_LABEL[plan.hold.reason as FeedReason] ?? plan.hold.reason})` : ''}. Enter the kg actually fed (0 if withheld) and the water readings.</div>}
           {plan.hold.state === 'RAMP' && <div className="rounded-lg bg-sky-50 p-3 text-xs text-sky-900 border border-sky-200"><strong>Ramping back up</strong> after a hold: today's target is reduced.</div>}
-          {mp && !mp.scheduled && <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-700 border border-slate-200">{form.meal} is not a feeding meal for this batch. You can still record water readings (feed 0 kg).</div>}
-          {mp && mp.scheduled && <div className="text-xs text-slate-600">Today's {form.meal} plan: <strong>{mp.planKg} kg</strong>{mp.targetKg !== mp.planKg && <> · target <strong>{mp.targetKg} kg</strong></>} <span className="text-slate-400">(for today's date)</span></div>}
+          {mp && !mp.scheduled && <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-700 border border-slate-200">The {SHIFT_LABEL[form.meal].toLowerCase()} shift is not a feeding shift for this batch. You can still record water readings (feed 0 kg).</div>}
+          {plan.info.stage === 'NURSERY' && <div className="rounded-lg bg-sky-50 p-3 text-xs text-sky-900 border border-sky-200"><strong>Nursery pond.</strong> Feed is sized from the small-fish band and re-counted fish. Use a bulk weigh (count + total weight) at each growth check.</div>}
+          <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-700 border border-slate-200 space-y-1">
+            <div>Fish ≈ <strong>{plan.info.weightG} g</strong>{plan.info.weightEstimated ? ' (estimated since the last weigh-in)' : ' (measured)'} · band {plan.info.band} g · water <strong>{plan.info.tempC} °C</strong>{plan.info.tempSource === 'DEFAULT' ? ' (assumed: log a reading)' : ''}</div>
+            <div>FAO ration {plan.info.referenceDailyKg} kg/day · your target {plan.info.targetDailyKg} kg/day ({Math.round(plan.info.factor * 100)}% of FAO) · pellet ~{plan.info.pelletMm} mm{plan.info.pelletSource === 'TYPICAL' ? ' (typical: follow the product label)' : ''}</div>
+          </div>
+          {mp && mp.scheduled && <div className="text-xs text-slate-600">{SHIFT_LABEL[form.meal]} shift plan: <strong>{mp.planKg} kg</strong>{mp.targetKg !== mp.planKg && <> · target <strong>{mp.targetKg} kg</strong></>} <span className="text-slate-400">(FAO reference {mp.referenceKg} kg)</span></div>}
         </div>
       )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div><label className="label">Date</label><DatePicker value={form.date} className="input" required onChange={(v) => setForm({ ...form, date: v })} /></div>
-        <div><label className="label">Meal</label><select value={form.meal} onChange={e => setForm({ ...form, meal: e.target.value as 'AM' | 'PM' })} className="input"><option value="AM">AM (09:00)</option><option value="PM">PM (17:30)</option></select></div>
+        <div><label className="label">Meal</label><select value={form.meal} onChange={e => setForm({ ...form, meal: e.target.value as 'AM' | 'PM' })} className="input"><option value="AM">Day shift (AM)</option><option value="PM">Evening shift (PM)</option></select></div>
       </div>
       {feeds.length > 0 ? (
         <div><label className="label">Feed Used</label><select value={form.feedProductId} onChange={e => setForm({ ...form, feedProductId: e.target.value })} className="input"><option value="" disabled>Select the feed used…</option><option value="NONE">Not tracking stock</option>{feeds.map(f => <option key={f.id} value={f.id} disabled={f.stockKg <= 0}>{f.brand} {f.name} · {f.pelletSizeMm ?? 0}mm ({f.stockKg.toFixed(0)}kg left)</option>)}</select></div>
@@ -95,6 +106,7 @@ export function LogForm({ batchId, feeds, plan }: { batchId: string; feeds: Feed
         </div>
       )}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div><label className="label">Water temp (°C)</label><input type="number" step="0.1" value={form.waterTempC} onChange={e => setForm({ ...form, waterTempC: e.target.value })} className="input" placeholder="28" /></div>
         <div><label className="label">pH</label><input type="number" step="0.1" value={form.ph} onChange={e => setForm({ ...form, ph: e.target.value })} className="input" /></div>
         <div><label className="label">TAN (mg/L)</label><input type="number" step="0.01" value={form.tanMgL} onChange={e => setForm({ ...form, tanMgL: e.target.value })} className="input" /></div>
         <div><label className="label">DO (mg/L)</label><input type="number" step="0.1" value={form.doMgL} onChange={e => setForm({ ...form, doMgL: e.target.value })} className="input" /></div>

@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { EmptyState } from '@/app/components/EmptyState';
-import { generateMonthlyBills, logSharedExpense, voidSharedExpense, setPondRatesBulk, markBillPaid } from '@/app/actions/utilities';
+import { generateMonthlyBills, logSharedExpense, voidSharedExpense, setPondRatesBulk, markBillPaid, previewBillBackfill, runBillBackfill } from '@/app/actions/utilities';
 import { DatePicker, MonthPicker } from '@/app/components/ui/DatePicker';
 
 interface Bill { id: string; pond: string; type: string; amount: number; status: string }
@@ -23,6 +23,7 @@ export function UtilitiesClient(props: {
   const [shared, setShared] = useState({ siteId: props.sites[0]?.id ?? '', type: 'DIESEL', amount: '', date: props.today, litres: '', notes: '' });
   const [rate, setRate] = useState({ type: 'RENT', amount: '', effectiveFrom: props.today, pondIds: [] as string[] });
 
+  const [bf, setBf] = useState<{ month: string; expectedTotal: number; billedTotal: number; missingRates: number }[] | null>(null);
   const say = (ok: boolean, text: string) => setMsg({ ok, text });
   const missingByPond = [...new Set(props.missing.map(m => m.pond))];
 
@@ -48,7 +49,7 @@ export function UtilitiesClient(props: {
     e.preventDefault();
     if (rate.pondIds.length === 0) { say(false, 'Select at least one pond.'); return; }
     if (!confirm(`Set ${TYPE_LABEL[rate.type]} to ${naira(Number(rate.amount))}/month from ${rate.effectiveFrom} on ${rate.pondIds.length} pond(s)?`)) return;
-    run(() => setPondRatesBulk({ pondIds: rate.pondIds, type: rate.type, amount: Number(rate.amount), effectiveFrom: rate.effectiveFrom }), d => `Rate set on ${d.count} pond(s). Now press Generate to update bills.`);
+    run(() => setPondRatesBulk({ pondIds: rate.pondIds, type: rate.type, amount: Number(rate.amount), effectiveFrom: rate.effectiveFrom }), d => `Rate set on ${d.count} pond(s)${d.skipped ? ` (${d.skipped} already had this rate)` : ''}. Now press Generate to update bills.`);
   };
 
   const voidEvent = (id: string) => {
@@ -93,6 +94,19 @@ export function UtilitiesClient(props: {
           <h2 className="font-semibold text-slate-900 mb-2">1. Rent & power bills</h2>
           <p className="text-xs text-slate-500 mb-3">Each pond is billed monthly rate ÷ days in the month, for every day it had an active batch (stocking day to closing day). Empty ponds are not billed. The current month accrues up to today. Paid bills are never changed. Expected this month: <strong>{naira(props.expectedFixed)}</strong>.</p>
           <button onClick={generate} disabled={busy} className="btn w-full">{busy ? 'Working…' : 'Generate / refresh bills'}</button>
+          <button onClick={async () => { setBusy(true); setMsg(null); const r = await previewBillBackfill(); setBusy(false); if (r.ok) setBf(r.data.rows); else say(false, r.message); }} disabled={busy} className="btn-secondary w-full mt-2">Backfill earlier months…</button>
+          {bf && (
+            <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
+              <p className="mb-2 text-slate-600">Every month since the first stocking. Months that already match are skipped; paid bills are never changed.</p>
+              <table className="w-full"><thead><tr className="text-left text-slate-500"><th>Month</th><th className="text-right">Should be</th><th className="text-right">Billed</th></tr></thead>
+                <tbody>{bf.map(r => <tr key={r.month} className={Math.abs(r.expectedTotal - r.billedTotal) > 0.005 ? 'font-semibold' : 'text-slate-400'}><td>{r.month}{r.missingRates ? ' ⚠' : ''}</td><td className="text-right">{naira(r.expectedTotal)}</td><td className="text-right">{naira(r.billedTotal)}</td></tr>)}</tbody></table>
+              {bf.some(r => r.missingRates > 0) && <p className="mt-2 text-amber-700">⚠ Some months have active ponds with no rent/power rate (a rate dated after stocking, or none set). Those ponds are not billed for that part.</p>}
+              <div className="flex gap-2 mt-3">
+                <button className="btn flex-1" disabled={busy || !bf.some(r => Math.abs(r.expectedTotal - r.billedTotal) > 0.005)} onClick={async () => { setBusy(true); const r = await runBillBackfill(); setBusy(false); if (r.ok) { say(true, `Backfilled ${r.data.months} month(s): ${r.data.created} bills created, ${r.data.updated} updated.`); setBf(null); router.refresh(); } else say(false, r.message); }}>Create the missing bills</button>
+                <button className="btn-secondary" onClick={() => setBf(null)}>Close</button>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="card p-5">
@@ -106,7 +120,7 @@ export function UtilitiesClient(props: {
             <div className="flex items-center justify-between"><span className="label">Ponds</span><button type="button" onClick={selectMissing} className="text-xs text-teal-700 hover:underline">Select ponds with no {TYPE_LABEL[rate.type].toLowerCase()} rate</button></div>
             <div className="max-h-32 overflow-y-auto grid grid-cols-3 gap-1 text-xs border border-slate-200 rounded-lg p-2">
               {props.ponds.map(p => (
-                <label key={p.id} className="flex items-center gap-1"><input type="checkbox" checked={rate.pondIds.includes(p.id)} onChange={() => togglePond(p.id)} />{p.code}{(rate.type === 'RENT' ? p.hasRent : p.hasPower) ? '' : ' ⚠'}</label>
+                <label key={p.id} className="flex items-center gap-1"><input type="checkbox" checked={rate.pondIds.includes(p.id)} onChange={() => togglePond(p.id)} />{p.site} · {p.code}{(rate.type === 'RENT' ? p.hasRent : p.hasPower) ? '' : ' ⚠'}</label>
               ))}
             </div>
             <button disabled={busy || !rate.amount} className="btn w-full">Save rate</button>
