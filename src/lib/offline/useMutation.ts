@@ -37,7 +37,7 @@ export function useOnlineMutation<TResult>(endpoint: string) {
   const submit = useCallback(async (
     body: unknown,
     photo?: { blob: Blob; fieldName: string },
-  ): Promise<{ queued: boolean; data?: TResult; error?: string }> => {
+  ): Promise<{ queued: boolean; data?: TResult; error?: string; code?: string }> => {
     const idemKey = crypto.randomUUID();
 
     if (navigator.onLine) {
@@ -61,7 +61,9 @@ export function useOnlineMutation<TResult>(endpoint: string) {
         }
 
         if (res.ok) return { queued: false, data: (await res.json()) as TResult };
-        return { queued: false, error: `HTTP ${res.status}` };
+        // Show the server's own explanation (and any code the form can react to) instead of a bare status.
+        const errBody = (await res.json().catch(() => null)) as { error?: string; code?: string } | null;
+        return { queued: false, error: errBody?.error ?? `HTTP ${res.status}`, code: errBody?.code };
       } catch {
         // If photo was already uploaded above, we queue the bodyToSend (which has the URL)
         // We don't queue the blob again to prevent duplicate uploads.

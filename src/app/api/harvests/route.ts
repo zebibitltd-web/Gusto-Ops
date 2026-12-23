@@ -16,6 +16,7 @@ const schema = z.object({
   deliveredWeightKg: z.number().positive().optional(),
   harvestMortalityCount: z.number().int().nonnegative().optional(),
   cullWeightKg: z.number().nonnegative().optional(),
+  confirmDuplicate: z.boolean().optional(),
   photoUrl: z.string().url().startsWith("https://res.cloudinary.com/").optional(),
   lines: z.array(z.object({
     gradeCode: z.string().min(1),

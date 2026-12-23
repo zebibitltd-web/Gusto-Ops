@@ -12,6 +12,7 @@ const schema = z.object({
   amount: z.number().positive(),
   method: z.string(),
   reference: z.string().optional(),
+  confirmDuplicate: z.boolean().optional(),
 });
 
 export async function POST(req: Request) {

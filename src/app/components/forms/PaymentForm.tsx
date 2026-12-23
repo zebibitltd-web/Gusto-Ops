@@ -8,11 +8,21 @@ export function PaymentForm({ saleId, outstanding }: { saleId: string; outstandi
   const { submit, online, pending } = useOnlineMutation<{ id: string }>('/api/payments');
   const [form, setForm] = useState({ date: todayLagos(), amount: '', method: 'transfer', reference: '' });
   const [msg, setMsg] = useState<string | null>(null);
+  const [dupMsg, setDupMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function send(confirmDuplicate?: boolean) {
+    setBusy(true); setMsg(null);
+    const res = await submit({ saleId, date: form.date, amount: Number(form.amount) || 0, method: form.method, reference: form.reference || undefined, confirmDuplicate: confirmDuplicate ? true : undefined });
+    setBusy(false);
+    if (res.code === 'DUPLICATE') { setDupMsg(res.error ?? 'This looks like a duplicate payment.'); return; }
+    setDupMsg(null);
+    setMsg(res.queued ? `Queued offline (${pending + 1})` : res.error ? `Error: ${res.error}` : 'Payment recorded');
+  }
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const res = await submit({ saleId, date: form.date, amount: Number(form.amount) || 0, method: form.method, reference: form.reference || undefined });
-    setMsg(res.queued ? `Queued offline (${pending + 1})` : res.error ? `Error: ${res.error}` : 'Payment recorded');
+    await send();
   }
 
   return (
@@ -31,7 +41,13 @@ export function PaymentForm({ saleId, outstanding }: { saleId: string; outstandi
         </select>
       </div>
       <div><label className="label">Reference</label><input value={form.reference} onChange={e => setForm({ ...form, reference: e.target.value })} className="input" /></div>
-      <button className="btn">Record payment</button>
+      {dupMsg && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2" role="alert">
+          <p className="text-sm text-amber-900">{dupMsg}</p>
+          <button type="button" className="btn-secondary" disabled={busy} onClick={() => send(true)}>Yes, it is a different payment. Record it</button>
+        </div>
+      )}
+      <button className="btn" disabled={busy}>Record payment</button>
       {msg && <p className="text-sm text-teal-800">{msg}</p>}
     </form>
   );

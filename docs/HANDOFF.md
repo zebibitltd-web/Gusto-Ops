@@ -78,3 +78,10 @@ Stage C2: per-site kWh meter log (Manager/Owner only, audited, void+re-enter cor
 - Batch CSV export: farm hands do not get sales amounts; spreadsheet formula injection guarded.
 - Imports: row cap (500), type validation, skipped count returned.
 - Daily log: date must be YYYY-MM-DD, not in the future, not before stocking.
+
+## Release 9: double-recording and overselling guards
+- Sales (own farm): sold kg across the batch (pending and approved, not rejected) can never exceed harvested kg (plus a 1%/0.5 kg tolerance); if a harvest is linked, that harvest's own kg is also enforced. Checked inside a transaction with the batch row locked, so simultaneous saves cannot both pass. Managers/owners can override with a written reason (audited as `oversell_override`); farm hands cannot.
+- Duplicate sales: same buyer + day + invoice total entered in the last 7 days asks for confirmation. Duplicate payments: same reference on the same sale, or same amount/method/day within 15 minutes, asks for confirmation. Duplicate harvests: same batch/day/fish count/weight asks for confirmation; a harvest of more fish than the records show remaining asks for confirmation.
+- Rules are pure functions in `src/lib/finance/sale-guards.ts` (tested). Server returns HTTP 409 with `code` (DUPLICATE / OVERSELL / OVERCOUNT); the forms show the message and a confirm button. Forms now show the server's real message instead of "HTTP 400".
+- Offline-queued records that hit a guard on sync are rejected (409) and must be re-entered online and confirmed.
+- Task approval logic is unchanged (managers/owners auto-complete their own tasks).

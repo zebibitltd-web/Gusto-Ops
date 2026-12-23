@@ -16,15 +16,18 @@ export function HarvestForm({ batchId }: { batchId: string }) {
   });
   const [lines, setLines] = useState<Line[]>([{ gradeCode: '0.8-1.0', count: 0, weightKg: 0, unitPrice: 1300 }]);
   const [msg, setMsg] = useState<string | null>(null);
+  const [confirmNeeded, setConfirmNeeded] = useState<{ code: string; message: string } | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const updateLine = (i: number, patch: Partial<Line>) => setLines(ls => ls.map((l, j) => j === i ? { ...l, ...patch } : l));
   const totalKg = lines.reduce((a, l) => a + l.weightKg, 0);
   const mismatch = Math.abs(totalKg - form.liveWeightKg) > Math.max(form.liveWeightKg * 0.01, 0.5);
 
-  async function onSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function send(confirm?: boolean) {
     if (mismatch) { setMsg('Grade weights must sum to live weight (±1%)'); return; }
+    setBusy(true); setMsg(null);
     const res = await submit({
+      confirmDuplicate: confirm ? true : undefined,
       batchId, date: form.date, type: form.type, method: form.method,
       fishCount: form.fishCount, liveWeightKg: form.liveWeightKg,
       deliveredWeightKg: form.deliveredWeightKg ? Number(form.deliveredWeightKg) : undefined,
@@ -32,7 +35,15 @@ export function HarvestForm({ batchId }: { batchId: string }) {
       lines: lines.filter(l => l.weightKg > 0),
       photoUrl: form.photoUrl || undefined,
     });
+    setBusy(false);
+    if (res.code === 'DUPLICATE' || res.code === 'OVERCOUNT') { setConfirmNeeded({ code: res.code, message: res.error ?? '' }); return; }
+    setConfirmNeeded(null);
     setMsg(res.queued ? `Queued offline (${pending + 1})` : res.error ? `Error: ${res.error}` : 'Harvest recorded');
+  }
+
+  async function onSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    await send();
   }
 
   return (
@@ -71,7 +82,16 @@ export function HarvestForm({ batchId }: { batchId: string }) {
 
       <ImageUploader onUploaded={(url) => setForm({ ...form, photoUrl: url })} currentUrl={form.photoUrl} />
 
-      <button className="btn w-full" disabled={mismatch}>Record harvest</button>
+      {confirmNeeded && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-2" role="alert">
+          <p className="text-sm text-amber-900">{confirmNeeded.message}</p>
+          <button type="button" className="btn-secondary w-full" disabled={busy} onClick={() => send(true)}>
+            {confirmNeeded.code === 'DUPLICATE' ? 'Yes, this is a separate harvest. Record it' : 'The count is right. Record anyway'}
+          </button>
+        </div>
+      )}
+
+      <button className="btn w-full" disabled={mismatch || busy}>Record harvest</button>
       {msg && <p className="text-sm text-teal-800">{msg}</p>}
     </form>
   );

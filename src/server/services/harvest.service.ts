@@ -1,5 +1,8 @@
 import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
+import { appError } from '@/lib/api-error';
+import { getBatchBaseline } from '@/lib/automation/baseline';
+import { isLikelyDuplicateHarvest, checkHarvestCount } from '@/lib/finance/sale-guards';
 
 export interface HarvestInput {
   batchId: string; date: string; type: 'PARTIAL' | 'FINAL';
@@ -7,6 +10,7 @@ export interface HarvestInput {
   deliveredWeightKg?: number; harvestMortalityCount?: number; cullWeightKg?: number;
   lines: { gradeCode: string; count: number; weightKg: number; unitPrice: number }[];
   photoUrl?: string; clientId?: string;
+  confirmDuplicate?: boolean;
 }
 
 export async function recordHarvest(input: HarvestInput, userId: string, siteIds: string[]) {
@@ -23,6 +27,24 @@ export async function recordHarvest(input: HarvestInput, userId: string, siteIds
   if (input.clientId) {
     const existing = await prisma.harvestEvent.findUnique({ where: { clientId: input.clientId } });
     if (existing) return existing;
+  }
+
+  // Double-recording guard: same batch, day, fish count and weight.
+  if (!input.confirmDuplicate) {
+    const sameDay = await prisma.harvestEvent.findMany({
+      where: { batchId: input.batchId, date: { gte: new Date(`${input.date.slice(0, 10)}T00:00:00.000Z`), lt: new Date(new Date(`${input.date.slice(0, 10)}T00:00:00.000Z`).getTime() + 86_400_000) } },
+      select: { date: true, fishCount: true, liveWeightKg: true },
+    });
+    const incoming = { date: new Date(input.date), fishCount: input.fishCount, liveWeightKg: input.liveWeightKg };
+    if (sameDay.some(h => isLikelyDuplicateHarvest(incoming, h))) {
+      throw appError(409, 'DUPLICATE', 'A harvest with the same date, fish count and weight is already recorded for this batch. If this is a second, separate harvest, confirm below.');
+    }
+    // Counting guard: cannot harvest more fish than are believed to remain.
+    const baseline = await getBatchBaseline(input.batchId);
+    if (baseline) {
+      const c = checkHarvestCount(baseline.survivors, input.fishCount, input.harvestMortalityCount ?? 0);
+      if (!c.ok) throw appError(409, 'OVERCOUNT', c.message ?? 'Fish count is higher than the fish remaining.');
+    }
   }
 
   const avgWeightG = (input.liveWeightKg * 1000) / Math.max(input.fishCount, 1);

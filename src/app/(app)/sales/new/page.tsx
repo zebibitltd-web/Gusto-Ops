@@ -34,6 +34,7 @@ export default async function NewSalePage() {
             batches={batches.map(b => ({ id: b.id, label: `${b.pond.code} · ${b.cohortCode || b.id.slice(0,6).toUpperCase()}` }))} 
             buyers={buyers.map(b => ({ id: b.id, name: b.name }))} 
             sites={sites.map(s => ({ id: s.id, name: s.name }))}
+            canOverride={scope.role !== 'FARM_HAND'}
           />
           <div className="text-center"><QuickAddBuyer /></div>
         </div>

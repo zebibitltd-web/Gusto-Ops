@@ -2,6 +2,8 @@ import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
 import crypto from 'crypto';
 import { SaleType } from '@prisma/client';
+import { appError } from '@/lib/api-error';
+import { checkSaleStock, isLikelyDuplicateSale, isLikelyDuplicatePayment } from '@/lib/finance/sale-guards';
 
 export interface SaleInput {
   clientId?: string;
@@ -14,6 +16,10 @@ export interface SaleInput {
   date: string; 
   paymentTermsDays: number;
   lines: { gradeCode: string; weightKg: number; unitPrice: number }[];
+  /** The user confirmed this is a different sale from a similar one already recorded. */
+  confirmDuplicate?: boolean;
+  /** Manager/owner reason for selling more than the recorded harvest (e.g. harvest not yet entered). */
+  oversellReason?: string;
 }
 
 export async function createSale(input: SaleInput, userId: string, siteIds: string[], userRole: string) {
@@ -26,14 +32,9 @@ export async function createSale(input: SaleInput, userId: string, siteIds: stri
     if (!siteIds.includes(batch.pond.siteId)) throw Object.assign(new Error('Forbidden'), { status: 403 });
 
     if (input.harvestId) {
-      const harvest = await prisma.harvestEvent.findUnique({ where: { id: input.harvestId }, include: { sales: { include: { lines: true } } } });
+      const harvest = await prisma.harvestEvent.findUnique({ where: { id: input.harvestId }, select: { batchId: true } });
       if (!harvest || harvest.batchId !== input.batchId) {
         throw Object.assign(new Error('Harvest does not belong to this batch'), { status: 400 });
-      }
-      const alreadySold = harvest.sales.reduce((a, s) => a + s.lines.reduce((x, l) => x + l.weightKg, 0), 0);
-      const newWeight = input.lines.reduce((a, l) => a + l.weightKg, 0);
-      if (alreadySold + newWeight > harvest.liveWeightKg + 0.1) {
-        throw Object.assign(new Error('Sale weight exceeds harvested weight'), { status: 400 });
       }
     }
   } else {
@@ -71,6 +72,54 @@ export async function createSale(input: SaleInput, userId: string, siteIds: stri
 
   try {
     return await prisma.$transaction(async (tx) => {
+      const scopeFilter = input.saleType === 'OWN_FARM' ? { batchId: input.batchId } : { referralSiteId: input.referralSiteId };
+
+      // Serialise sales of the same batch so two people saving at once cannot both pass the stock check.
+      if (input.saleType === 'OWN_FARM') {
+        await tx.$queryRaw`SELECT id FROM "Batch" WHERE id = ${input.batchId} FOR UPDATE`;
+      }
+
+      // Double-recording guard: same buyer, day and total entered recently.
+      if (!input.confirmDuplicate) {
+        const recent = await tx.sale.findMany({
+          where: { buyerId: buyer.id, ...scopeFilter, status: { not: 'REJECTED' }, createdAt: { gte: new Date(Date.now() - 7 * 86_400_000) } },
+          select: { invoiceNo: true, buyerId: true, date: true, totalAmount: true, createdAt: true },
+        });
+        const dup = recent.find(r => isLikelyDuplicateSale({ buyerId: buyer.id, date: new Date(input.date), totalAmount: total }, r));
+        if (dup) {
+          throw appError(409, 'DUPLICATE',
+            `A sale to ${buyer.name} for ₦${Math.round(dup.totalAmount).toLocaleString('en-US')} on this date already exists (${dup.invoiceNo}). ` +
+            'If this is a different sale, confirm below.');
+        }
+      }
+
+      // Overselling guard (own-farm sales only): sold weight can never exceed what was harvested.
+      if (input.saleType === 'OWN_FARM') {
+        const newKg = input.lines.reduce((a, l) => a + l.weightKg, 0);
+        const live = { not: 'REJECTED' as const };
+        const [harvested, sold] = await Promise.all([
+          tx.harvestEvent.aggregate({ where: { batchId: input.batchId }, _sum: { liveWeightKg: true } }),
+          tx.saleLine.aggregate({ where: { sale: { batchId: input.batchId, status: live } }, _sum: { weightKg: true } }),
+        ]);
+        let stock = checkSaleStock(harvested._sum.liveWeightKg ?? 0, sold._sum.weightKg ?? 0, newKg);
+        if (stock.ok && input.harvestId) {
+          const [h, hSold] = await Promise.all([
+            tx.harvestEvent.findUnique({ where: { id: input.harvestId }, select: { liveWeightKg: true } }),
+            tx.saleLine.aggregate({ where: { sale: { harvestId: input.harvestId, status: live } }, _sum: { weightKg: true } }),
+          ]);
+          stock = checkSaleStock(h?.liveWeightKg ?? 0, hSold._sum.weightKg ?? 0, newKg);
+        }
+        if (!stock.ok) {
+          const reason = (input.oversellReason ?? '').trim();
+          if (reason.length >= 5 && userRole !== 'FARM_HAND') {
+            await audit('Sale', 'oversell-override', 'oversell_override', userId, null,
+              { batchId: input.batchId, requestedKg: newKg, availableKg: stock.availableKg, reason }, undefined, tx);
+          } else {
+            throw appError(409, 'OVERSELL', stock.message ?? 'Sale weight exceeds harvested weight');
+          }
+        }
+      }
+
       // Credit Check
       const outstanding = await tx.sale.aggregate({
         where: { buyerId: buyer.id, status: { in: ['UNPAID', 'PARTIAL', 'OVERDUE'] } },
@@ -120,7 +169,7 @@ export async function createSale(input: SaleInput, userId: string, siteIds: stri
 // RESTORED RECORD PAYMENT FUNCTION (Fixes the unclosed bracket)
 // ============================================================
 export async function recordPayment(
-  input: { clientId?: string; saleId: string; date: string; amount: number; method: string; reference?: string },
+  input: { clientId?: string; saleId: string; date: string; amount: number; method: string; reference?: string; confirmDuplicate?: boolean },
   userId: string,
   siteIds: string[],
 ) {
@@ -150,6 +199,18 @@ export async function recordPayment(
     }
     if (sale.paidAmount + input.amount > sale.totalAmount + 0.01) {
       throw Object.assign(new Error('Payment exceeds invoice balance'), { status: 400 });
+    }
+
+    if (!input.confirmDuplicate) {
+      const earlier = await tx.payment.findMany({
+        where: { saleId: input.saleId },
+        select: { amount: true, method: true, date: true, reference: true, createdAt: true },
+      });
+      const incoming = { amount: input.amount, method: input.method, date: new Date(input.date), reference: input.reference };
+      if (earlier.some(e => isLikelyDuplicatePayment(incoming, e))) {
+        throw appError(409, 'DUPLICATE',
+          'This looks like a payment that was already recorded (same reference, or the same amount just now). If it is a different payment, confirm below.');
+      }
     }
 
     const p = await tx.payment.create({

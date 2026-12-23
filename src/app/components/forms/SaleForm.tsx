@@ -9,7 +9,7 @@ interface Buyer { id: string; name: string; }
 interface BatchOpt { id: string; label: string; }
 interface SiteOpt { id: string; name: string; }
 
-export function SaleForm({ batches, buyers, sites }: { batches: BatchOpt[], buyers: Buyer[], sites: SiteOpt[] }) {
+export function SaleForm({ batches, buyers, sites, canOverride = false }: { batches: BatchOpt[], buyers: Buyer[], sites: SiteOpt[], canOverride?: boolean }) {
   const { submit, online, pending } = useOnlineMutation<{ id: string; invoiceNo: string }>('/api/sales');
   
   const [form, setForm] = useState({ 
@@ -25,6 +25,9 @@ export function SaleForm({ batches, buyers, sites }: { batches: BatchOpt[], buye
   const [lines, setLines] = useState<Line[]>([{ gradeCode: '0.8-1.0', weightKg: 0, unitPrice: 1300 }]);
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Set when the server asks for confirmation (possible duplicate) or a manager override (selling beyond the harvest).
+  const [needs, setNeeds] = useState<{ code: 'DUPLICATE' | 'OVERSELL'; message: string } | null>(null);
+  const [reason, setReason] = useState('');
 
   const updateLine = (i: number, patch: Partial<Line>) => setLines(ls => ls.map((l, j) => j === i ? { ...l, ...patch } : l));
   const total = lines.reduce((a, l) => a + l.weightKg * l.unitPrice, 0);
@@ -32,7 +35,7 @@ export function SaleForm({ batches, buyers, sites }: { batches: BatchOpt[], buye
   const isOwnFarm = form.saleType === 'OWN_FARM';
   const isBrokered = form.saleType === 'BROKERED';
 
-  async function onSubmit(e: React.FormEvent) {
+  async function onSubmit(e: React.FormEvent, confirm?: { duplicate?: boolean; oversell?: boolean }) {
     e.preventDefault();
     setBusy(true); setMsg(null);
 
@@ -48,9 +51,16 @@ export function SaleForm({ batches, buyers, sites }: { batches: BatchOpt[], buye
       batchId: isOwnFarm ? form.batchId : undefined,
       referralSiteId: !isOwnFarm ? form.referralSiteId : undefined,
       brokerageFee: isBrokered ? Number(form.brokerageFee) : undefined,
-      lines: lines.filter(l => l.weightKg > 0) 
+      lines: lines.filter(l => l.weightKg > 0),
+      confirmDuplicate: confirm?.duplicate ? true : undefined,
+      oversellReason: confirm?.oversell ? reason.trim() : undefined,
     });
     setBusy(false);
+    if (res.code === 'DUPLICATE' || res.code === 'OVERSELL') {
+      setNeeds({ code: res.code, message: res.error ?? '' });
+      return;
+    }
+    setNeeds(null);
     setMsg(res.queued ? `Queued offline (${pending + 1})` : res.error ? `Error: ${res.error}` : `Sale ${res.data?.invoiceNo} created`);
   }
 
@@ -142,6 +152,28 @@ export function SaleForm({ batches, buyers, sites }: { batches: BatchOpt[], buye
           )}
         </div>
       </div>
+
+      {needs && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-3" role="alert">
+          <p className="text-sm text-amber-900">{needs.message}</p>
+          {needs.code === 'DUPLICATE' && (
+            <button type="button" className="btn-secondary w-full" disabled={busy} onClick={e => onSubmit(e as any, { duplicate: true })}>
+              Yes, this is a different sale. Record it
+            </button>
+          )}
+          {needs.code === 'OVERSELL' && (canOverride ? (
+            <div className="space-y-2">
+              <label className="label">Reason for selling more than the recorded harvest</label>
+              <input value={reason} onChange={e => setReason(e.target.value)} className="input" placeholder="e.g. pond-side sale, harvest not yet entered" />
+              <button type="button" className="btn-secondary w-full" disabled={busy || reason.trim().length < 5} onClick={e => onSubmit(e as any, { oversell: true, duplicate: true })}>
+                Record anyway (manager override, logged)
+              </button>
+            </div>
+          ) : (
+            <p className="text-xs text-amber-800">Ask a manager or the owner to record the harvest first, or to record this sale with a reason.</p>
+          ))}
+        </div>
+      )}
 
       <button className="btn w-full" disabled={busy}>{busy ? 'Processing…' : 'Create sale'}</button>
       {msg && <p className="text-sm text-teal-800">{msg}</p>}
