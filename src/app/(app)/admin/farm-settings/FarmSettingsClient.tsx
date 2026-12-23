@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { updateFarm, factoryResetFarm } from '@/app/actions/farm-settings';
 import { uploadToCloudinary } from '@/lib/storage/cloudinary-client';
+import { compressImage } from '@/lib/utils/image';
 import { useRouter } from 'next/navigation';
 
 export function FarmSettingsClient({ farm }: { farm: any }) {
@@ -24,13 +25,20 @@ export function FarmSettingsClient({ farm }: { farm: any }) {
 
   async function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]; if (!file) return;
-    setBusy(true);
+    e.target.value = '';
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) {
+      setMsg('Failed: use a JPG, PNG or WebP image (SVG, GIF and HEIC are not supported).');
+      return;
+    }
+    setBusy(true); setMsg('');
     try {
-      const url = await uploadToCloudinary(file);
-      setForm({ ...form, logoUrl: url });
+      // Phone photos are often over the 5 MB limit: shrink to a logo-sized PNG (keeps transparency) first.
+      const small = await compressImage(file, 512, 0.9, 'image/png');
+      const url = await uploadToCloudinary(small);
+      setForm(f => ({ ...f, logoUrl: url }));
       setMsg('Logo uploaded. Click Save Changes to apply.');
     } catch (err) {
-      setMsg('Failed to upload logo.');
+      setMsg(`Failed to upload logo: ${err instanceof Error ? err.message : 'unknown error'}`);
     } finally {
       setBusy(false);
     }
@@ -76,7 +84,7 @@ export function FarmSettingsClient({ farm }: { farm: any }) {
         </div>
 
         <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Save Changes'}</button>
-        {msg && <p className={`text-sm ${msg.includes('saved') ? 'text-emerald-600' : 'text-rose-600'}`}>{msg}</p>}
+        {msg && <p className={`text-sm ${msg.includes('saved') || msg.includes('uploaded') ? 'text-emerald-600' : 'text-rose-600'}`}>{msg}</p>}
       </form>
 
       {/* DANGER ZONE */}

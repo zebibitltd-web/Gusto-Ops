@@ -15,18 +15,21 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   });
   if (!batch || !scope.siteIds.includes(batch.pond.siteId)) return new NextResponse('Not found', { status: 404 });
 
+  // Spreadsheet formula injection guard: text that starts with = + - @ is prefixed so it stays text.
+  const safe = (v: unknown) => { const t = String(v ?? '').replace(/"/g, '""'); return /^[=+\-@\t\r]/.test(t) ? `"'${t}"` : `"${t}"`; };
   let csv = 'Date,Type,Details,Weight/Amount,Notes\n';
   
   batch.logs.forEach(l => {
-    csv += `${new Date(l.date).toISOString().split('T')[0]},Log (${l.meal}),Feed: ${l.feedActualKg}kg | Deaths: ${l.deaths},"pH: ${l.ph||''} TAN: ${l.tanMgL||''} DO: ${l.doMgL||''}","${(l.notes||'').replace(/"/g, '""')}"\n`;
+    csv += `${new Date(l.date).toISOString().split('T')[0]},Log (${l.meal}),Feed: ${l.feedActualKg}kg | Deaths: ${l.deaths},"pH: ${l.ph||''} TAN: ${l.tanMgL||''} DO: ${l.doMgL||''}",${safe(l.notes)}\n`;
   });
   batch.checks.forEach(c => {
     csv += `${new Date(batch.stockingDate.getTime() + c.dayNumber*86400000).toISOString().split('T')[0]},Growth Check,Day ${c.dayNumber},Mean: ${c.meanWeightG}g (SD ${c.sdG?.toFixed(1)||''}),""\n`;
   });
   batch.harvests.forEach(h => {
-    csv += `${new Date(h.date).toISOString().split('T')[0]},Harvest (${h.type}),Fish: ${h.fishCount} | Wt: ${h.liveWeightKg}kg,,${h.notes||''}\n`;
+    csv += `${new Date(h.date).toISOString().split('T')[0]},Harvest (${h.type}),Fish: ${h.fishCount} | Wt: ${h.liveWeightKg}kg,,${safe(h.notes)}\n`;
   });
-  batch.sales.forEach(s => {
+  // Sales amounts are financial data: farm hands do not get them in the export.
+  if (scope.role !== 'FARM_HAND') batch.sales.forEach(s => {
     csv += `${new Date(s.date).toISOString().split('T')[0]},Sale (${s.invoiceNo}),Amount: NGN ${s.totalAmount},Status: ${s.status},${s.status === 'PENDING_APPROVAL' ? 'Needs Approval' : ''}\n`;
   });
 

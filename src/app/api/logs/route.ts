@@ -8,7 +8,7 @@ import { FEED_REASONS } from '@/lib/automation/feed-plan';
 export const runtime = 'nodejs';
 
 const schema = z.object({
-  batchId: z.string(), date: z.string(), meal: z.enum(['AM', 'PM']),
+  batchId: z.string(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD'), meal: z.enum(['AM', 'PM']),
   feedProductId: z.string().optional(),
   feedActualKg: z.number().nonnegative().max(1000),
   ph: z.number().min(0).max(14).optional(),

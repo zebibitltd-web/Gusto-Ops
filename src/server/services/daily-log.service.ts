@@ -29,6 +29,9 @@ export async function submitLog(input: LogInput, userId: string, siteIds: string
   if (!baseline) throw Object.assign(new Error('Batch not found'), { status: 404 });
 
   const safeDate = new Date(`${input.date}T12:00:00.000Z`);
+  if (Number.isNaN(safeDate.getTime())) throw Object.assign(new Error('Invalid date'), { status: 400 });
+  if (safeDate.getTime() > Date.now() + 36 * 3_600_000) throw Object.assign(new Error('A log cannot be dated in the future.'), { status: 400 });
+  if (safeDate.getTime() < batch.stockingDate.getTime() - 86_400_000) throw Object.assign(new Error('A log cannot be dated before the batch was stocked.'), { status: 400 });
 
   // Effective plan for THIS log's date: ration (biomass x FAO band/temperature x farm factor)
   // x feeding schedule (day/evening shifts and split) x feed hold / ramp.

@@ -66,3 +66,15 @@ Next.js 16 / Prisma 6 / Neon Postgres. Read this first in any new session, then 
 
 ## Remaining
 Stage C2: per-site kWh meter log (Manager/Owner only, audited, void+re-enter corrections, dated tariff, split per active pond-day) as an alternative to flat monthly power; needs owner input (frequency, tariff, which sites). Stage D: Empty-pond display. Stage E: more tests. Then Phases 3 to 5.
+
+## Release 7: audit fixes (logo upload + security/integrity)
+- Logo upload: image is validated (JPG/PNG/WebP), shrunk to 512 px PNG before upload (phone photos exceeded Cloudinary's 5 MB limit), and the real error is shown; sign route reports missing CLOUDINARY_* variables.
+- Login: DB-backed lockout (10 wrong PINs / 15 min per account) because the Redis limiter fails open when Upstash is not configured; weak PINs (repeated/sequential) rejected on PIN change.
+- Payments: retried offline payments return the original instead of failing the balance check; aggregated/brokered sales are now site-scoped (were open to any signed-in manager).
+- Sales: buyer must belong to the sale's farm; errors no longer leak raw messages.
+- Receipts: vendor and batch must belong to the site's farm/site; feed receipts only in kg or bags.
+- Low-stock alert: one open alert per product (was a new one every night). "Acknowledge all" now also clears farm-level alerts the bell counts.
+- /api/health no longer exposes user count or raw database errors.
+- Batch CSV export: farm hands do not get sales amounts; spreadsheet formula injection guarded.
+- Imports: row cap (500), type validation, skipped count returned.
+- Daily log: date must be YYYY-MM-DD, not in the future, not before stocking.

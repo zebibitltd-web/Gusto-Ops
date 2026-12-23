@@ -44,7 +44,11 @@ export async function acknowledgeAllAlerts(): Promise<ActionResult<{ count: numb
     const r = await prisma.alert.updateMany({
       where: {
         acknowledgedAt: null,
-        batch: { pond: { site: { id: { in: scope.siteIds } } } },
+        // Batch alerts for the user's sites, plus farm-level alerts (e.g. low stock) that the bell also counts.
+        OR: [
+          { batch: { pond: { site: { id: { in: scope.siteIds } } } } },
+          { farmId: scope.farmId, batchId: null },
+        ],
       },
       data: { acknowledgedById: scope.userId, acknowledgedAt: new Date() },
     });

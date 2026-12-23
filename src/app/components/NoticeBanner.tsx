@@ -18,7 +18,7 @@ export function NoticeBanner({ notices, className = '' }: { notices: Notice[]; c
             <div className="text-sm font-semibold text-sky-900">{n.title}</div>
             <div className="text-sm text-sky-800 whitespace-pre-wrap mt-0.5">{n.body}</div>
           </div>
-          <button onClick={() => setDismissed(new Set([...dismissed, n.id]))} className="text-sky-400 hover:text-sky-600">
+          <button onClick={() => setDismissed(new Set([...dismissed, n.id]))} aria-label="Dismiss notice" className="text-sky-500 hover:text-sky-600">
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
           </button>
         </div>

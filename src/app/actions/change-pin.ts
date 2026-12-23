@@ -5,6 +5,7 @@ import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { rateLimit } from '@/lib/rate-limit';
 import { audit } from '@/lib/audit';
+import { isWeakPin } from '@/lib/pin-rules';
 import { ok, err, type ActionResult } from '@/lib/types/action-result';
 
 const schema = z
@@ -14,6 +15,7 @@ const schema = z
     confirmPin: z.string().min(4).max(12),
   })
   .refine(d => d.newPin === d.confirmPin, { message: 'PINs do not match', path: ['confirmPin'] })
+  .refine(d => !isWeakPin(d.newPin), { message: 'Choose a PIN that is not a repeated or sequential number', path: ['newPin'] })
   .refine(d => d.newPin !== d.currentPin, { message: 'New PIN must differ from current', path: ['newPin'] });
 
 export async function changePin(input: unknown): Promise<ActionResult<{ ok: true }>> {

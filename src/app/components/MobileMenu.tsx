@@ -29,7 +29,7 @@ export function MobileMenu({ user }: { user: any }) {
               <div className="text-xs text-slate-500">{user.role}</div>
             </div>
           </div>
-          <button onClick={closeMenu} className="p-2 text-slate-400 hover:bg-slate-100 rounded-lg">
+          <button onClick={closeMenu} aria-label="Close menu" className="p-2 text-slate-500 hover:bg-slate-100 rounded-lg">
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
           </button>
         </div>
@@ -73,7 +73,7 @@ export function MobileMenu({ user }: { user: any }) {
 
   return (
     <>
-      <button onClick={() => setIsOpen(true)} className="md:hidden p-2 -ml-2 text-slate-600 hover:bg-slate-100 rounded-lg">
+      <button onClick={() => setIsOpen(true)} aria-label="Open menu" className="md:hidden p-2 -ml-2 text-slate-600 hover:bg-slate-100 rounded-lg">
         <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
         </svg>

@@ -74,7 +74,7 @@ export function ProjectionCard({ projection }: { projection: Projection }) {
             {feed && feed.scenarios.length > 0 && (
               <div className="mt-4 pt-4 border-t border-slate-200">
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">Feed scenarios (FCR)</h3>
-                <table className="w-full text-sm">
+                <div className="overflow-x-auto"><table className="w-full text-sm">
                   <thead><tr className="text-xs text-slate-500 text-left"><th className="font-medium">FCR</th><th className="font-medium text-right">Feed</th><th className="font-medium text-right">Feed cost</th><th className="font-medium text-right">Per kg fish</th></tr></thead>
                   <tbody>
                     {feed.scenarios.map(sc => (
@@ -86,7 +86,7 @@ export function ProjectionCard({ projection }: { projection: Projection }) {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </table></div>
                 <p className="text-xs text-slate-500 mt-1">Scenarios and target FCR are set in Admin &gt; Feeding settings. Point estimate uses {harvest.fcrBasis === 'MEASURED' ? 'the measured FCR' : `the farm target (${harvest.fcrTarget.toFixed(2)})`}.</p>
               </div>
             )}

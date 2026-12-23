@@ -2,7 +2,10 @@ import type { UploadSignature } from './cloudinary';
 
 export async function uploadToCloudinary(blob: Blob): Promise<string> {
   const sigRes = await fetch('/api/uploads/sign', { method: 'POST' });
-  if (!sigRes.ok) throw new Error(`sign ${sigRes.status}`);
+  if (!sigRes.ok) {
+    const body = (await sigRes.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(body?.error ?? `Could not get an upload signature (${sigRes.status})`);
+  }
   const sig = (await sigRes.json()) as UploadSignature;
 
   const form = new FormData();
@@ -17,6 +20,9 @@ export async function uploadToCloudinary(blob: Blob): Promise<string> {
   const res = await fetch(`https://api.cloudinary.com/v1_1/${sig.cloudName}/image/upload`, {
     method: 'POST', body: form,
   });
-  if (!res.ok) throw new Error(`upload ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+    throw new Error(body?.error?.message ?? `Upload failed (${res.status})`);
+  }
   return ((await res.json()) as { secure_url: string }).secure_url;
 }

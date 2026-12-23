@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getSessionScope } from '@/lib/sites';
 import { createSale } from '@/server/services/sale.service';
+import { apiError } from '@/lib/api-error';
 
 export const runtime = 'nodejs';
 
@@ -34,7 +35,7 @@ export async function POST(req: Request) {
       scope.userId, scope.siteIds, scope.role
     );
     return NextResponse.json(data);
-  } catch (e: any) {
-    return NextResponse.json({ error: e.message }, { status: e.status ?? 500 });
+  } catch (e) {
+    return apiError(e);
   }
 }

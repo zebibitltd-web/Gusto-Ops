@@ -1,4 +1,4 @@
-export async function compressImage(file: File, maxWidth = 1920, quality = 0.8): Promise<Blob> {
+export async function compressImage(file: File, maxWidth = 1920, quality = 0.8, type: 'image/jpeg' | 'image/png' = 'image/jpeg'): Promise<Blob> {
   if (typeof createImageBitmap === 'undefined') return file;
   try {
     const img = await createImageBitmap(file);
@@ -10,7 +10,7 @@ export async function compressImage(file: File, maxWidth = 1920, quality = 0.8):
     if (!ctx) return file;
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     return await new Promise((resolve, reject) => {
-      canvas.toBlob(b => b ? resolve(b) : reject(new Error('compress failed')), 'image/jpeg', quality);
+      canvas.toBlob(b => b ? resolve(b) : reject(new Error('compress failed')), type, quality);
     });
   } catch {
     return file;

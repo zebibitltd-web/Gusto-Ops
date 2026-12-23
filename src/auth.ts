@@ -27,7 +27,19 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         try {
           const user = await prisma.user.findUnique({ where: { phone } });
           if (!user || !user.active) return null;
-          if (!(await bcrypt.compare(pin, user.pinHash))) return null;
+
+          // Database-backed lockout: works even when the Redis rate limiter is not configured (it fails open).
+          // 10 wrong PINs in 15 minutes locks the account for the rest of that window.
+          const since = new Date(Date.now() - 15 * 60_000);
+          const failures = await prisma.auditLog.count({
+            where: { entity: 'User', entityId: user.id, action: 'login_failed', createdAt: { gte: since } },
+          });
+          if (failures >= 10) return null;
+
+          if (!(await bcrypt.compare(pin, user.pinHash))) {
+            await prisma.auditLog.create({ data: { entity: 'User', entityId: user.id, action: 'login_failed', userId: user.id, ip } }).catch(() => {});
+            return null;
+          }
 
           return {
             id: user.id, 

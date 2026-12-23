@@ -26,6 +26,20 @@ export async function recordInput(input: InputInput, userId: string, allowedSite
     throw Object.assign(new Error('Forbidden'), { status: 403 });
   }
 
+  const [site, vendor, batchForInput] = await Promise.all([
+    prisma.site.findUnique({ where: { id: input.siteId }, select: { farmId: true } }),
+    prisma.vendor.findUnique({ where: { id: input.vendorId }, select: { farmId: true } }),
+    input.batchId ? prisma.batch.findUnique({ where: { id: input.batchId }, select: { pond: { select: { siteId: true } } } }) : Promise.resolve(null),
+  ]);
+  if (!site) throw Object.assign(new Error('Site not found'), { status: 404 });
+  if (!vendor || vendor.farmId !== site.farmId) throw Object.assign(new Error('Vendor does not belong to this farm'), { status: 400 });
+  if (input.batchId && (!batchForInput || batchForInput.pond.siteId !== input.siteId)) {
+    throw Object.assign(new Error('Batch does not belong to this site'), { status: 400 });
+  }
+  if (input.itemType === 'FEED' && input.unit !== 'kg' && input.unit !== 'bag') {
+    throw Object.assign(new Error('Feed must be recorded in kg or bags so stock stays correct.'), { status: 400 });
+  }
+
   if (input.isBackfill && input.itemType === 'FEED' && input.unit !== 'kg') {
     throw Object.assign(new Error('Backfilled feed must be in kg.'), { status: 400 });
   }

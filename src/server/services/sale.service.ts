@@ -47,6 +47,12 @@ export async function createSale(input: SaleInput, userId: string, siteIds: stri
   // 3. Buyer Check
   const buyer = await prisma.buyer.findUnique({ where: { id: input.buyerId } });
   if (!buyer) throw Object.assign(new Error('Buyer not found'), { status: 404 });
+  // The buyer must belong to the same farm as the sites being sold from (no cross-farm buyers).
+  const saleSite = await prisma.site.findFirst({
+    where: { id: { in: input.saleType === 'OWN_FARM' ? siteIds.filter(Boolean) : (input.referralSiteId ? [input.referralSiteId] : siteIds) } },
+    select: { farmId: true },
+  });
+  if (saleSite && saleSite.farmId !== buyer.farmId) throw Object.assign(new Error('Buyer not found'), { status: 404 });
 
   if (input.clientId) {
     const existing = await prisma.sale.findUnique({ where: { clientId: input.clientId } });
@@ -119,8 +125,14 @@ export async function recordPayment(
   siteIds: string[],
 ) {
   return await prisma.$transaction(async (tx) => {
-    const rows = await tx.$queryRaw<Array<{ paidAmount: number; totalAmount: number; siteId: string | null; status: string }>>`
-      SELECT s."paidAmount", s."totalAmount", p."siteId", s.status::text
+    // A retried (offline-queued) payment must return the original, not fail the balance check below.
+    if (input.clientId) {
+      const existing = await tx.payment.findUnique({ where: { clientId: input.clientId } });
+      if (existing) return existing;
+    }
+
+    const rows = await tx.$queryRaw<Array<{ paidAmount: number; totalAmount: number; siteId: string | null; referralSiteId: string | null; status: string }>>`
+      SELECT s."paidAmount", s."totalAmount", p."siteId", s."referralSiteId", s.status::text
       FROM "Sale" s 
       LEFT JOIN "Batch" b ON b.id = s."batchId" 
       LEFT JOIN "Pond" p ON p.id = b."pondId"
@@ -129,19 +141,15 @@ export async function recordPayment(
     const sale = rows[0];
     if (!sale) throw Object.assign(new Error('Sale not found'), { status: 404 });
     
-    // Aggregated/Brokered sales might not have a siteId, so we check if it exists first.
-    if (sale.siteId && !siteIds.includes(sale.siteId)) throw Object.assign(new Error('Forbidden'), { status: 403 });
+    // Own-farm sales are scoped by the batch's site; aggregated/brokered sales by their referral site.
+    const scopeSite = sale.siteId ?? sale.referralSiteId;
+    if (!scopeSite || !siteIds.includes(scopeSite)) throw Object.assign(new Error('Forbidden'), { status: 403 });
     
     if (sale.status === 'PENDING_APPROVAL' || sale.status === 'REJECTED') {
       throw Object.assign(new Error('Cannot pay an unapproved or rejected sale'), { status: 400 });
     }
     if (sale.paidAmount + input.amount > sale.totalAmount + 0.01) {
       throw Object.assign(new Error('Payment exceeds invoice balance'), { status: 400 });
-    }
-
-    if (input.clientId) {
-      const existing = await tx.payment.findUnique({ where: { clientId: input.clientId } });
-      if (existing) return existing;
     }
 
     const p = await tx.payment.create({

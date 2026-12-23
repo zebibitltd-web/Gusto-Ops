@@ -18,6 +18,11 @@ export async function POST(req: Request) {
   const task = await prisma.task.findUnique({ where: { id: p.data.taskId } });
   if (!task || !scope.siteIds.includes(task.siteId)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
 
+  // Four-eyes: whoever did the work cannot also approve it.
+  if (task.completedById && task.completedById === scope.userId) {
+    return NextResponse.json({ error: 'You cannot approve a task you completed yourself. Ask another manager or the owner.' }, { status: 403 });
+  }
+
   if (task.status !== 'PENDING_VERIFICATION') {
     return NextResponse.json({ error: 'Only tasks pending approval can be approved.' }, { status: 409 });
   }
