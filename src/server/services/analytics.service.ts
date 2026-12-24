@@ -1,3 +1,4 @@
+import { weightedMean } from '@/lib/finance/money';
 import { prisma } from '@/lib/prisma';
 import { todayLagos } from '@/lib/utils/date-input';
 import { resolvePeriod, buildBuckets, inWindow, type Period, type Window } from '@/lib/finance/period';
@@ -27,7 +28,7 @@ export interface AnalyticsData {
   extras: {
     outstanding: number; feedInventory: number;
     harvestedKg: number; fishHarvested: number; costPerKg: number;
-    avgFcr: number; avgSurvival: number; closedCount: number;
+    avgFcr: number; breakEvenPerKg: number; avgSurvival: number; closedCount: number;
     feedWriteOffs: number; overheadExpenses: number; unallocatedInputs: number;
   };
 }
@@ -89,7 +90,7 @@ export async function getAnalytics(
 
   const [earliestBatch, batches] = await Promise.all([
     prisma.batch.findFirst({ where: siteBatch, orderBy: { stockingDate: 'asc' }, select: { stockingDate: true } }),
-    prisma.batch.findMany({ where: siteBatch, select: { id: true, closeOut: { select: { finalFcr: true, finalSurvivalPct: true, closeDate: true } } } }),
+    prisma.batch.findMany({ where: siteBatch, select: { id: true, closeOut: { select: { finalFcr: true, finalSurvivalPct: true, closeDate: true, totalHarvestedKg: true, totalCost: true } } } }),
   ]);
   const today = todayLagos();
   const period = resolvePeriod(q, today, earliestBatch?.stockingDate.toISOString().slice(0, 10));
@@ -138,7 +139,10 @@ export async function getAnalytics(
       harvestedKg: harvests.reduce((a, h) => a + (h._sum.liveWeightKg ?? 0), 0),
       fishHarvested: harvests.reduce((a, h) => a + (h._sum.fishCount ?? 0), 0),
       costPerKg: r(costPerKg),
-      avgFcr: closed.length ? closed.reduce((a, b) => a + b.closeOut!.finalFcr, 0) / closed.length : 0,
+      // Weighted by what each batch harvested: a 300 kg batch must not count the same as a 6,000 kg one.
+      avgFcr: weightedMean(closed.map(b => ({ value: b.closeOut!.finalFcr, weight: b.closeOut!.totalHarvestedKg }))),
+      // Break-even price: what the closed batches cost in total, per kg they harvested.
+      breakEvenPerKg: closed.reduce((a, b) => a + b.closeOut!.totalHarvestedKg, 0) > 0 ? r(closed.reduce((a, b) => a + b.closeOut!.totalCost, 0) / closed.reduce((a, b) => a + b.closeOut!.totalHarvestedKg, 0)) : 0,
       avgSurvival: closed.length ? closed.reduce((a, b) => a + b.closeOut!.finalSurvivalPct, 0) / closed.length : 0,
       closedCount: closed.length,
       feedWriteOffs: writeOffs.reduce((a, x) => a + x.quantityKg * x.unitCostPerKg, 0),

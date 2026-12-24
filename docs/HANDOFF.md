@@ -193,3 +193,12 @@ Stage C2: per-site kWh meter log (Manager/Owner only, audited, void+re-enter cor
 - Invoice numbers are `INV-<year>-0001`, per farm and year, from the `InvoiceCounter` table, allocated inside the sale transaction (no gaps, no repeats; a failed sale does not use a number). Existing random numbers are kept. Receipt numbers follow (`RCT-2026-0001-01`).
 - Money stays `Float` in the schema on purpose: converting 77 columns to `Decimal` would change the arithmetic at hundreds of call sites for no visible gain at farm amounts. Instead every amount is rounded to the kobo where it is written (`finance/money.ts`: sale totals and lines, payments, input receipts, receipt payments, expenses), and the database refuses impossible values (CHECK constraints: no negative totals, paid never above total, payments and expenses above zero).
 - Run order: `prisma migrate deploy` first (it only adds a table and constraints, so the old code keeps working), then deploy the code. Tested on a Neon branch copy of production (`r24-migration-test`): migration applies, the counter returns 1, 2, 3 and restarts each year, and the constraint rejects an overpaid sale.
+
+## Release 25: four-eyes on sale approval and guard tests
+- `approveSale` refuses when the approver is the person who recorded the sale (read from the audit trail; sales with no recorded maker are unaffected). Normally only farm hands' sales wait for approval and farm hands cannot approve, so this covers a hand later promoted to manager.
+- New tests with a mocked database: fish-count estimation (stale weigh-in, nearly-all-fish estimate, no weight) and the daily-log and harvest guards (missing batch, wrong site, closed batch, future or pre-stocking date, deaths check, overcount, duplicate, grade weights).
+
+## Release 26: security headers, weigh-task matching, weighted FCR, break-even
+- CSP now ships the directives that cannot break the app: `frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; upgrade-insecure-requests`. A `script-src` allow-list is NOT set: Next's inline scripts need per-request nonces and the Cloudinary hosts need testing, and a wrong policy would break the app on the farm.
+- A growth check completes only the single nearest "Day N" weigh task (within 4 days, ties to the earlier one) via `pickWeighTask`, so weekly nursery checks no longer tick off two tasks.
+- Analytics average FCR is weighted by kg harvested (`weightedMean`), and a new Break-even Price card shows total cost per kg harvested for batches closed in the period.

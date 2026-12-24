@@ -72,8 +72,9 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
       </div>
 
       <h2 className="text-sm font-bold uppercase tracking-wider text-slate-500 mt-8 mb-2">Operational Metrics</h2>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <Card label="Average FCR" value={x.avgFcr.toFixed(2)} sub={`Target: ${feedSettings.fcrTargetGrowout.toFixed(2)} · batches closed in period`} trend={x.avgFcr > 0 && x.avgFcr <= feedSettings.fcrTargetGrowout * feedSettings.fcrAlertMultiplier ? 'up' : 'down'} />
+        <Card label="Break-even Price" value={naira(x.breakEvenPerKg)} sub="Total cost per kg harvested, batches closed in period" />
         <Card label="Average Survival" value={`${x.avgSurvival.toFixed(1)}%`} sub="Batches closed in period" />
         <Card label="Harvested" value={`${Math.round(x.harvestedKg).toLocaleString('en-US')} kg`} sub={`${x.fishHarvested.toLocaleString('en-US')} fish in period`} />
         <Card label="Batches Closed" value={x.closedCount.toString()} sub="In period" />

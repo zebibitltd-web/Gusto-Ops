@@ -90,3 +90,10 @@ describe('estimateFishCount', () => {
   it('is null without a mean weight', () => { expect(estimateFishCount(199, null)).toBeNull(); });
   it('is at least one fish', () => { expect(estimateFishCount(0.01, 800)).toBe(1); });
 });
+
+import { canApproveSale } from './sale-guards';
+describe('canApproveSale', () => {
+  it('blocks the person who recorded the sale', () => expect(canApproveSale('u1', 'u1').ok).toBe(false));
+  it('lets someone else approve', () => expect(canApproveSale('u1', 'u2').ok).toBe(true));
+  it('allows an old sale with no recorded maker', () => expect(canApproveSale(null, 'u2').ok).toBe(true));
+});

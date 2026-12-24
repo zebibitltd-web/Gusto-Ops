@@ -4,7 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
 import { ok, err, type ActionResult } from '@/lib/types/action-result';
 import { revalidatePath } from 'next/cache';
-import { creditCheck } from '@/lib/finance/sale-guards';
+import { creditCheck, canApproveSale } from '@/lib/finance/sale-guards';
 
 export async function approveSale(saleId: string): Promise<ActionResult<{ id: string }>> {
   const scope = await getSessionScope();
@@ -23,6 +23,11 @@ export async function approveSale(saleId: string): Promise<ActionResult<{ id: st
   if (!saleSiteId || !scope.siteIds.includes(saleSiteId)) return err('forbidden', 'Wrong site');
   
   if (sale.status !== 'PENDING_APPROVAL') return err('conflict', 'Sale is not pending approval');
+
+  // Four eyes: whoever recorded the sale (from the audit trail) cannot approve it.
+  const made = await prisma.auditLog.findFirst({ where: { entity: 'Sale', entityId: saleId, action: 'create' }, select: { userId: true }, orderBy: { createdAt: 'asc' } });
+  const who = canApproveSale(made?.userId, scope.userId);
+  if (!who.ok) return err('forbidden', who.message ?? 'Someone else must approve this sale.');
 
   const outcome = await prisma.$transaction(async (tx) => {
     // Lock the sale and re-read its status inside the transaction: two simultaneous approvals must not both pay it.

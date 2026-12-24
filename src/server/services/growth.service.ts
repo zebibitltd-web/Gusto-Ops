@@ -6,6 +6,7 @@ import { getBatchPerformance } from './performance.service';
 import { daysBetween, todayFarm } from '@/lib/utils/date';
 import { dateOfBatchDay, onboardingLoss } from '@/lib/automation/survivors';
 import { appError } from '@/lib/api-error';
+import { pickWeighTask } from '@/lib/automation/weigh-task';
 import { summarizeWeights, summarizeBulk, plausibilityWarnings, sgrMarginPctPerDay, tCritical95, type WeighSummary } from '@/lib/automation/weigh-stats';
 
 export interface GrowthInput {
@@ -84,14 +85,12 @@ export async function submitGrowth(input: GrowthInput, userId: string, siteIds: 
       where: { batchId: input.batchId, type: 'WEIGH', status: { in: ['PENDING', 'OVERDUE', 'IN_PROGRESS'] } },
       select: { id: true, title: true, notes: true },
     });
-    for (const t of open) {
-      const m = /Day (\d+)/.exec(t.title);
-      if (m && Math.abs(Number(m[1]) - input.dayNumber) <= 4) {
-        await tx.task.update({
-          where: { id: t.id },
-          data: { status: 'COMPLETED', completedAt: new Date(), completedById: userId, notes: `${t.notes ? t.notes + ' | ' : ''}Completed by the growth check for day ${input.dayNumber}` },
-        });
-      }
+    const due = pickWeighTask(open, input.dayNumber);
+    if (due) {
+      await tx.task.update({
+        where: { id: due.id },
+        data: { status: 'COMPLETED', completedAt: new Date(), completedById: userId, notes: `${due.notes ? due.notes + ' | ' : ''}Completed by the growth check for day ${input.dayNumber}` },
+      });
     }
 
     // Typical pellet-size reminders are for grow-out fish; nursery pellets follow the small-fish band.

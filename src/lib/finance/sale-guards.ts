@@ -148,3 +148,9 @@ export function estimateFishCount(kg: number, meanG: number | null | undefined, 
   const est = Math.max(1, Math.round((kg * 1000) / meanG));
   return survivors != null && survivors > 0 ? Math.min(est, survivors) : est;
 }
+
+/** The person who recorded a sale cannot be the one who approves it (a hand later promoted to manager, say). */
+export function canApproveSale(recordedById: string | null | undefined, approverId: string): { ok: boolean; message: string | null } {
+  if (recordedById && recordedById === approverId) return { ok: false, message: 'You recorded this sale, so someone else must approve it. Ask the owner or another manager.' };
+  return { ok: true, message: null };
+}

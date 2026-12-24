@@ -7,3 +7,10 @@ describe('money', () => {
   it('sums rounded amounts', () => { expect(sumAmounts([0.1, 0.2, 0.3])).toBe(0.6); expect(sumAmounts([])).toBe(0); });
   it('formats sequential invoice numbers', () => { expect(formatInvoiceNo(2026, 7)).toBe('INV-2026-0007'); expect(formatInvoiceNo(2026, 12345)).toBe('INV-2026-12345'); });
 });
+
+import { weightedMean } from './money';
+describe('weightedMean', () => {
+  it('weights by size: a big batch outweighs a small one', () => expect(weightedMean([{ value: 1.2, weight: 6000 }, { value: 2, weight: 300 }])).toBeCloseTo(1.238, 3));
+  it('is zero with nothing', () => expect(weightedMean([])).toBe(0));
+  it('falls back to a plain mean when no weights', () => expect(weightedMean([{ value: 1, weight: 0 }, { value: 3, weight: 0 }])).toBe(2));
+});

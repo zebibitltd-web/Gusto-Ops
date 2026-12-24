@@ -12,3 +12,11 @@ export const sumAmounts = (xs: number[]): number => round2(xs.reduce((a, x) => a
 
 /** INV-2026-0007 */
 export const formatInvoiceNo = (year: number, n: number): string => `INV-${year}-${String(n).padStart(4, '0')}`;
+
+/** Mean of values weighted by `weight`; falls back to a plain mean when no weight is positive. */
+export function weightedMean(items: { value: number; weight: number }[]): number {
+  if (!items.length) return 0;
+  const w = items.reduce((a, i) => a + Math.max(i.weight, 0), 0);
+  if (w <= 0) return items.reduce((a, i) => a + i.value, 0) / items.length;
+  return items.reduce((a, i) => a + i.value * Math.max(i.weight, 0), 0) / w;
+}
