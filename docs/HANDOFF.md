@@ -207,3 +207,8 @@ Stage C2: per-site kWh meter log (Manager/Owner only, audited, void+re-enter cor
 - Replaces the removed in-app factory reset. Run by hand in the Neon SQL editor, one transaction, refuses to run until `'NO'` is changed to `'YES-RESET-GUSTO'`, leaves the audit log in place and adds a `reset_operational_data` entry with the counts it removed.
 - Removes batches and everything under them, sales, payments, input receipts, expenses, shared expenses and invoice counters. Keeps farm, sites, ponds and rates, users, vendors, buyers, feed products, settings, task templates, memos, attendance, WhatsApp messages and non-batch tasks.
 - Tested on a Neon branch copy of production: refused with the guard at NO (nothing changed); with YES it cleared 7 batches, 2 sales and the rest, kept 15 ponds, 5 users, 3 buyers, 3 vendors and 7 feed products, and added the audit entry.
+
+## Release 28: tests for the sale-creation path (`sale-create.test.ts`)
+- 23 tests of `createSale` against a stand-in database: cash, credit and farm-hand statuses, kobo-rounded totals, invoice numbers in order, and that a sale refused for overselling, duplication or credit limit never takes an invoice number. Also stock override rules, access and cross-farm buyer checks, offline retries, and pond-side sales (harvest recorded, linked, batch set to harvesting).
+- Checked by breaking the code on purpose (approval skipped, counter taken too early, pending approvals ignored in the credit check): each break made tests fail.
+- Not covered: that the real database rolls back a failed sale's invoice number. That is the database's transaction guarantee, shown on a Neon branch copy in Release 24.
