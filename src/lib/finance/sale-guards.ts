@@ -138,3 +138,13 @@ export function harvestWeightCheck(avgG: number, meanG: number | null, type: 'PA
       'Check the fish count and the weight, or record a new weigh-in first.',
   };
 }
+
+/**
+ * Fish sold by weight have no count. Estimate it from the batch's latest mean weight, never more than the fish believed to
+ * remain (and at least 1). Returns null when no mean weight is known.
+ */
+export function estimateFishCount(kg: number, meanG: number | null | undefined, survivors?: number | null): number | null {
+  if (!meanG || meanG <= 0 || !(kg > 0)) return null;
+  const est = Math.max(1, Math.round((kg * 1000) / meanG));
+  return survivors != null && survivors > 0 ? Math.min(est, survivors) : est;
+}

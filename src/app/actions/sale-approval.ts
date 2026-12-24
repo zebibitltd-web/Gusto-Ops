@@ -87,12 +87,13 @@ export async function rejectSale(saleId: string, reason: string): Promise<Action
   if (!rejectSiteId || !scope.siteIds.includes(rejectSiteId)) return err('forbidden', 'Wrong site');
   if (sale.status !== 'PENDING_APPROVAL') return err('conflict', 'Not pending');
 
-  await prisma.sale.update({ 
-    where: { id: saleId }, 
-    data: { status: 'REJECTED', rejectionReason: reason.slice(0, 500) } 
+  const rejected = await prisma.$transaction(async (tx) => {
+    const r = await tx.sale.updateMany({ where: { id: saleId, status: 'PENDING_APPROVAL' }, data: { status: 'REJECTED', rejectionReason: reason.slice(0, 500) } });
+    if (r.count === 0) return false;
+    await audit('Sale', saleId, 'reject', scope.userId, { status: 'PENDING_APPROVAL' }, { status: 'REJECTED', reason }, undefined, tx);
+    return true;
   });
-  
-  await audit('Sale', saleId, 'reject', scope.userId, null, { reason });
+  if (!rejected) return err('conflict', 'Sale is not pending approval');
   revalidatePath('/sales');
   return ok({ id: saleId });
 }
@@ -113,8 +114,10 @@ export async function deleteSale(saleId: string): Promise<ActionResult<{ id: str
   if (sale.status !== 'REJECTED' && sale.status !== 'PENDING_APPROVAL') return err('conflict', 'Can only delete rejected or pending sales.');
   
   try {
-    await prisma.sale.delete({ where: { id: saleId } });
-    await audit('Sale', saleId, 'delete', scope.userId, null, null);
+    await prisma.$transaction(async (tx) => {
+      await tx.sale.delete({ where: { id: saleId } });
+      await audit('Sale', saleId, 'delete', scope.userId, { invoiceNo: sale.invoiceNo, totalAmount: sale.totalAmount, status: sale.status }, null, undefined, tx);
+    });
     revalidatePath('/sales');
     return ok({ id: saleId });
   } catch (e) { 

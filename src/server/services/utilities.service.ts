@@ -66,6 +66,14 @@ export async function refreshFixedBills(siteIds: string[], month: string) {
   });
 }
 
+/** Mean weight on a day: the latest weigh-in on or before it (so a later growth spurt does not rewrite how an old expense was split). */
+function weightOn(b: { stockingDate: Date; avgStartWeightG: number; checks: { dayNumber: number; meanWeightG: number }[] }, day: Date): number {
+  const dayNo = Math.floor((Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate()) - Date.UTC(b.stockingDate.getUTCFullYear(), b.stockingDate.getUTCMonth(), b.stockingDate.getUTCDate())) / 86_400_000) + 1;
+  let w = b.avgStartWeightG;
+  for (const c of b.checks) if (c.dayNumber <= dayNo) w = c.meanWeightG;
+  return w;
+}
+
 /** Re-derive every shared-expense bill for one site + month from its ACTIVE events. */
 export async function reallocateShared(tx: Tx, siteId: string, month: string) {
   const { start, end } = monthBounds(month);
@@ -76,7 +84,7 @@ export async function reallocateShared(tx: Tx, siteId: string, month: string) {
     where: { pond: { siteId }, isTest: false, ...overlap(month) },
     select: {
       id: true, pondId: true, stockingDate: true, closedAt: true, fingerlingsStocked: true, fishTransferredOut: true,
-      avgStartWeightG: true, checks: { orderBy: { dayNumber: 'desc' }, take: 1, select: { meanWeightG: true } },
+      avgStartWeightG: true, checks: { orderBy: { dayNumber: 'asc' }, select: { dayNumber: true, meanWeightG: true } },
     },
   });
 
@@ -85,7 +93,7 @@ export async function reallocateShared(tx: Tx, siteId: string, month: string) {
     const act = activeOn(batches, ev.date);
     const method = ALLOCATION[ev.type] ?? 'EQUAL';
     const weights = act.map(b => method === 'EQUAL' ? 1
-      : Math.max(b.fingerlingsStocked - b.fishTransferredOut, 0) * (b.checks[0]?.meanWeightG ?? b.avgStartWeightG));
+      : Math.max(b.fingerlingsStocked - b.fishTransferredOut, 0) * weightOn(b, ev.date));
     const shares = allocateShares(ev.amount, weights);
     act.forEach((b, i) => {
       const k = `${b.pondId}|${b.id}|${ev.type}`;

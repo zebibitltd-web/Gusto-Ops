@@ -51,7 +51,10 @@ export function computeFixedBills(input: { month: string; today: Date; batches: 
 
   for (const b of input.batches) {
     const from = Math.max(start, utcDay(b.stockingDate));
-    const to = Math.min(lastBillable, b.closedAt ? utcDay(b.closedAt) : lastBillable);
+    // Changeover day: when the pond is restocked the day this batch closes, the new batch owns that day (billed once).
+    const closedDay = b.closedAt ? utcDay(b.closedAt) : null;
+    const handedOver = closedDay !== null && input.batches.some(o => o.id !== b.id && o.pondId === b.pondId && utcDay(o.stockingDate) === closedDay);
+    const to = Math.min(lastBillable, closedDay !== null ? (handedOver ? closedDay - DAY : closedDay) : lastBillable);
     if (to < from) continue;
     const activeDays = (to - from) / DAY + 1;
 
@@ -87,9 +90,11 @@ export function allocateShares(amount: number, weights: number[]): number[] {
 }
 
 /** Batches that held their pond on `day` (stocking day through closing day, inclusive). */
-export function activeOn<T extends { stockingDate: Date; closedAt: Date | null }>(batches: T[], day: Date): T[] {
+export function activeOn<T extends { stockingDate: Date; closedAt: Date | null; pondId?: string }>(batches: T[], day: Date): T[] {
   const d = utcDay(day);
-  return batches.filter(b => utcDay(b.stockingDate) <= d && (!b.closedAt || utcDay(b.closedAt) >= d));
+  const on = batches.filter(b => utcDay(b.stockingDate) <= d && (!b.closedAt || utcDay(b.closedAt) >= d));
+  // A pond is one cost unit: on a changeover day the newer batch takes the day, so the pond is not counted twice.
+  return on.filter(b => !b.pondId || !on.some(o => o !== b && o.pondId === b.pondId && utcDay(o.stockingDate) > utcDay(b.stockingDate)));
 }
 
 /** Inclusive list of 'YYYY-MM' from `from` to `to` (capped so a bad date cannot create hundreds of months). */

@@ -35,7 +35,7 @@ export async function changePin(input: unknown): Promise<ActionResult<{ ok: true
   }
 
   const pinHash = await bcrypt.hash(p.data.newPin, 10);
-  await prisma.user.update({ where: { id: user.id }, data: { pinHash, mustChangePin: false } });
+  await prisma.user.update({ where: { id: user.id }, data: { pinHash, mustChangePin: false, sessionVersion: { increment: 1 } } }); // ends every other signed-in device
   await audit('User', user.id, 'change_pin', user.id, null, { changedAt: new Date() });
   return ok({ ok: true });
 }

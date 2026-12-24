@@ -13,12 +13,12 @@ export function NewBatchClient({ ponds, feedProducts }: { ponds: PondOpt[], feed
   const router = useRouter();
   const { submit, online } = useOnlineMutation<{ id: string }>('/api/batches');
   const [form, setForm] = useState({
-    pondId: ponds.find(p => !p.hasActiveBatch)?.id ?? '',
+    pondId: ponds.filter(p => !p.hasActiveBatch).length === 1 ? ponds.find(p => !p.hasActiveBatch)!.id : '',
     stockingDate: todayLagos(),
-    fingerlingsStocked: '800',
-    avgStartWeightG: '60',
+    fingerlingsStocked: '',
+    avgStartWeightG: '',
     stage: 'AUTO',
-    feedProductId: feedProducts[0]?.id ?? '',
+    feedProductId: feedProducts.length === 1 ? feedProducts[0].id : '',
   });
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -66,6 +66,7 @@ export function NewBatchClient({ ponds, feedProducts }: { ponds: PondOpt[], feed
       <div>
         <label className="label">Pond</label>
         <select value={form.pondId} onChange={e => setForm({ ...form, pondId: e.target.value })} className="input" required>
+          <option value="">Select pond…</option>
           {ponds.map(p => (
             <option key={p.id} value={p.id} disabled={p.hasActiveBatch}>
               {p.siteCode} · {p.code} {p.status === 'RESTING' ? '(Resting)' : ''} {p.hasActiveBatch ? '(has active batch)' : ''}

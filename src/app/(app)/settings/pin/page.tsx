@@ -17,7 +17,7 @@ export default function ChangePinPage() {
     if (!res.ok) { setMsg(res.message); return; }
     setMsg('PIN changed. Signing you out to log in again…');
     await signOut({ redirect: false });
-    window.location.href = '/login';
+    window.location.href = '/login?pin=changed';
   }
 
   return (

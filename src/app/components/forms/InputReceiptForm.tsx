@@ -14,7 +14,7 @@ const ITEM_TYPES = ['FINGERLINGS', 'FEED', 'MEDICATION', 'CHEMICALS', 'EQUIPMENT
 export function InputReceiptForm({ siteId, vendors, batches, feedProducts }: { siteId: string; vendors: Vendor[]; batches: BatchOpt[]; feedProducts: FeedProduct[]; }) {
   const { submit, online, pending } = useOnlineMutation<{ id: string }>('/api/inputs');
   const [form, setForm] = useState({
-    vendorId: vendors[0]?.id ?? '', batchId: '', itemType: 'FINGERLINGS' as typeof ITEM_TYPES[number],
+    vendorId: vendors.length === 1 ? vendors[0].id : '', batchId: '', itemType: 'FINGERLINGS' as typeof ITEM_TYPES[number],
     itemName: '', feedProductId: '', quantity: '', unit: 'fish', unitPrice: '',
     deliveryDate: todayLagos(), receiptNo: '', notes: '', photoUrl: ''
   });
@@ -64,7 +64,7 @@ export function InputReceiptForm({ siteId, vendors, batches, feedProducts }: { s
     <form onSubmit={onSubmit} className="space-y-4">
       <div className="text-xs text-slate-500">{online ? 'Online' : 'Offline — queued'}</div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div><label className="label">Vendor</label><select value={form.vendorId} onChange={e => setForm({ ...form, vendorId: e.target.value })} className="input" required>{vendors.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}</select></div>
+        <div><label className="label">Vendor</label><select value={form.vendorId} onChange={e => setForm({ ...form, vendorId: e.target.value })} className="input" required><option value="">Select vendor…</option>{vendors.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}</select></div>
         <div><label className="label">Batch (optional)</label><select value={form.batchId} onChange={e => setForm({ ...form, batchId: e.target.value })} className="input"><option value="">— none —</option>{batches.map(b => <option key={b.id} value={b.id}>{b.label}</option>)}</select></div>
         <div><label className="label">Item type</label><select value={form.itemType} onChange={e => { const next = e.target.value as typeof ITEM_TYPES[number]; setForm({ ...form, itemType: next, unit: next === 'FEED' ? 'bag' : 'fish' }); }} className="input">{ITEM_TYPES.map(t => <option key={t}>{t}</option>)}</select></div>
         {isFeed ? (

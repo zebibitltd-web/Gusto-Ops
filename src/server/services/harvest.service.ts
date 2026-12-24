@@ -4,10 +4,11 @@ import { appError } from '@/lib/api-error';
 import { getBatchBaseline } from '@/lib/automation/baseline';
 import { isLikelyDuplicateHarvest, checkHarvestCount, harvestWeightCheck } from '@/lib/finance/sale-guards';
 import { getBatchFeedState } from './batch-state.service';
+import { resolveFishCount, ESTIMATED_COUNT_NOTE } from './fish-count';
 
 export interface HarvestInput {
   batchId: string; date: string; type: 'PARTIAL' | 'FINAL';
-  method?: string; fishCount: number; liveWeightKg: number;
+  method?: string; /** Leave out when sold by weight: it is estimated from the average weight. */ fishCount?: number; liveWeightKg: number;
   deliveredWeightKg?: number; harvestMortalityCount?: number; cullWeightKg?: number;
   lines: { gradeCode: string; count: number; weightKg: number; unitPrice: number }[];
   photoUrl?: string; clientId?: string;
@@ -32,28 +33,31 @@ export async function recordHarvest(input: HarvestInput, userId: string, siteIds
     if (existing) return existing;
   }
 
+  const fc = await resolveFishCount(input.batchId, input.liveWeightKg, input.fishCount);
+  const fishCount = fc.count;
+
   // Double-recording guard: same batch, day, fish count and weight.
   if (!input.confirmDuplicate) {
     const sameDay = await prisma.harvestEvent.findMany({
       where: { batchId: input.batchId, date: { gte: new Date(`${input.date.slice(0, 10)}T00:00:00.000Z`), lt: new Date(new Date(`${input.date.slice(0, 10)}T00:00:00.000Z`).getTime() + 86_400_000) } },
       select: { date: true, fishCount: true, liveWeightKg: true },
     });
-    const incoming = { date: new Date(input.date), fishCount: input.fishCount, liveWeightKg: input.liveWeightKg };
+    const incoming = { date: new Date(input.date), fishCount, liveWeightKg: input.liveWeightKg };
     if (sameDay.some(h => isLikelyDuplicateHarvest(incoming, h))) {
       throw appError(409, 'DUPLICATE', 'A harvest with the same date, fish count and weight is already recorded for this batch. If this is a second, separate harvest, confirm below.');
     }
     // Counting guard: cannot harvest more fish than are believed to remain.
     const baseline = await getBatchBaseline(input.batchId);
     if (baseline) {
-      const c = checkHarvestCount(baseline.survivors, input.fishCount, input.harvestMortalityCount ?? 0);
+      const c = checkHarvestCount(baseline.survivors, fishCount, input.harvestMortalityCount ?? 0);
       if (!c.ok) throw appError(409, 'OVERCOUNT', c.message ?? 'Fish count is higher than the fish remaining.');
     }
   }
 
-  const avgWeightG = (input.liveWeightKg * 1000) / Math.max(input.fishCount, 1);
+  const avgWeightG = (input.liveWeightKg * 1000) / Math.max(fishCount, 1);
 
   // Plausibility: the average fish weight against the batch's latest weigh-in (a slipped digit in a count or weight).
-  if (!input.confirmWeight) {
+  if (!input.confirmWeight && !fc.estimated) {
     const st = await getBatchFeedState(input.batchId).catch(() => null);
     const w = harvestWeightCheck(avgWeightG, st?.weight.weightG ?? null, input.type);
     if (!w.ok) throw appError(409, 'WEIGHT_CHECK', w.message ?? 'Check the fish count and weight.');
@@ -65,7 +69,7 @@ export async function recordHarvest(input: HarvestInput, userId: string, siteIds
         data: {
           clientId: input.clientId ?? null,
           batchId: input.batchId, date: new Date(input.date), type: input.type, method: input.method,
-          fishCount: input.fishCount, liveWeightKg: input.liveWeightKg,
+          fishCount, liveWeightKg: input.liveWeightKg, notes: fc.estimated ? ESTIMATED_COUNT_NOTE : null,
           deliveredWeightKg: input.deliveredWeightKg ?? null, avgWeightG,
           harvestMortalityCount: input.harvestMortalityCount ?? 0,
           cullWeightKg: input.cullWeightKg ?? 0,

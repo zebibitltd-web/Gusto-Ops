@@ -130,3 +130,26 @@ describe('monthRange', () => {
     expect(monthRange('2010-01', '2026-12')).toHaveLength(36);
   });
 });
+
+describe('changeover day', () => {
+  const day = (s: string) => new Date(`${s}T00:00:00Z`);
+  it('bills the changeover day once (to the new batch)', () => {
+    const rates = [{ id: 'r', pondId: 'p', type: 'RENT', amount: 3100, effectiveFrom: day('2026-01-01'), createdAt: day('2026-01-01') }];
+    const batches = [
+      { id: 'a', pondId: 'p', stockingDate: day('2026-12-01'), closedAt: day('2026-12-10') },
+      { id: 'b', pondId: 'p', stockingDate: day('2026-12-10'), closedAt: null },
+    ];
+    const r = computeFixedBills({ month: '2026-12', today: day('2026-12-31'), batches, rates });
+    const rent = (id: string) => r.bills.find(x => x.batchId === id && x.type === 'RENT')!.amount;
+    expect(rent('a')).toBe(900);   // 9 days
+    expect(rent('b')).toBe(2200);  // 22 days, 10th to 31st
+  });
+  it('activeOn gives the changeover day to the newer batch only', () => {
+    const batches = [
+      { id: 'a', pondId: 'p', stockingDate: day('2026-12-01'), closedAt: day('2026-12-10') },
+      { id: 'b', pondId: 'p', stockingDate: day('2026-12-10'), closedAt: null },
+    ];
+    expect(activeOn(batches, day('2026-12-10')).map(b => b.id)).toEqual(['b']);
+    expect(activeOn(batches, day('2026-12-09')).map(b => b.id)).toEqual(['a']);
+  });
+});

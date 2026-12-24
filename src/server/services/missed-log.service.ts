@@ -21,6 +21,12 @@ export async function checkMissedLogs(meal: 'AM' | 'PM', deadline: string, today
   let alerted = 0;
   for (const b of due) {
     if (have.has(b.id)) continue;
+    // One missed-log alert per batch, meal and day, however many times the job runs.
+    const dup = await prisma.alert.findFirst({
+      where: { batchId: b.id, type: 'MISSED_LOG', message: { startsWith: `${meal} log` }, createdAt: { gte: new Date(Date.now() - 20 * 3_600_000) } },
+      select: { id: true },
+    });
+    if (dup) continue;
     const underHold = holdState(b.feedHolds, today).state === 'HOLD';
     await prisma.alert.create({
       data: {

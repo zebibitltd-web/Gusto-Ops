@@ -6,6 +6,7 @@ import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
 import { ok, err, type ActionResult } from '@/lib/types/action-result';
 import { revalidatePath } from 'next/cache';
+import { canAccessThread } from '@/lib/memo-access';
 
 export async function createMemoThread(input: unknown): Promise<ActionResult<{ id: string }>> {
   const scope = await getSessionScope();
@@ -13,9 +14,9 @@ export async function createMemoThread(input: unknown): Promise<ActionResult<{ i
 
   const schema = z.object({
     siteId: z.string().optional().nullable(),
-    title: z.string().min(1).max(120),
+    title: z.string().trim().min(1).max(120),
     targetRole: z.enum(['ALL', 'OWNER', 'MANAGER', 'FARM_HAND']).default('ALL'),
-    firstMessage: z.string().min(1).max(2000),
+    firstMessage: z.string().trim().min(1).max(2000),
   });
   
   const p = schema.safeParse(input);
@@ -54,7 +55,7 @@ export async function getThreadMessages(threadId: string): Promise<ActionResult<
 
   try {
     const thread = await prisma.memoThread.findUnique({ where: { id: threadId } });
-    if (!thread || thread.farmId !== scope.farmId) return err('not_found', 'Thread not found');
+    if (!thread || !canAccessThread(thread, scope)) return err('not_found', 'Thread not found');
 
     const messages = await prisma.memoMessage.findMany({
       where: { threadId },
@@ -74,22 +75,19 @@ export async function sendMemoMessage(input: { threadId: string, body: string })
   const scope = await getSessionScope();
   if (!scope) return err('unauthorized', 'Sign in');
 
+  const body = String(input.body ?? '').trim();
+  if (body.length < 1 || body.length > 2000) return err('validation', 'A message must be 1 to 2000 characters');
+
   try {
     const thread = await prisma.memoThread.findUnique({ where: { id: input.threadId } });
-    if (!thread || thread.farmId !== scope.farmId) return err('not_found', 'Thread not found');
-    
-    // AUTHZ FIX: Only allow sending if you created it, or it's targeted at your role/ALL
-    const canReply = thread.createdById === scope.userId || 
-                     thread.targetRole === 'ALL' || 
-                     thread.targetRole === scope.role;
-    if (!canReply) return err('forbidden', 'You do not have access to reply to this thread');
+    if (!thread || !canAccessThread(thread, scope)) return err('not_found', 'Thread not found');
 
     await prisma.$transaction([
       prisma.memoMessage.create({
         data: {
           threadId: input.threadId,
           fromUserId: scope.userId,
-          body: input.body,
+          body,
           readBy: [scope.userId]
         }
       }),
@@ -114,7 +112,7 @@ export async function markThreadRead(threadId: string): Promise<ActionResult<{ o
   try {
     // AUTHZ FIX: Verify thread belongs to the farm before allowing modifications
     const thread = await prisma.memoThread.findUnique({ where: { id: threadId } });
-    if (!thread || thread.farmId !== scope.farmId) return err('not_found', 'Thread not found');
+    if (!thread || !canAccessThread(thread, scope)) return err('not_found', 'Thread not found');
 
     const unread = await prisma.memoMessage.findMany({
       where: { threadId, NOT: { readBy: { has: scope.userId } } },
@@ -145,9 +143,10 @@ export async function toggleMemoReaction(messageId: string, emoji: string): Prom
   if (!scope) return err('unauthorized', 'Sign in');
 
   const msg = await prisma.memoMessage.findUnique({ 
-    where: { id: messageId }, include: { thread: { select: { farmId: true } } } 
+    where: { id: messageId }, include: { thread: { select: { farmId: true, createdById: true, targetRole: true, siteId: true } } } 
   });
-  if (!msg || msg.thread.farmId !== scope.farmId) return err('not_found', 'Message not found');
+  if (!msg || !canAccessThread(msg.thread, scope)) return err('not_found', 'Message not found');
+  if (emoji.length < 1 || emoji.length > 8) return err('validation', 'Invalid reaction');
 
   const currentReactions = (msg.reactions as Record<string, string[]>) || {};
   const users = currentReactions[emoji] || [];

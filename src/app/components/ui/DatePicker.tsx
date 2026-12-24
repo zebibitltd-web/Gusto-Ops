@@ -92,7 +92,7 @@ function Trigger({ btnRef, open, setOpen, label, placeholder, className, disable
         onClick={() => setOpen(!open)}
         className={`${className ?? 'input'} flex items-center justify-between gap-2 text-left`}
       >
-        <span className={label ? 'text-slate-900' : 'text-slate-400'}>{label || placeholder}</span>
+        <span className={label ? 'text-slate-900' : 'text-slate-500'}>{label || placeholder}</span>
         <CalendarIcon />
       </button>
       {/* Invisible field so a form's native `required` validation still works. */}

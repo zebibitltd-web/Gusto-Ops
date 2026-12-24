@@ -1,5 +1,6 @@
 'use server';
 import { z } from 'zod';
+import { isWeakPin } from '@/lib/pin-rules';
 import bcrypt from 'bcryptjs';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
@@ -32,6 +33,7 @@ export async function createUser(input: unknown): Promise<ActionResult<{ id: str
   
   const formattedPhone = formatPhone(p.data.phone);
   if (!formattedPhone) return err('validation', 'Invalid phone number');
+  if (isWeakPin(p.data.pin)) return err('validation', 'Choose a PIN that is not a repeated or sequential number');
   
   // Validate: Non-Owners MUST have a site
   if (p.data.role !== 'OWNER') {
@@ -151,6 +153,7 @@ export async function resetUserPin(input: { userId: string; newPin: string }): P
   if ('error' in g) return err(g.error, 'Owner only');
   const p = z.object({ userId: z.string(), newPin: z.string().min(4).max(12) }).safeParse(input);
   if (!p.success) return err('validation', p.error.issues[0].message);
+  if (isWeakPin(p.data.newPin)) return err('validation', 'Choose a PIN that is not a repeated or sequential number');
   try {
     const pinHash = await bcrypt.hash(p.data.newPin, 10);
     await prisma.user.update({ where: { id: p.data.userId, farmId: g.farmId }, data: { sessionVersion: { increment: 1 },  pinHash, mustChangePin: true } });

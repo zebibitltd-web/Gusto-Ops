@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
 import { getBatchBaseline } from '@/lib/automation/baseline';
 import { checkHarvestCount, harvestWeightCheck } from '@/lib/finance/sale-guards';
+import { resolveFishCount, ESTIMATED_COUNT_NOTE } from '@/server/services/fish-count';
 import { getBatchFeedState } from '@/server/services/batch-state.service';
 import { ok, err, type ActionResult } from '@/lib/types/action-result';
 import { revalidatePath } from 'next/cache';
@@ -18,7 +19,7 @@ export async function createHarvestFromSale(input: unknown): Promise<ActionResul
   if (!scope) return err('unauthorized', 'Sign in');
   if (scope.role === 'FARM_HAND') return err('forbidden', 'Manager or Owner only');
   const p = z.object({
-    saleId: z.string(), fishCount: z.number().int().positive().max(10_000_000),
+    saleId: z.string(), fishCount: z.number().int().positive().max(10_000_000).optional(),
     harvestMortalityCount: z.number().int().nonnegative().optional(), confirmCount: z.boolean().optional(), confirmWeight: z.boolean().optional(),
   }).safeParse(input);
   if (!p.success) return err('validation', p.error.issues[0].message);
@@ -30,18 +31,21 @@ export async function createHarvestFromSale(input: unknown): Promise<ActionResul
   if (sale.status === 'REJECTED') return err('validation', 'This sale was rejected');
   if (sale.batch.status === 'CLOSED' || sale.batch.status === 'ARCHIVED') return err('conflict', 'This batch is closed');
 
-  if (!p.data.confirmCount) {
+  const kgNow = sale.lines.reduce((a, l) => a + l.weightKg, 0);
+  let fc: { count: number; estimated: boolean };
+  try { fc = await resolveFishCount(sale.batch.id, kgNow, p.data.fishCount); }
+  catch (e) { return err('validation', (e as Error).message); }
+
+  if (!fc.estimated && !p.data.confirmCount) {
     const baseline = await getBatchBaseline(sale.batch.id);
     if (baseline) {
-      const c = checkHarvestCount(baseline.survivors, p.data.fishCount, p.data.harvestMortalityCount ?? 0);
+      const c = checkHarvestCount(baseline.survivors, fc.count, p.data.harvestMortalityCount ?? 0);
       if (!c.ok) return err('overcount', c.message ?? 'Fish count is higher than the fish remaining.');
     }
   }
-
-  if (!p.data.confirmWeight) {
-    const kgNow = sale.lines.reduce((a, l) => a + l.weightKg, 0);
+  if (!fc.estimated && !p.data.confirmWeight) {
     const st = await getBatchFeedState(sale.batch.id).catch(() => null);
-    const w = harvestWeightCheck((kgNow * 1000) / p.data.fishCount, st?.weight.weightG ?? null, 'PARTIAL');
+    const w = harvestWeightCheck((kgNow * 1000) / fc.count, st?.weight.weightG ?? null, 'PARTIAL');
     if (!w.ok) return err('weight_check', w.message ?? 'Check the fish count and weight.');
   }
 
@@ -54,15 +58,15 @@ export async function createHarvestFromSale(input: unknown): Promise<ActionResul
       const h = await tx.harvestEvent.create({
         data: {
           batchId: sale.batch!.id, date: sale.date, type: 'PARTIAL', method: 'pond-side',
-          fishCount: p.data.fishCount, liveWeightKg: kg, avgWeightG: (kg * 1000) / p.data.fishCount,
+          fishCount: fc.count, liveWeightKg: kg, avgWeightG: (kg * 1000) / fc.count,
           harvestMortalityCount: p.data.harvestMortalityCount ?? 0,
-          notes: `Recorded from sale ${sale.invoiceNo}`, enteredById: scope.userId,
-          lines: { create: sale.lines.map((l, i) => ({ gradeCode: l.gradeCode, count: i === 0 ? p.data.fishCount : 0, weightKg: l.weightKg, unitPrice: l.unitPrice, lineTotal: l.lineTotal })) },
+          notes: fc.estimated ? `Recorded from sale ${sale.invoiceNo}. ${ESTIMATED_COUNT_NOTE}` : `Recorded from sale ${sale.invoiceNo}`, enteredById: scope.userId,
+          lines: { create: sale.lines.map((l, i) => ({ gradeCode: l.gradeCode, count: i === 0 ? fc.count : 0, weightKg: l.weightKg, unitPrice: l.unitPrice, lineTotal: l.lineTotal })) },
         },
       });
       await tx.sale.update({ where: { id: sale.id }, data: { harvestId: h.id } });
       await tx.batch.updateMany({ where: { id: sale.batch!.id, status: 'ACTIVE' }, data: { status: 'HARVESTING' } });
-      await audit('HarvestEvent', h.id, 'create_from_sale', scope.userId, null, { saleId: sale.id, fishCount: p.data.fishCount, kg }, undefined, tx);
+      await audit('HarvestEvent', h.id, 'create_from_sale', scope.userId, null, { saleId: sale.id, fishCount: fc.count, kg }, undefined, tx);
       return h;
     });
     revalidatePath(`/sales/${sale.id}`);

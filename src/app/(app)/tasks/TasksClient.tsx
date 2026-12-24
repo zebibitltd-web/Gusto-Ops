@@ -92,7 +92,7 @@ export function TasksClient({
               className={`px-4 py-2 text-sm whitespace-nowrap transition-colors ${active ? 'border-b-2 border-teal-700 font-semibold text-teal-800' : 'text-slate-600 hover:text-slate-900'}`}
             >
               {t.label}
-              <span className={`ml-1.5 text-xs ${active ? 'text-teal-700' : 'text-slate-400'}`}>{count}</span>
+              <span className={`ml-1.5 text-xs ${active ? 'text-teal-700' : 'text-slate-500'}`}>{count}</span>
             </button>
           );
         })}

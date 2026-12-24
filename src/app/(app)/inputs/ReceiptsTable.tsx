@@ -22,6 +22,7 @@ export function ReceiptsTable({ receipts, today }: { receipts: ReceiptRow[]; tod
   const [sel, setSel] = useState<ReceiptRow | null>(null);
   const [tab, setTab] = useState<'edit' | 'pay' | 'void'>('edit');
   const [busy, setBusy] = useState(false);
+  const [dupAsk, setDupAsk] = useState(false);
   const [msg, setMsg] = useState('');
   const [f, setF] = useState({ quantity: '', unitPrice: '', deliveryDate: '', payAmount: '', payDate: today, method: 'TRANSFER', reference: '', reason: '' });
 
@@ -29,11 +30,12 @@ export function ReceiptsTable({ receipts, today }: { receipts: ReceiptRow[]; tod
     setSel(r); setTab('edit'); setMsg('');
     setF({ quantity: String(r.quantity), unitPrice: String(r.unitPrice), deliveryDate: r.date, payAmount: String(Math.max(r.total - r.paid, 0)), payDate: today, method: 'TRANSFER', reference: '', reason: '' });
   }
-  async function run(fn: () => Promise<{ ok: boolean; message?: string }>) {
-    setBusy(true); setMsg('');
+  async function run(fn: () => Promise<{ ok: boolean; message?: string; code?: string }>) {
+    if (busy) return;
+    setBusy(true); setMsg(''); setDupAsk(false);
     const r = await fn();
     setBusy(false);
-    if (r.ok) { setSel(null); router.refresh(); } else setMsg(r.message ?? 'Failed');
+    if (r.ok) { setSel(null); router.refresh(); } else { setMsg(r.message ?? 'Failed'); setDupAsk(r.code === 'duplicate'); }
   }
 
   const used = sel ? cleanQty(Math.max(sel.quantity - sel.remaining, 0)) : 0;
@@ -97,6 +99,12 @@ export function ReceiptsTable({ receipts, today }: { receipts: ReceiptRow[]; tod
                       <div><label className="label">Method</label><select className="input" value={f.method} onChange={e => setF({ ...f, method: e.target.value })}><option value="TRANSFER">Transfer</option><option value="CASH">Cash</option><option value="POS">POS</option><option value="CHEQUE">Cheque</option><option value="OTHER">Other</option></select></div>
                       <div><label className="label">Reference</label><input className="input" value={f.reference} onChange={e => setF({ ...f, reference: e.target.value })} /></div>
                     </div>
+                    {dupAsk && (
+                      <button type="button" className="btn-secondary w-full" disabled={busy}
+                        onClick={() => run(() => payInputReceipt({ id: sel.id, amount: Number(f.payAmount), date: f.payDate, method: f.method, reference: f.reference || undefined, confirmDuplicate: true }))}>
+                        This is a separate payment. Record it
+                      </button>
+                    )}
                     <div className="flex gap-2">
                       <button className="btn flex-1" disabled={busy}>Record payment</button>
                       <button type="button" className="btn-secondary flex-1" disabled={busy} onClick={() => run(() => payInputReceipt({ id: sel.id, amount: outstanding, date: f.payDate, method: f.method, reference: f.reference || undefined }))}>Mark paid in full</button>

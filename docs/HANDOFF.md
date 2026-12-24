@@ -156,3 +156,26 @@ Stage C2: per-site kWh meter log (Manager/Owner only, audited, void+re-enter cor
 - **Cron**: `runOncePerDay()` claims the day, runs the job and releases the claim if it fails (errors appear in the response); invoices become overdue after the due day (Lagos), not on it. Queued WhatsApp messages older than 24 h are marked failed instead of being sent late.
 - **Offline queue**: entries carry the user id; `QueueOwner` (signed-in layout) sets the owner and syncs in the background on every page. Entries queued before this release are claimed by the first user who opens the app. `/sync` offers "Confirm and resend" for held-back records (duplicate, weight, deaths, oversell with a reason).
 - Not done (R21): alert de-duplication, shared-cost drift, maker-checker on sale approval, Float money, sequential invoice numbers.
+
+## Release 21: audit fixes (Medium findings) and weight-only sales
+- **Sold by weight**: fish count is optional on harvests, pond-side sales and "No harvest linked" (`fish-count.ts`). When blank it is estimated from the batch's latest average weight (capped at the fish left) and the harvest note says so; count and weight-plausibility checks apply only to counted figures. Pond 003's 199 kg sale: open the sale and press "Record partial harvest" with the count blank.
+- **Alerts**: not raised again while an unacknowledged alert of the same type is open for the batch (or one was raised in the last 6 h); one missed-log alert per batch, meal and day.
+- **Chart FCR** uses the performance service (harvested and transferred fish accounted for).
+- **Utilities**: the changeover day (old batch closes, pond restocked the same day) is billed once, to the new batch (`computeFixedBills`, `activeOn`). Shared-cost biomass split uses the weight on the expense date, not today's.
+- **Attendance**: a second check-in tap keeps the first time.
+- **Supplier payments**: receipt row locked, no future dates, duplicate check with "Record it" confirm.
+- **Closed batches**: a corrected or voided receipt refreshes the stored close-out (`computeCloseOut(..., { refresh: true })`, audited).
+- **Tasks**: pond/batch must belong to the site; completion needs a Cloudinary photo URL and is race-safe. Backfilled batches no longer get a pile of past-due weigh tasks.
+- **Memos**: `memo-access.ts` decides who sees a thread (role, creator, site); applied to the list, messages, replies, read marks, reactions and the unread count; message bodies validated.
+- **Admin**: managers are limited to their own sites for ponds, rates and resting overrides; override needs a reason (>= 5 chars) and is audited with the before state; saving the same rate twice no longer stacks rows.
+- **Onboarding**: records a single-fish "sample" (no fabricated precision); survivors cannot exceed fish stocked; weight sanity limit.
+- **Accounts**: temporary-PIN accounts can do nothing but change the PIN (pages, actions and APIs); admin create/reset reject weak PINs; changing a PIN signs out every other device; a stale token is refused after 30 min of database trouble (was: kept for ever).
+- **Feed re-evaluate** writes before/after for every changed log into its audit row.
+- **Forms**: no risky defaults (price per kg, fish count, start weight, first buyer/batch/vendor/pond/feed); terms cannot be cleared into a cash sale by accident.
+- **Batch page** uses the batch's own cycle length (nursery 42 d, grow-out 133 d); phase markers only on the standard plan.
+- **Headers**: nosniff, frame-deny, referrer, HSTS, permissions policy (no CSP yet: needs a tested allow-list).
+- **Audit** rows for daily logs, growth checks, sale reject/delete are written in the same transaction as the change.
+- **CSV import**: proper CSV parser, every row validated first, all-or-nothing, names already on file skipped, row-level errors.
+- **Accessibility**: `AutoLabels` links bare labels to their field; low-contrast hint text darkened. WhatsApp help reply no longer promises unimplemented pond-code lookup.
+- **Farm settings** explains why there is no factory reset.
+- Still open: Float money to Decimal and sequential invoice numbers (need a migration run by the owner), CSP, 3 batches without cohort codes (data), WhatsApp provider.

@@ -83,7 +83,7 @@ export function UsersClient({ users, sites, currentUserId }: { users: any[], sit
                         <option value="OWNER">OWNER</option><option value="MANAGER">MANAGER</option><option value="FARM_HAND">FARM_HAND</option>
                       </select>
                     </td>
-                    <td>{u.role === 'OWNER' ? <span className="text-slate-400 italic">Farm-Wide</span> : u.siteCode}</td>
+                    <td>{u.role === 'OWNER' ? <span className="text-slate-500 italic">Farm-Wide</span> : u.siteCode}</td>
                     <td><span className={`badge ${u.active ? 'badge-success' : 'badge-danger'}`}>{u.active ? 'Active' : 'Inactive'}</span></td>
                     <td className="text-right space-x-2 whitespace-nowrap">
                       <button onClick={() => setEditingUser(u)} className="text-xs text-sky-600 hover:underline">Edit</button>

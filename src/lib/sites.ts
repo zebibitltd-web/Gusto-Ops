@@ -15,9 +15,11 @@ export async function getSessionScope(): Promise<SessionScope | null> {
 
   const user = await prisma.user.findUnique({
     where: { id: session.user.id },
-    select: { id: true, farmId: true, siteId: true, role: true, active: true },
+    select: { id: true, farmId: true, siteId: true, role: true, active: true, mustChangePin: true },
   });
   if (!user || !user.active) return null;
+  // A temporary PIN may only be used to set a new one: nothing else (pages, actions, APIs) works until it is changed.
+  if (user.mustChangePin) return null;
 
   let siteIds: string[];
 

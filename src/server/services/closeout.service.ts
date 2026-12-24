@@ -5,7 +5,12 @@ import { closeoutFcr } from '@/lib/automation/performance';
 import { getBatchPerformance } from './performance.service';
 import { getBatchCost } from './cost.service';
 
-export async function computeCloseOut(batchId: string, userId: string, siteIds: string[], wastageKg: number = 0) {
+/**
+ * Close a batch and store its final figures. With `refresh`, an already closed batch's stored figures are recomputed (after a
+ * receipt correction, say) without touching its status, pond, tasks or close date.
+ */
+export async function computeCloseOut(batchId: string, userId: string, siteIds: string[], wastageKgIn: number = 0, opts: { refresh?: boolean } = {}) {
+  let wastageKg = wastageKgIn;
   const b = await prisma.batch.findUnique({
     where: { id: batchId },
     include: {
@@ -13,13 +18,16 @@ export async function computeCloseOut(batchId: string, userId: string, siteIds: 
       harvests: { include: { lines: true, costs: true } },
       // Revenue counts approved sales only: sales waiting for approval or rejected are not revenue.
       sales: { where: { status: { notIn: ['PENDING_APPROVAL', 'REJECTED'] } } }, costs: true,
-      onboarding: true, inputReceipts: { where: { voidedAt: null } },
+      onboarding: true, inputReceipts: { where: { voidedAt: null } }, closeOut: true,
       children: { select: { fingerlingsStocked: true, avgStartWeightG: true } },
     },
   });
   if (!b) throw Object.assign(new Error('Batch not found'), { status: 404 });
   if (!siteIds.includes(b.pond.siteId)) throw Object.assign(new Error('Forbidden'), { status: 403 });
-  if (b.status === 'CLOSED') throw Object.assign(new Error('Batch already closed'), { status: 409 });
+  if (opts.refresh) {
+    if (b.status !== 'CLOSED' || !b.closeOut) return null;
+    wastageKg = b.closeOut.wastageKg ?? 0;
+  } else if (b.status === 'CLOSED') throw Object.assign(new Error('Batch already closed'), { status: 409 });
 
   const systemFeedKg = b.logs.reduce((a, l) => a + (l.feedActualKg ?? 0), 0);
   const backfilledFeedKg = b.inputReceipts
@@ -61,6 +69,14 @@ export async function computeCloseOut(batchId: string, userId: string, siteIds: 
   const gapKg = expectedKg - (harvestedKg + wastageKg);
 
   return prisma.$transaction(async (tx) => {
+    if (opts.refresh) {
+      const upd = await tx.batchCloseOut.update({
+        where: { batchId },
+        data: { totalHarvestedKg: harvestedKg, totalRevenue: revenue, totalCost: cost, finalFcr, finalSurvivalPct: survivalPct, costPerKg: harvestedKg > 0 ? cost / harvestedKg : 0, breakEvenPrice: harvestedKg > 0 ? cost / harvestedKg : 0, reconciliationGapKg: gapKg },
+      });
+      await audit('BatchCloseOut', batchId, 'refresh', userId, b.closeOut, upd, undefined, tx);
+      return upd;
+    }
     const co = await tx.batchCloseOut.upsert({
       where: { batchId },
       create: {

@@ -69,6 +69,15 @@ export function FarmSettingsClient({ farm }: { farm: any }) {
         <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Save Changes'}</button>
         {msg && <p className={`text-sm ${msg.includes('saved') || msg.includes('uploaded') ? 'text-emerald-600' : 'text-rose-600'}`}>{msg}</p>}
       </form>
+
+      <div className="card p-6 space-y-2">
+        <h2 className="text-lg font-semibold text-slate-900">Starting over</h2>
+        <p className="text-sm text-slate-600">
+          There is no reset button: a wipe cannot be undone and it would erase the audit trail. Batches, ponds and buyers you no longer
+          need can be closed, archived or deactivated, and their history stays in your reports. To clear the whole farm, ask for a
+          database reset from a backup point; it is done outside the app so it can be checked first.
+        </p>
+      </div>
     </div>
   );
 }

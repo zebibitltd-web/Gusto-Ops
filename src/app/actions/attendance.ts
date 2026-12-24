@@ -17,7 +17,7 @@ export async function checkIn(): Promise<ActionResult<{ id: string }>> {
   const log = await prisma.attendanceLog.upsert({
     where: { userId_date: { userId: scope.userId, date: today } },
     create: { userId: scope.userId, siteId: targetSiteId, date: today, checkInAt: new Date(), recordedById: scope.userId },
-    update: { checkInAt: new Date() },
+    update: {}, // a second tap must not move the first check-in time
   });
   
   revalidatePath('/dashboard');

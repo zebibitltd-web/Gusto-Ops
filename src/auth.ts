@@ -71,6 +71,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.mustChangePin = (params.user as any).mustChangePin;
         token.sessionVersion = (params.user as any).sessionVersion ?? 0;
         token.lastActive = Date.now();
+        token.checkedAt = Date.now();
         return token;
       }
 
@@ -97,10 +98,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           
           token.role = dbUser.role;
           token.mustChangePin = dbUser.mustChangePin;
+          token.checkedAt = Date.now();
         } catch (error) {
-          // CRITICAL FIX: If DB drops, FAIL OPEN. 
-          // Keep the user logged in with their existing token data.
-          console.error("JWT DB check failed (failing open):", error);
+          // If the database is briefly unreachable, keep people working (a farm hand mid-task) for up to 30 minutes since the
+          // last successful check; after that, a deactivated or reset account must not stay signed in on a stale token.
+          console.error("JWT DB check failed:", error);
+          const last = typeof token.checkedAt === 'number' ? token.checkedAt : 0;
+          if (Date.now() - last > 30 * 60_000) return null;
         }
       }
       

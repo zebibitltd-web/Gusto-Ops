@@ -95,6 +95,10 @@ export async function onboardBatch(
   const dayNumber = daysBetween(batch.stockingDate, todayFarm()) + 1;
   if (dayNumber <= 7) throw Object.assign(new Error('Batch is too recent to need onboarding.'), { status: 400 });
   if (input.meanWeightG <= 0 || input.survivors <= 0) throw Object.assign(new Error('Invalid baseline'), { status: 400 });
+  if (input.meanWeightG > 5000) throw Object.assign(new Error('Average weight looks wrong (over 5 kg per fish).'), { status: 400 });
+  const stockedLeft = batch.fingerlingsStocked - batch.fishTransferredOut;
+  if (input.survivors > stockedLeft) throw Object.assign(new Error(`Survivors (${input.survivors.toLocaleString('en-US')}) cannot be more than the fish stocked (${stockedLeft.toLocaleString('en-US')}).`), { status: 400 });
+  if ((input.priorDeaths ?? 0) > batch.fingerlingsStocked) throw Object.assign(new Error('Prior deaths cannot be more than the fish stocked.'), { status: 400 });
 
   return prisma.$transaction(async (tx) => {
     await tx.batchOnboarding.create({
@@ -108,7 +112,7 @@ export async function onboardBatch(
     const lostBefore = onboardingLoss(batch.fingerlingsStocked, { actualSurvivors: input.survivors, priorDeaths: input.priorDeaths ?? 0 });
     await tx.growthCheck.upsert({
       where: { batchId_dayNumber: { batchId: batch.id, dayNumber } },
-      create: { batchId: batch.id, dayNumber, sampleSize: 20, meanWeightG: input.meanWeightG, deathsToDate: lostBefore, checkedById: userId, individualWeights: [input.meanWeightG] },
+      create: { batchId: batch.id, dayNumber, sampleSize: 1, meanWeightG: input.meanWeightG, deathsToDate: lostBefore, checkedById: userId, individualWeights: [input.meanWeightG] },
       update: { meanWeightG: input.meanWeightG, deathsToDate: lostBefore },
     });
     await audit('BatchOnboarding', batch.id, 'create', userId, null, { dayNumber, ...input }, undefined, tx);

@@ -45,6 +45,16 @@ export async function createTask(input: unknown): Promise<ActionResult<{ id: str
     return err('forbidden', 'Site not in your scope');
   }
 
+  // The pond and batch must belong to this site (a pasted id from another site or farm is refused).
+  if (p.data.pondId) {
+    const pond = await prisma.pond.findUnique({ where: { id: p.data.pondId }, select: { siteId: true } });
+    if (!pond || pond.siteId !== p.data.siteId) return err('validation', 'That pond is not in this site');
+  }
+  if (p.data.batchId) {
+    const batch = await prisma.batch.findUnique({ where: { id: p.data.batchId }, select: { pond: { select: { siteId: true } } } });
+    if (!batch || batch.pond.siteId !== p.data.siteId) return err('validation', 'That batch is not in this site');
+  }
+
   if (p.data.assignedToId) {
     const assignee = await prisma.user.findUnique({ where: { id: p.data.assignedToId } });
     if (!assignee || assignee.farmId !== g.scope.farmId || !assignee.active) {

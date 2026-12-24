@@ -96,7 +96,7 @@ export async function POST(req: Request) {
         await prisma.whatsAppMessage.create({
           data: {
             direction: 'OUTBOUND', toPhone: from, kind: 'text',
-            body: 'Gusto Ops: reply with pond code (e.g. P1) for status.',
+            body: 'Gusto Ops: alerts and task reminders arrive here. To record logs, sales or weigh-ins, open the Gusto Ops app.',
             status: 'QUEUED',
           },
         });

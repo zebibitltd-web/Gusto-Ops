@@ -3,6 +3,21 @@ import { type AlertDraft } from '@/lib/automation/alerts';
 import { enqueueTemplate } from './whatsapp.service';
 import { waitUntil } from '@vercel/functions';
 
+/**
+ * The same condition must not raise the same alert (and the same WhatsApp message) again every time a log is saved:
+ * skip a draft when an unacknowledged alert of that type is still open for the batch, or one was raised in the last 6 hours.
+ */
+async function alreadyRaised(batchId: string, type: AlertDraft['type']): Promise<boolean> {
+  const hit = await prisma.alert.findFirst({
+    where: {
+      batchId, type,
+      OR: [{ acknowledgedAt: null, createdAt: { gte: new Date(Date.now() - 3 * 86_400_000) } }, { createdAt: { gte: new Date(Date.now() - 6 * 3_600_000) } }],
+    },
+    select: { id: true },
+  });
+  return !!hit;
+}
+
 export async function raiseAlerts(
   batchId: string,
   drafts: AlertDraft[],
@@ -28,6 +43,7 @@ export async function raiseAlerts(
 
   let anyQueued = false;
   for (const d of drafts) {
+    if (await alreadyRaised(batchId, d.type)) continue;
     const alert = await prisma.alert.create({ data: { batchId, ...d } });
     for (const u of recipients) {
       const delivery = await prisma.alertDelivery.create({

@@ -82,3 +82,11 @@ describe('harvestWeightCheck', () => {
   it('flags an implausibly large partial average', () => { expect(harvestWeightCheck(5000, 1000, 'PARTIAL').ok).toBe(false); });
   it('does not judge without a known mean weight', () => { expect(harvestWeightCheck(5000, null).ok).toBe(true); });
 });
+
+import { estimateFishCount } from './sale-guards';
+describe('estimateFishCount', () => {
+  it('divides weight by the mean fish weight', () => { expect(estimateFishCount(199, 800)).toBe(249); });
+  it('never exceeds the fish remaining', () => { expect(estimateFishCount(199, 800, 100)).toBe(100); });
+  it('is null without a mean weight', () => { expect(estimateFishCount(199, null)).toBeNull(); });
+  it('is at least one fish', () => { expect(estimateFishCount(0.01, 800)).toBe(1); });
+});

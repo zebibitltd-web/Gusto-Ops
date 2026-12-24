@@ -57,22 +57,11 @@ export async function getChartData(batchId: string): Promise<ChartData> {
     growth.push({ day: d, target: planWeight(d, batch.avgStartWeightG, targetG, batch.targetCycleDays), actual: checkByDay.get(d) ?? null });
   }
 
-  const feedByDay = new Map<number, number>();
-  for (const log of batch.logs) {
-    const day = daysBetween(batch.stockingDate, log.date) + 1;
-    if (day < 1) continue;
-    feedByDay.set(day, (feedByDay.get(day) ?? 0) + (log.feedActualKg ?? 0));
-  }
-  // Cumulative FCR from the measured baseline (same definition as everywhere else), one point per weigh-in.
   const fcr: FcrPoint[] = [];
+  // Same function as the performance panel, so harvested and transferred fish are accounted for here too.
   if (perf) {
-    const base = perf.points[0];
-    const baseBiomass = (base.survivors * base.weightG) / 1000;
-    for (const pt of perf.points.slice(1)) {
-      let feedToCheck = 0;
-      for (const [day, kg] of feedByDay) if (day > base.day && day <= pt.day) feedToCheck += kg;
-      const gainKg = (pt.survivors * pt.weightG) / 1000 - baseBiomass;
-      fcr.push({ day: pt.day, fcr: gainKg > 0 && feedToCheck > 0 ? Math.round((feedToCheck / gainKg) * 100) / 100 : null, target: fcrTarget });
+    for (const pt of perf.cumulative) {
+      fcr.push({ day: pt.day, fcr: pt.fcr != null ? Math.round(pt.fcr * 100) / 100 : null, target: fcrTarget });
     }
   }
 

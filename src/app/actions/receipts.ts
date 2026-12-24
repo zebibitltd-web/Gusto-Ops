@@ -15,6 +15,7 @@ const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const done = () => { revalidatePath('/inputs'); revalidatePath('/analytics'); revalidatePath('/admin/feed-products'); revalidatePath('/batches'); };
 const fromError = <T,>(e: unknown): ActionResult<T> => {
   const status = (e as { status?: number })?.status;
+  if ((e as { code?: string })?.code === 'DUPLICATE') return err('duplicate', (e as Error).message);
   return status && status < 500 ? err(status === 403 ? 'forbidden' : status === 404 ? 'not_found' : 'validation', (e as Error).message) : err('db_error', 'Internal error');
 };
 
@@ -34,7 +35,7 @@ export async function editInputReceipt(input: unknown): Promise<ActionResult<{ i
 
 const paySchema = z.object({
   id: z.string().min(1), amount: z.number().positive().max(1e10), date: ymd,
-  method: z.enum(['CASH', 'TRANSFER', 'POS', 'CHEQUE', 'OTHER']), reference: z.string().max(120).optional(),
+  method: z.enum(['CASH', 'TRANSFER', 'POS', 'CHEQUE', 'OTHER']), reference: z.string().max(120).optional(), confirmDuplicate: z.boolean().optional(),
 });
 export async function payInputReceipt(input: unknown): Promise<ActionResult<{ id: string }>> {
   const g = await guard(); if (!g.ok) return err(g.code, g.message);

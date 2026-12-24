@@ -5,12 +5,19 @@ import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
 import { ok, err, type ActionResult } from '@/lib/types/action-result';
 import { revalidatePath } from 'next/cache';
+import { getSessionScope } from '@/lib/sites';
 
 async function requireOwner(): Promise<{ error: 'unauthorized' | 'forbidden' } | { userId: string, farmId: string }> {
   const session = await auth();
   if (!session?.user) return { error: 'unauthorized' };
   if (session.user.role !== 'OWNER') return { error: 'forbidden' };
   return { userId: session.user.id, farmId: session.user.farmId };
+}
+
+/** Owners reach every site of the farm; managers only the sites they are assigned to. */
+async function canReachSite(siteId: string): Promise<boolean> {
+  const scope = await getSessionScope();
+  return !!scope && scope.siteIds.includes(siteId);
 }
 
 async function requireManagerOrOwner(): Promise<{ error: 'unauthorized' | 'forbidden' } | { userId: string, farmId: string }> {
@@ -85,6 +92,7 @@ export async function createPond(input: unknown): Promise<ActionResult<{ id: str
   
   const site = await prisma.site.findFirst({ where: { id: p.data.siteId, farmId: g.farmId } });
   if (!site) return err('not_found', 'Site not found in your farm');
+  if (!(await canReachSite(site.id))) return err('forbidden', 'This site is not in your scope');
   const surfaceM2 = p.data.lengthFt * p.data.widthFt * 0.092903;
   const volumeM3 = surfaceM2 * p.data.depthFt * 0.3048;
   
@@ -109,6 +117,7 @@ export async function deletePond(pondId: string): Promise<ActionResult<{ id: str
   if ('error' in g) return err(g.error, 'Manager or Owner only');
   const pond = await prisma.pond.findFirst({ where: { id: pondId, site: { farmId: g.farmId } }, include: { _count: { select: { batches: true } } } });
   if (!pond) return err('not_found', 'Pond not found');
+  if (!(await canReachSite(pond.siteId))) return err('forbidden', 'This pond is not in your scope');
   if (pond._count.batches > 0) return err('conflict', 'Cannot delete a pond that has history of batches.');
   try {
     await prisma.pond.delete({ where: { id: pondId } });
@@ -131,8 +140,12 @@ export async function setPondRate(input: { pondId: string, type: 'RENT'|'POWER',
 
   try {
     // The pond must belong to the caller's farm (previously unchecked).
-    const pond = await prisma.pond.findFirst({ where: { id: input.pondId, site: { farmId: g.farmId } }, select: { id: true } });
+    const pond = await prisma.pond.findFirst({ where: { id: input.pondId, site: { farmId: g.farmId } }, select: { id: true, siteId: true } });
     if (!pond) return err('not_found', 'Pond not found');
+    if (!(await canReachSite(pond.siteId))) return err('forbidden', 'This pond is not in your scope');
+    // Saving the same rate again must not stack duplicate rows.
+    const same = await prisma.pondRate.findFirst({ where: { pondId: input.pondId, type: input.type, amount: input.amount, effectiveFrom: effective, isTest: false }, select: { id: true } });
+    if (same) return ok({ id: same.id });
     const rate = await prisma.pondRate.create({
       data: { pondId: input.pondId, type: input.type, amount: input.amount, effectiveFrom: effective }
     });
@@ -145,10 +158,16 @@ export async function setPondRate(input: { pondId: string, type: 'RENT'|'POWER',
 export async function forceEndResting(pondId: string, reason: string): Promise<ActionResult<{ id: string }>> {
   const g = await requireManagerOrOwner();
   if ('error' in g) return err(g.error, 'Manager or Owner only');
-  
+  const why = String(reason ?? '').trim();
+  if (why.length < 5) return err('validation', 'Give a reason (at least 5 characters)');
+
   try {
-    await prisma.pond.update({ where: { id: pondId, site: { farmId: g.farmId } }, data: { status: 'ACTIVE', restingUntil: null } });
-    await audit('Pond', pondId, 'force_end_resting', g.userId, null, { reason });
+    const pond = await prisma.pond.findFirst({ where: { id: pondId, site: { farmId: g.farmId } }, select: { id: true, siteId: true, status: true, restingUntil: true } });
+    if (!pond) return err('not_found', 'Pond not found');
+    if (!(await canReachSite(pond.siteId))) return err('forbidden', 'This pond is not in your scope');
+    if (pond.status !== 'RESTING') return err('conflict', 'This pond is not resting.');
+    await prisma.pond.update({ where: { id: pondId }, data: { status: 'ACTIVE', restingUntil: null } });
+    await audit('Pond', pondId, 'force_end_resting', g.userId, { status: pond.status, restingUntil: pond.restingUntil }, { reason: why });
     revalidatePath('/ponds');
     return ok({ id: pondId });
   } catch (e) { return err('db_error', 'Internal error'); }

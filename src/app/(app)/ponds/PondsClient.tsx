@@ -163,7 +163,7 @@ export function PondsClient({ sites, currentSiteId }: { sites: any[], currentSit
                           </div>
                         </div>
                       ) : (
-                        <div className="h-full flex items-center justify-center text-sm text-slate-400 italic py-2">
+                        <div className="h-full flex items-center justify-center text-sm text-slate-500 italic py-2">
                           {isResting ? 'Pond is resting' : 'Pond is empty'}
                         </div>
                       )}

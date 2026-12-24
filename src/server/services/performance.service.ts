@@ -22,6 +22,8 @@ export interface BatchPerformance {
   fcrClass: FcrClass | null;
   /** Feed-limited growth ceiling at the last measured weight: FAO ration x farm factor / target FCR. */
   expectedSgr: number;
+  /** FCR from the baseline to each later weigh-in (harvested and transferred fish accounted for), for the chart. */
+  cumulative: { day: number; fcr: number | null }[];
   note: string | null;
 }
 
@@ -87,8 +89,10 @@ export async function getBatchPerformance(batchId: string): Promise<BatchPerform
   else if (sinceBaseline?.quality === 'NO_GAIN') note = 'No weight gain between weigh-ins. Check sample, feeding and water.';
   else if (lastInterval?.quality === 'SHORT') note = 'Weigh-ins under 7 days apart. FCR is indicative.';
 
+  const cumulative = points.slice(1).map((pt) => ({ day: pt.day, fcr: windowBetween(points[0], pt).fcr ?? null }));
+
   return {
-    stage: b.stage, baseline: { ...baseline, date: baselineDate }, points, sinceBaseline, lastInterval,
+    stage: b.stage, cumulative, baseline: { ...baseline, date: baselineDate }, points, sinceBaseline, lastInterval,
     benchmark: fcrBenchmark(last.weightG), fcrTarget: target, fcrClass: classifyFcr(headline, target, settings.fcrAlertMultiplier),
     expectedSgr: expectedSgrFromRation(faoRationPct(last.weightG, settings.defaultTempC) * factor, target), note,
   };

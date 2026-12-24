@@ -1,6 +1,7 @@
 import { getSessionScope } from '@/lib/sites';
 import { prisma } from '@/lib/prisma';
 import { redirect } from 'next/navigation';
+import { memoThreadWhere } from '@/lib/memo-access';
 import { MemoClient } from './MemoClient';
 
 export const dynamic = 'force-dynamic';
@@ -11,13 +12,7 @@ export default async function MemosPage() {
 
   // Fetch threads relevant to the user's role and farm
   const threads = await prisma.memoThread.findMany({
-    where: { 
-      farmId: scope.farmId,
-      OR: [
-        { targetRole: 'ALL' },
-        { targetRole: scope.role }
-      ]
-    },
+    where: memoThreadWhere(scope),
     include: {
       messages: {
         orderBy: { createdAt: 'desc' },
@@ -28,7 +23,7 @@ export default async function MemosPage() {
     orderBy: { updatedAt: 'desc' },
   });
 
-  const sites = await prisma.site.findMany({ where: { farmId: scope.farmId }, select: { id: true, name: true } });
+  const sites = await prisma.site.findMany({ where: { farmId: scope.farmId, id: { in: scope.siteIds } }, select: { id: true, name: true } });
 
   return (
     <div className="h-[calc(100vh-8rem)] animate-fade-in">

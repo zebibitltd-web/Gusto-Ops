@@ -1,9 +1,16 @@
 import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
+import { computeCloseOut } from './closeout.service';
 import type { Prisma } from '@prisma/client';
+import { isLikelyDuplicatePayment } from '@/lib/finance/sale-guards';
 import { planReceiptEdit, planPayment, planVoid, type ReceiptState } from '@/lib/finance/receipt-edit';
 
 type Tx = Prisma.TransactionClient;
+/** A corrected or voided receipt changes a closed batch's cost: refresh its stored close-out so the two cannot disagree. */
+async function refreshClosedSnapshot(batchId: string | null | undefined, userId: string, siteIds: string[]) {
+  if (!batchId) return;
+  await computeCloseOut(batchId, userId, siteIds, 0, { refresh: true }).catch(() => null);
+}
 const fail = (status: number, message: string) => Object.assign(new Error(message), { status });
 
 async function load(tx: Tx, id: string, siteIds: string[]) {
@@ -22,7 +29,7 @@ async function load(tx: Tx, id: string, siteIds: string[]) {
 }
 
 /** Correct quantity / price / delivery date without breaking FIFO costing or stock. */
-export async function updateReceipt(
+async function updateReceiptCore(
   id: string, edit: { quantity?: number; unitPrice?: number; deliveryDate?: string }, userId: string, siteIds: string[],
 ) {
   return prisma.$transaction(async (tx) => {
@@ -76,15 +83,24 @@ export async function updateReceipt(
 
 /** Record a payment in the ledger; paid amount and status are derived from it. */
 export async function recordReceiptPayment(
-  id: string, pay: { amount: number; date: string; method: string; reference?: string }, userId: string, siteIds: string[],
+  id: string, pay: { amount: number; date: string; method: string; reference?: string; confirmDuplicate?: boolean }, userId: string, siteIds: string[],
 ) {
   return prisma.$transaction(async (tx) => {
+    // Lock the receipt so two simultaneous payments cannot both read the same paid amount.
+    await tx.$queryRaw`SELECT id FROM "InputReceipt" WHERE id = ${id} FOR UPDATE`;
     const { r, state } = await load(tx, id, siteIds);
     if (state.voided) throw fail(400, 'This receipt is voided.');
     const plan = planPayment(r.totalAmount, r.paidAmount, pay.amount);
     if (!plan.ok) throw fail(400, plan.message);
     const date = new Date(pay.date);
     if (Number.isNaN(date.getTime())) throw fail(400, 'Invalid payment date');
+    if (date.getTime() > Date.now() + 36 * 3_600_000) throw fail(400, 'The payment date cannot be in the future.');
+    if (!pay.confirmDuplicate) {
+      const earlier = await tx.inputPayment.findMany({ where: { inputId: id }, select: { amount: true, method: true, date: true, reference: true, createdAt: true } });
+      if (earlier.some(e => isLikelyDuplicatePayment({ amount: pay.amount, method: pay.method, date, reference: pay.reference }, e))) {
+        throw Object.assign(new Error('This looks like a payment that was already recorded (same reference, or the same amount just now). If it is a different payment, confirm below.'), { status: 409, code: 'DUPLICATE' });
+      }
+    }
     const payment = await tx.inputPayment.create({
       data: { inputId: id, date, amount: pay.amount, method: pay.method, reference: pay.reference ?? null, recordedById: userId },
     });
@@ -95,7 +111,7 @@ export async function recordReceiptPayment(
 }
 
 /** Void (never delete) an untouched, unpaid receipt. Removes its stock and excludes it from all costs. */
-export async function voidReceipt(id: string, reason: string, userId: string, siteIds: string[]) {
+async function voidReceiptCore(id: string, reason: string, userId: string, siteIds: string[]) {
   return prisma.$transaction(async (tx) => {
     const { r, state } = await load(tx, id, siteIds);
     const plan = planVoid(state, r.feedProduct?.stockKg ?? null);
@@ -109,4 +125,16 @@ export async function voidReceipt(id: string, reason: string, userId: string, si
     await audit('InputReceipt', id, 'void', userId, r, { voided: true, reason }, undefined, tx);
     return updated;
   });
+}
+
+export async function updateReceipt(id: string, edit: { quantity?: number; unitPrice?: number; deliveryDate?: string }, userId: string, siteIds: string[]) {
+  const r = await updateReceiptCore(id, edit, userId, siteIds);
+  await refreshClosedSnapshot(r.batchId, userId, siteIds);
+  return r;
+}
+
+export async function voidReceipt(id: string, reason: string, userId: string, siteIds: string[]) {
+  const r = await voidReceiptCore(id, reason, userId, siteIds);
+  await refreshClosedSnapshot(r.batchId, userId, siteIds);
+  return r;
 }

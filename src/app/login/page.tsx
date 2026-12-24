@@ -4,7 +4,8 @@ import { LoginForm } from './LoginForm';
 
 export const dynamic = 'force-dynamic';
 
-export default async function LoginPage() {
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ pin?: string }> }) {
+  const sp = await searchParams;
   const notices = await getLoginNotices().catch(() => []);
   return (
     <div className="min-h-screen grid lg:grid-cols-2">
@@ -25,6 +26,7 @@ export default async function LoginPage() {
             <h2 className="text-2xl font-bold text-slate-900">Sign in</h2>
             <p className="text-sm text-slate-500 mt-1">Use your phone number and PIN</p>
           </div>
+          {sp.pin === 'changed' && <p className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800" role="status">PIN changed. Sign in with your new PIN. Other devices were signed out.</p>}
           <NoticeBanner notices={notices} />
           <LoginForm />
         </div>

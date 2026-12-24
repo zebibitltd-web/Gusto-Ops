@@ -1,4 +1,5 @@
 'use server';
+import { memoThreadWhere } from '@/lib/memo-access';
 import { getSessionScope } from '@/lib/sites';
 import { prisma } from '@/lib/prisma';
 
@@ -22,10 +23,7 @@ export async function getNotifications() {
     }),
     prisma.memoMessage.count({
       where: {
-        thread: {
-          farmId: scope.farmId,
-          OR: [{ targetRole: 'ALL' }, { targetRole: scope.role }]
-        },
+        thread: memoThreadWhere(scope),
         NOT: { readBy: { has: scope.userId } }
       }
     }),

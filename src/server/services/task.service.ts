@@ -54,7 +54,8 @@ export async function generateBatchTasks(batchId: string) {
   let created = 0;
   for (const day of weighDays) {
     const dueAt = new Date(batch.stockingDate.getTime() + day * 86_400_000);
-    const isPast = dueAt < today;
+    // A batch entered after the fact (backfill, onboarding) must not start with a pile of weigh-ins that were due long ago.
+    if (dueAt < today) continue;
     const existing = await prisma.task.findFirst({
       where: { batchId, type: 'WEIGH', dueAt: { gte: new Date(dueAt.getTime() - 86_400_000), lte: new Date(dueAt.getTime() + 86_400_000) } },
     });
@@ -64,10 +65,10 @@ export async function generateBatchTasks(batchId: string) {
         siteId: batch.pond.siteId, pondId: batch.pondId, batchId,
         title: nursery ? `Weigh 50 fish (bulk) — Day ${day}` : `Weigh 20 fish — Day ${day}`,
         description: nursery ? 'Weigh at least 50 fish together; record the count and the total weight (bulk weigh), and re-count survivors.' : 'Sample 20 fish.',
-        type: 'WEIGH', dueAt, status: isPast ? 'OVERDUE' : 'PENDING',
+        type: 'WEIGH', dueAt, status: 'PENDING',
       },
     });
-    if (!isPast) created++;
+    created++;
   }
   return created;
 }

@@ -85,8 +85,12 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
   const currentWeight = latestCheck?.meanWeightG ?? b.onboarding?.actualMeanWeightG ?? b.avgStartWeightG;
   const cumSgr = sgr(b.avgStartWeightG, currentWeight, day);
 
-  const progressPct = Math.min((day / 133) * 100, 100);
-  const daysRemaining = Math.max(133 - day, 0);
+  // The planned cycle belongs to the batch (nursery batches are short); the phase markers apply only to the standard 133-day plan.
+  const nurseryBatch = b.stage === 'NURSERY';
+  const cycleDays = b.targetCycleDays || (nurseryBatch ? 42 : 133);
+  const standardPlan = !nurseryBatch && cycleDays === 133;
+  const progressPct = Math.min((day / cycleDays) * 100, 100);
+  const daysRemaining = Math.max(cycleDays - day, 0);
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -120,7 +124,7 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
       <section className="card p-6 bg-gradient-to-br from-slate-800 to-slate-900 text-white">
         <div className="flex justify-between items-end mb-4">
           <div>
-            <h2 className="text-lg font-bold">133-Day Grow-Out Timeline</h2>
+            <h2 className="text-lg font-bold">{cycleDays}-Day {nurseryBatch ? 'Nursery' : 'Grow-Out'} Timeline</h2>
             <p className="text-slate-400 text-sm">Cumulative SGR: <strong className="text-teal-400">{cumSgr.toFixed(2)}% / day</strong></p>
           </div>
           <div className="text-right">
@@ -131,17 +135,22 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
         
         <div className="relative w-full h-4 bg-slate-700 rounded-full overflow-hidden">
           <div className="absolute top-0 left-0 h-full bg-teal-500 transition-all duration-1000" style={{ width: `${progressPct}%` }}></div>
-          <div className="absolute top-0 left-[11%] h-full w-0.5 bg-slate-900"></div>
+          {standardPlan && <><div className="absolute top-0 left-[11%] h-full w-0.5 bg-slate-900"></div>
           <div className="absolute top-0 left-[37%] h-full w-0.5 bg-slate-900"></div>
-          <div className="absolute top-0 left-[65%] h-full w-0.5 bg-slate-900"></div>
+          <div className="absolute top-0 left-[65%] h-full w-0.5 bg-slate-900"></div></>}
         </div>
         
         <div className="flex justify-between text-[10px] text-slate-500 mt-2">
-          <span>Day 1 (60g)</span>
-          <span>Day 15 (100g)</span>
-          <span>Day 50 (250g)</span>
-          <span>Day 87 (500g)</span>
-          <span>Day 133 (960g)</span>
+          {standardPlan ? (<>
+            <span>Day 1 (60g)</span>
+            <span>Day 15 (100g)</span>
+            <span>Day 50 (250g)</span>
+            <span>Day 87 (500g)</span>
+            <span>Day 133 (960g)</span>
+          </>) : (<>
+            <span>Day 1 ({Math.round(b.avgStartWeightG)}g)</span>
+            <span>Day {cycleDays}{b.targetWeightG ? ` (${Math.round(b.targetWeightG)}g)` : ''}</span>
+          </>)}
         </div>
       </section>
 

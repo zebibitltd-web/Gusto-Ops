@@ -2,13 +2,14 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getSessionScope } from '@/lib/sites';
 import { prisma } from '@/lib/prisma';
+import { todayFarm } from '@/lib/utils/date';
 
 export const runtime = 'nodejs';
 
 const schema = z.object({
   taskId: z.string(),
-  notes: z.string().optional(),
-  photoUrl: z.string().url().optional(),
+  notes: z.string().max(1000).optional(),
+  photoUrl: z.string().url().startsWith('https://res.cloudinary.com/').optional(),
 });
 
 export async function POST(req: Request) {
@@ -38,7 +39,7 @@ export async function POST(req: Request) {
 
   // Prevent early completion of WEIGH tasks
   if (task.type === 'WEIGH' && task.batch) {
-    const daysSinceStocking = Math.floor((new Date().getTime() - new Date(task.batch.stockingDate).getTime()) / 86400000);
+    const daysSinceStocking = Math.floor((todayFarm().getTime() - new Date(task.batch.stockingDate).getTime()) / 86400000);
     const match = task.title.match(/Day (\d+)/);
     const targetDay = match ? parseInt(match[1]) : 0;
 
@@ -63,8 +64,9 @@ export async function POST(req: Request) {
   const isManager = scope.role === 'OWNER' || scope.role === 'MANAGER';
   const newStatus = isManager ? 'COMPLETED' : 'PENDING_VERIFICATION';
 
-  const updated = await prisma.task.update({
-    where: { id: p.data.taskId },
+  // Only an open task can be completed; two people tapping at once cannot both succeed.
+  const res = await prisma.task.updateMany({
+    where: { id: p.data.taskId, status: { in: ['PENDING', 'OVERDUE', 'IN_PROGRESS'] } },
     data: {
       status: newStatus,
       completedAt: new Date(),
@@ -73,5 +75,6 @@ export async function POST(req: Request) {
       photoUrl: p.data.photoUrl || task.photoUrl,
     },
   });
-  return NextResponse.json(updated);
+  if (res.count === 0) return NextResponse.json({ error: 'This task has already been submitted or finished.' }, { status: 409 });
+  return NextResponse.json(await prisma.task.findUnique({ where: { id: p.data.taskId } }));
 }

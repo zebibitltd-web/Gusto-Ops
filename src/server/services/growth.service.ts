@@ -116,6 +116,7 @@ export async function submitGrowth(input: GrowthInput, userId: string, siteIds: 
         }
       }
     }
+    await audit('GrowthCheck', c.id, input.confirm && warnings.length ? 'upsert_confirmed_warnings' : 'upsert', userId, null, { ...c, warnings }, undefined, tx);
     return c;
   });
 
@@ -129,7 +130,6 @@ export async function submitGrowth(input: GrowthInput, userId: string, siteIds: 
   const now = new Date();
   const recommendedDailyKg = Math.round(state.ration.targetDailyKg * (scheduleInForce(schedRows, now).rationPct / 100) * holdState(holdRows, now).multiplier * 100) / 100;
 
-  await audit('GrowthCheck', check.id, input.confirm && warnings.length ? 'upsert_confirmed_warnings' : 'upsert', userId, null, { ...check, warnings });
 
   // Uncertainty of the growth rate since the previous weigh-in.
   let sgrMarginPct: number | null = null;

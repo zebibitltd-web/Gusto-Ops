@@ -11,7 +11,7 @@ const schema = z.object({
   date: z.string(),
   type: z.enum(['PARTIAL', 'FINAL']),
   method: z.string().optional(),
-  fishCount: z.number().int().positive(),
+  fishCount: z.number().int().positive().optional(),
   liveWeightKg: z.number().positive(),
   deliveredWeightKg: z.number().positive().optional(),
   harvestMortalityCount: z.number().int().nonnegative().optional(),

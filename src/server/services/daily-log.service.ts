@@ -161,12 +161,12 @@ export async function submitLog(input: LogInput, userId: string, siteIds: string
     }
     await tx.dailyLog.update({ where: { id: l.id }, data: { feedCost } });
 
+    await audit('DailyLog', l.id, 'upsert', userId, null, l, undefined, tx);
     return { log: l, survivorsAfterToday, deathDelta };
   }, { timeout: 20_000, maxWait: 10_000 });
 
   const drafts = evaluateWater({ ph: input.ph, tanMgL: input.tanMgL, doMgL: input.doMgL, tempC: input.waterTempC }, day, input.deaths, log.survivorsAfterToday);
   await raiseAlerts(input.batchId, drafts, { pondCode: batch.pond.code });
-  await audit('DailyLog', log.log.id, 'upsert', userId, null, log.log);
 
   return {
     id: log.log.id, alerts: drafts.length,

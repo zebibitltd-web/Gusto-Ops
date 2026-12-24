@@ -43,7 +43,7 @@ function ChartCard({ title, hint, children, tall }: { title: string; hint?: stri
 }
 
 function Empty({ msg }: { msg: string }) {
-  return <div className="h-full flex items-center justify-center text-sm text-slate-400">{msg}</div>;
+  return <div className="h-full flex items-center justify-center text-sm text-slate-500">{msg}</div>;
 }
 
 function GrowthChart({ data }: { data: ChartData['growth'] }) {

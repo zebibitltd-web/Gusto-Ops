@@ -14,15 +14,16 @@ export function SaleForm({ batches, buyers, sites, canOverride = false }: { batc
   
   const [form, setForm] = useState({ 
     saleType: 'OWN_FARM' as 'OWN_FARM' | 'AGGREGATED' | 'BROKERED',
-    batchId: batches[0]?.id ?? '', 
+    // Pre-select only when there is no choice to make; otherwise the person must pick (a wrong default sells from the wrong pond).
+    batchId: batches.length === 1 ? batches[0].id : '',
     referralSiteId: sites[0]?.id ?? '',
     brokerageFee: '',
-    buyerId: buyers[0]?.id ?? '', 
+    buyerId: buyers.length === 1 ? buyers[0].id : '',
     date: todayLagos(), 
-    paymentTermsDays: 0 
+    paymentTermsDays: '0' as string,
   });
   
-  const [lines, setLines] = useState<Line[]>([{ gradeCode: '0.8-1.0', weightKg: 0, unitPrice: 1300 }]);
+  const [lines, setLines] = useState<Line[]>([{ gradeCode: '0.8-1.0', weightKg: 0, unitPrice: 0 }]);
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Set when the server asks for confirmation (possible duplicate) or a manager override (selling beyond the harvest).
@@ -47,11 +48,6 @@ export function SaleForm({ batches, buyers, sites, canOverride = false }: { batc
     if (weightOk) setOkWeight(true);
 
     // Validation
-    if (isOwnFarm && pondSide && !(Number(fishCount) > 0)) {
-      setMsg('Enter how many fish were sold from the pond.');
-      setBusy(false);
-      return;
-    }
     if (isOwnFarm && !form.batchId) {
       setMsg('Select a batch.');
       setBusy(false);
@@ -59,14 +55,15 @@ export function SaleForm({ batches, buyers, sites, canOverride = false }: { batc
     }
 
     const res = await submit({ 
-      ...form, 
+      ...form,
+      paymentTermsDays: Math.max(0, Math.floor(Number(form.paymentTermsDays))),
       batchId: isOwnFarm ? form.batchId : undefined,
       referralSiteId: !isOwnFarm ? form.referralSiteId : undefined,
       brokerageFee: isBrokered ? Number(form.brokerageFee) : undefined,
       lines: lines.filter(l => l.weightKg > 0),
       confirmDuplicate: confirm?.duplicate ? true : undefined,
       confirmWeight: weightOk ? true : undefined,
-      pondSide: isOwnFarm && pondSide ? { fishCount: Math.floor(Number(fishCount)) } : undefined,
+      pondSide: isOwnFarm && pondSide ? { fishCount: Number(fishCount) > 0 ? Math.floor(Number(fishCount)) : undefined } : undefined,
       oversellReason: confirm?.oversell ? reason.trim() : undefined,
     });
     setBusy(false);
@@ -103,6 +100,7 @@ export function SaleForm({ batches, buyers, sites, canOverride = false }: { batc
           <div>
             <label className="label">Batch</label>
             <select value={form.batchId} onChange={e => setForm({ ...form, batchId: e.target.value })} className="input" required>
+              <option value="">Select batch…</option>
               {batches.map(b => <option key={b.id} value={b.id}>{b.label}</option>)}
             </select>
           </div>
@@ -118,15 +116,16 @@ export function SaleForm({ batches, buyers, sites, canOverride = false }: { batc
         <div>
           <label className="label">Buyer</label>
           <select value={form.buyerId} onChange={e => setForm({ ...form, buyerId: e.target.value })} className="input" required>
+            <option value="">Select buyer…</option>
             {buyers.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
           </select>
         </div>
 
         <div><label className="label">Date</label><DatePicker value={form.date} className="input" required onChange={(v) => setForm({ ...form, date: v })} /></div>
-        {form.paymentTermsDays > 0 && (buyers.find(b => b.id === form.buyerId)?.creditLimit ?? 0) <= 0 && (
+        {Number(form.paymentTermsDays) > 0 && (buyers.find(b => b.id === form.buyerId)?.creditLimit ?? 0) <= 0 && (
           <p className="sm:col-span-2 text-xs text-amber-700">This buyer has no credit limit set, so credit sales to them are not capped. Set one on the Buyers page.</p>
         )}
-        <div><label className="label">Terms (days, 0 = cash)</label><input type="number" min={0} value={form.paymentTermsDays} onChange={e => setForm({ ...form, paymentTermsDays: Number(e.target.value) })} className="input" /></div>
+        <div><label className="label">Terms (days, 0 = cash)</label><input type="number" min={0} step={1} value={form.paymentTermsDays} onChange={e => setForm({ ...form, paymentTermsDays: e.target.value })} className="input" required /></div>
         
         {/* BROKERAGE FEE FIELD */}
         {isBrokered && (
@@ -179,11 +178,11 @@ export function SaleForm({ batches, buyers, sites, canOverride = false }: { batc
           </label>
           {pondSide && (
             <div className="grid grid-cols-2 gap-3">
-              <div><label className="label">Fish sold (count)</label><input type="number" min={1} value={fishCount} onChange={e => setFishCount(e.target.value)} className="input" placeholder="e.g. 250" required /></div>
+              <div><label className="label">Fish sold (count, optional)</label><input type="number" min={1} value={fishCount} onChange={e => setFishCount(e.target.value)} className="input" placeholder="Leave blank if sold by weight" /></div>
               <div className="text-xs text-slate-600 self-end pb-2">
                 {Number(fishCount) > 0 && lines.reduce((a, l) => a + l.weightKg, 0) > 0
                   ? `Average ${Math.round((lines.reduce((a, l) => a + l.weightKg, 0) * 1000) / Number(fishCount))} g per fish`
-                  : 'Average weight shows here'}
+                  : 'Sold by weight: the fish count is estimated from the average weight'}
               </div>
             </div>
           )}
