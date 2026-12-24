@@ -1,5 +1,6 @@
 'use client';
 
+import { confirmAction, notify } from '@/lib/ui/dialogs';
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -25,7 +26,7 @@ export function TaskList({ tasks, role }: { tasks: TaskItem[]; role: string }) {
     const msg = canVerify 
       ? 'Mark this task as completed?' 
       : 'Submit this task for manager approval?';
-    if (!confirm(msg)) return;
+    if (!await confirmAction(msg, { confirmLabel: canVerify ? 'Complete' : 'Submit' })) return;
     
     setBusyId(taskId);
     try {
@@ -36,19 +37,19 @@ export function TaskList({ tasks, role }: { tasks: TaskItem[]; role: string }) {
       });
       if (!res.ok) {
         const data = await res.json();
-        alert(data.error || 'Failed to complete task');
+        notify(data.error || 'Failed to complete task');
       } else {
         router.refresh();
       }
     } catch (e) {
-      alert('Network error. Try again.');
+      notify('Network error. Try again.');
     } finally {
       setBusyId(null);
     }
   }
 
   async function handleVerify(taskId: string) {
-    if (!confirm('Approve this task as completed?')) return;
+    if (!await confirmAction('Approve this task as completed?', { confirmLabel: 'Approve' })) return;
     setBusyId(taskId);
     try {
       const res = await fetch('/api/tasks/verify', {
@@ -58,12 +59,12 @@ export function TaskList({ tasks, role }: { tasks: TaskItem[]; role: string }) {
       });
       if (!res.ok) {
         const data = await res.json();
-        alert(data.error || 'Failed to verify task');
+        notify(data.error || 'Failed to verify task');
       } else {
         router.refresh();
       }
     } catch (e) {
-      alert('Network error. Try again.');
+      notify('Network error. Try again.');
     } finally {
       setBusyId(null);
     }

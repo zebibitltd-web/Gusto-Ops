@@ -1,4 +1,5 @@
 'use client';
+import { confirmAction } from '@/lib/ui/dialogs';
 import { useState } from 'react';
 import { deleteOrArchiveBatch } from '@/app/actions/batch-lifecycle';
 import { useRouter } from 'next/navigation';
@@ -11,7 +12,7 @@ export function DeleteBatchButton({ batchId, status }: { batchId: string, status
   if (status === 'ACTIVE' || status === 'HARVESTING') return null;
 
   async function handleDelete() {
-    if (!confirm('Are you sure? If this batch has financial records, it will be archived instead of deleted.')) return;
+    if (!await confirmAction('Delete this batch? With financial records it is archived instead.', { title: 'Delete batch', confirmLabel: 'Delete', danger: true })) return;
     setBusy(true);
     const res = await deleteOrArchiveBatch(batchId);
     setBusy(false);

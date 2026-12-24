@@ -1,4 +1,5 @@
 'use client';
+import { confirmAction, notify } from '@/lib/ui/dialogs';
 import { useState } from 'react';
 import { createBuyer, updateBuyerCredit, toggleBuyerActive, calculateCreditLimit } from '@/app/actions/buyers';
 import { useRouter } from 'next/navigation';
@@ -27,7 +28,7 @@ export function BuyersClient({ buyers }: { buyers: any[] }) {
     setBusy(true);
     const res = await updateBuyerCredit({ buyerId: editingLimit.id, creditLimit: Number(newLimit) });
     setBusy(false);
-    if (res.ok) { setEditingLimit(null); router.refresh(); } else alert(res.message);
+    if (res.ok) { setEditingLimit(null); router.refresh(); } else notify(res.message);
   }
 
   return (
@@ -63,7 +64,7 @@ export function BuyersClient({ buyers }: { buyers: any[] }) {
                     <td><span className={`badge ${b.active ? 'badge-success' : 'badge-danger'}`}>{b.active ? 'Active' : 'Inactive'}</span></td>
                     <td className="text-right whitespace-nowrap">
                       <div className="flex items-center justify-end gap-3">
-                        <button onClick={async () => { if(confirm('Calculate credit limit based on history?')) { await calculateCreditLimit(b.id); router.refresh(); } }} className="text-xs text-purple-600 hover:underline font-medium">Auto-Score</button>
+                        <button onClick={async () => { if(await confirmAction('Set the credit limit from payment history?', { title: 'Auto-score buyer', confirmLabel: 'Calculate' })) { await calculateCreditLimit(b.id); router.refresh(); } }} className="text-xs text-purple-600 hover:underline font-medium">Auto-Score</button>
                         <button onClick={() => { setEditingLimit(b); setNewLimit(String(b.creditLimit)); }} className="text-xs text-sky-600 hover:underline">Edit Limit</button>
                         <button onClick={() => toggleBuyerActive({ buyerId: b.id, active: !b.active })} className="text-xs text-amber-600 hover:underline">{b.active ? 'Deactivate' : 'Activate'}</button>
                       </div>

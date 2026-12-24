@@ -1,4 +1,5 @@
 'use client';
+import { promptText, notify } from '@/lib/ui/dialogs';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { skipTask, assignTask, updateTask } from '@/app/actions/tasks';
@@ -30,12 +31,12 @@ export function TaskDetailClient({ task, users, role }: { task: any, users: any[
   }
 
   async function handleSkip() {
-    const reason = prompt('Enter reason for skipping this task:');
+    const reason = await promptText('Reason for skipping this task', { title: 'Skip task', multiline: true });
     if (!reason) return;
     setBusy(true);
     const res = await skipTask({ taskId: task.id, reason });
     setBusy(false);
-    if (res.ok) router.refresh(); else alert(res.message);
+    if (res.ok) router.refresh(); else notify(res.message);
   }
 
   async function handleEditSubmit(e: React.FormEvent) {
@@ -49,7 +50,7 @@ export function TaskDetailClient({ task, users, role }: { task: any, users: any[
       assignedToId: editForm.assignedToId || null
     });
     setBusy(false);
-    if (res.ok) { setIsEditOpen(false); router.refresh(); } else alert(res.message);
+    if (res.ok) { setIsEditOpen(false); router.refresh(); } else notify(res.message);
   }
 
   return (

@@ -1,4 +1,5 @@
 'use client';
+import { confirmAction, notify } from '@/lib/ui/dialogs';
 import { useState } from 'react';
 import { createVendor, toggleVendorActive, deleteVendor, updateVendor } from '@/app/actions/admin-vendors';
 import { useRouter } from 'next/navigation';
@@ -27,7 +28,7 @@ export function VendorsClient({ vendors }: { vendors: any[] }) {
     setBusy(true);
     const res = await updateVendor({ vendorId: editingVendor.id, name: editingVendor.name, type: editingVendor.type, phone: editingVendor.phone || undefined });
     setBusy(false);
-    if (res.ok) { setEditingVendor(null); router.refresh(); } else alert(res.message);
+    if (res.ok) { setEditingVendor(null); router.refresh(); } else notify(res.message);
   }
 
   return (
@@ -58,7 +59,7 @@ export function VendorsClient({ vendors }: { vendors: any[] }) {
                 <td className="text-right space-x-2 whitespace-nowrap">
                   <button onClick={() => setEditingVendor(v)} className="text-xs text-sky-600 hover:underline">Edit</button>
                   <button onClick={() => toggleVendorActive({ vendorId: v.id, active: !v.active })} className="text-xs text-amber-600 hover:underline">{v.active ? 'Deactivate' : 'Activate'}</button>
-                  <button onClick={async () => { if(confirm('Delete?')) { await deleteVendor(v.id); router.refresh(); } }} className="text-xs text-rose-600 hover:underline">Delete</button>
+                  <button onClick={async () => { if(await confirmAction('Delete this vendor?', { title: 'Delete vendor', confirmLabel: 'Delete', danger: true })) { await deleteVendor(v.id); router.refresh(); } }} className="text-xs text-rose-600 hover:underline">Delete</button>
                 </td>
               </tr>
             ))}

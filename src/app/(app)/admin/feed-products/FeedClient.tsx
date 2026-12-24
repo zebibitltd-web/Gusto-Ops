@@ -1,4 +1,5 @@
 'use client';
+import { confirmAction, notify } from '@/lib/ui/dialogs';
 import { useState } from 'react';
 import { createFeedProduct, adjustStock, deleteFeedProduct, updateFeedProduct, reconcileStock } from '@/app/actions/admin-feed-products';
 import { useRouter } from 'next/navigation';
@@ -53,16 +54,16 @@ export function FeedClient({ feeds }: { feeds: any[] }) {
       lowStockThresholdKg: Number(editingFeed.lowStockThresholdKg)
     });
     setBusy(false);
-    if (res.ok) { setEditingFeed(null); router.refresh(); } else alert(res.message);
+    if (res.ok) { setEditingFeed(null); router.refresh(); } else notify(res.message);
   }
 
   async function handleReconcile(f: any) {
     const drift = (f.layerKg - f.stockKg).toFixed(1);
-    if (!confirm(`Receipts show ${f.layerKg} kg but stock is ${f.stockKg.toFixed(1)} kg. Write ${drift} kg off the oldest receipts (its cost is recorded as a feed write-off)?`)) return;
+    if (!await confirmAction(`Receipts show ${f.layerKg} kg but stock is ${f.stockKg.toFixed(1)} kg. Write ${drift} kg off the oldest receipts (cost recorded as a feed write-off)?`, { title: 'Reconcile stock', confirmLabel: 'Write off', danger: true })) return;
     setBusy(true);
     const res = await reconcileStock(f.id);
     setBusy(false);
-    if (res.ok) router.refresh(); else alert(res.message);
+    if (res.ok) router.refresh(); else notify(res.message);
   }
 
   async function handleStockSubmit() {
@@ -70,7 +71,7 @@ export function FeedClient({ feeds }: { feeds: any[] }) {
     setBusy(true);
     const res = await adjustStock({ feedProductId: stockFeed.id, stockKg: Number(newStock), reason: stockReason });
     setBusy(false);
-    if (res.ok) { setStockFeed(null); setNewStock(''); setStockReason(''); router.refresh(); } else alert(res.message);
+    if (res.ok) { setStockFeed(null); setNewStock(''); setStockReason(''); router.refresh(); } else notify(res.message);
   }
 
   return (
@@ -131,7 +132,7 @@ export function FeedClient({ feeds }: { feeds: any[] }) {
                   <td className="text-right space-x-3">
                     <button onClick={() => setEditingFeed(f)} className="text-xs text-sky-600 hover:underline">Edit</button>
                     <button onClick={() => { setStockFeed(f); setNewStock(String(f.stockKg)); }} className="text-xs text-amber-600 hover:underline">Set Stock</button>
-                    <button onClick={async () => { if(confirm('Delete?')) { await deleteFeedProduct(f.id); router.refresh(); } }} className="text-xs text-rose-600 hover:underline">Delete</button>
+                    <button onClick={async () => { if(await confirmAction('Delete this feed product?', { title: 'Delete feed product', confirmLabel: 'Delete', danger: true })) { await deleteFeedProduct(f.id); router.refresh(); } }} className="text-xs text-rose-600 hover:underline">Delete</button>
                   </td>
                 </tr>
               ))}

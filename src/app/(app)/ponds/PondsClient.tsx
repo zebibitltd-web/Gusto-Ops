@@ -1,4 +1,5 @@
 'use client';
+import { confirmAction, promptText, notify } from '@/lib/ui/dialogs';
 import { useState } from 'react';
 import { createPond, deletePond, setPondRate, forceEndResting } from '@/app/actions/admin-farms';
 import { useRouter } from 'next/navigation';
@@ -37,14 +38,14 @@ export function PondsClient({ sites, currentSiteId }: { sites: any[], currentSit
     const res = await setPondRate({ pondId: editingRate.pondId, type: editingRate.type, amount: Number(rateAmount), effectiveFrom: rateDate });
     setBusy(false);
     if (res.ok) { setEditingRate(null); setRateAmount(''); router.refresh(); } 
-    else alert(res.message);
+    else notify(res.message);
   }
 
   async function handleForceActive(pondId: string) {
-    const reason = prompt('Enter reason for overriding resting period:');
+    const reason = await promptText('Reason for ending the resting period early', { title: 'Override resting period', multiline: true });
     if (!reason) return;
     const res = await forceEndResting(pondId, reason);
-    if (res.ok) router.refresh(); else alert(res.message);
+    if (res.ok) router.refresh(); else notify(res.message);
   }
 
   return (
@@ -197,7 +198,7 @@ export function PondsClient({ sites, currentSiteId }: { sites: any[], currentSit
                     {isResting && <button onClick={() => handleForceActive(p.id)} className="bg-amber-100 text-amber-800 px-3 py-1.5 rounded-md text-xs font-medium hover:bg-amber-200 shadow-sm" title="Force Active">Override</button>}
                     
                     {!isActive && !isResting && (
-                      <button onClick={async () => { if(confirm('Delete this pond?')) { await deletePond(p.id); router.refresh(); } }} className="bg-rose-50 text-rose-600 px-3 py-1.5 rounded-md text-xs font-medium hover:bg-rose-100 shadow-sm border border-rose-200" title="Delete">Delete</button>
+                      <button onClick={async () => { if(await confirmAction('Delete this pond?', { title: 'Delete pond', confirmLabel: 'Delete', danger: true })) { await deletePond(p.id); router.refresh(); } }} className="bg-rose-50 text-rose-600 px-3 py-1.5 rounded-md text-xs font-medium hover:bg-rose-100 shadow-sm border border-rose-200" title="Delete">Delete</button>
                     )}
                   </div>
                 </div>

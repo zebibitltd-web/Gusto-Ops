@@ -1,4 +1,5 @@
 'use client';
+import { notify } from '@/lib/ui/dialogs';
 import { useRouter } from 'next/navigation';
 import { EmptyState } from '@/app/components/EmptyState';
 import { useState, useTransition } from 'react';
@@ -50,7 +51,7 @@ export function MemoClient({
       if (res.ok) {
         setIsComposeOpen(false); setTitle(''); setBody('');
         router.refresh();
-      } else alert(res.message || 'Failed to create');
+      } else notify(res.message || 'Failed to create');
     });
   }
 

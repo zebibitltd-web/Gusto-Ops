@@ -1,4 +1,5 @@
 'use client';
+import { confirmAction, notify } from '@/lib/ui/dialogs';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createTaskTemplate, toggleTaskTemplate, deleteTaskTemplate } from '@/app/actions/task-templates';
@@ -63,14 +64,14 @@ export function TemplatesClient({
 
   async function toggle(id: string, active: boolean) {
     const res = await toggleTaskTemplate({ templateId: id, active });
-    if (!res.ok) alert(`Error: ${res.message}`);
+    if (!res.ok) notify(`Error: ${res.message}`);
     else router.refresh();
   }
 
   async function remove(id: string, title: string) {
-    if (!confirm(`Delete template "${title}"? Existing generated tasks stay.`)) return;
+    if (!await confirmAction(`Delete template "${title}"? Generated tasks stay.`, { title: 'Delete template', confirmLabel: 'Delete', danger: true })) return;
     const res = await deleteTaskTemplate(id);
-    if (!res.ok) alert(`Error: ${res.message}`);
+    if (!res.ok) notify(`Error: ${res.message}`);
     else router.refresh();
   }
 

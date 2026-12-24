@@ -104,3 +104,8 @@ Stage C2: per-site kWh meter log (Manager/Owner only, audited, void+re-enter cor
 - Growth form: live precision panel, "Remove" for flagged weights, nursery bulk now takes several scoops (pooled mean; spread between scoops gives the precision), up to 300 individual weights (was 100), weights capped at 5000 g.
 - Server: weigh day cannot be in the future; soft warnings (outlier weights, drop >10% since last weigh-in, growth above 6%/day grow-out or 12%/day nursery, deaths decreasing) return 409 `WEIGHT_CHECK` and need "Values are correct. Save" (audited as `upsert_confirmed_warnings`).
 - Result shows mean +-%, interval SGR +-margin. Batch growth table has a Sample column (n and +-%). No migration; stored mean is unchanged, `sdG` is now the sample SD for new checks. Bulk `sdG` is implied from scoop spread.
+
+## Release 13: in-app dialogs replace browser popups
+- `src/lib/ui/dialogs.ts`: `confirmAction(message, {title, confirmLabel, danger})`, `promptText(message, {defaultValue, multiline, required})` (null on cancel, empty not accepted), `notify(message, 'error'|'success'|'info')` toasts. `DialogHost` is mounted once in `(app)/layout.tsx`; without a host they fall back to the native dialogs.
+- All 40+ `confirm()`/`prompt()`/`alert()` calls across the app now use them (tasks, vendors, users, feeding, farms, notices, feed products, templates, utilities, ponds, buyers, sync, receipts, memos, batches). Delete actions are red and focus Cancel first; factory reset also needs the word RESET typed.
+- New code must not call `window.confirm/alert/prompt`.

@@ -1,4 +1,5 @@
 'use client';
+import { confirmAction } from '@/lib/ui/dialogs';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { saveFeedingSettings, applyScheduleToBatches, reevaluateLogs } from '@/app/actions/feed-settings';
@@ -34,7 +35,7 @@ export function FeedingSettingsClient({ settings, batches }: { settings: S; batc
     if (r.ok) { say(true, `Schedule set on ${r.data.count} batch(es)${r.data.skipped ? `, ${r.data.skipped} already matched` : ''}.`); setPick([]); router.refresh(); } else say(false, r.message);
   }
   async function reeval() {
-    if (!confirm(`Re-evaluate feed status for the last ${days} days of logs with the current rules?`)) return;
+    if (!await confirmAction(`Re-evaluate feed status for the last ${days} days of logs with the current rules?`, { title: 'Re-evaluate logs', confirmLabel: 'Re-evaluate' })) return;
     setBusy(true); setMsg(null);
     const r = await reevaluateLogs({ sinceDays: Number(days) });
     setBusy(false);

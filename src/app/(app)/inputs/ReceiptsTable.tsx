@@ -1,4 +1,5 @@
 'use client';
+import { confirmAction } from '@/lib/ui/dialogs';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Dialog } from '@/app/components/ui/Dialog';
@@ -106,7 +107,7 @@ export function ReceiptsTable({ receipts, today }: { receipts: ReceiptRow[]; tod
             )}
 
             {tab === 'void' && (
-              <form className="space-y-3" onSubmit={e => { e.preventDefault(); if (confirm('Void this receipt? It will no longer count in stock or costs.')) run(() => voidInputReceipt({ id: sel.id, reason: f.reason })); }}>
+              <form className="space-y-3" onSubmit={async e => { e.preventDefault(); if (await confirmAction('Void this receipt? It will no longer count in stock or costs.', { title: 'Void receipt', confirmLabel: 'Void', danger: true })) run(() => voidInputReceipt({ id: sel.id, reason: f.reason })); }}>
                 <p className="text-xs text-slate-600">Only if unused and unpaid. Kept for audit.</p>
                 <div><label className="label">Reason (required)</label><input className="input" value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} placeholder="e.g. duplicate entry" /></div>
                 <button className="btn w-full bg-rose-600 hover:bg-rose-700" disabled={busy || f.reason.trim().length < 3}>Void receipt</button>

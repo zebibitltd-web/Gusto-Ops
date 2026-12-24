@@ -1,4 +1,5 @@
 'use client';
+import { confirmAction } from '@/lib/ui/dialogs';
 import { useState, useEffect } from 'react';
 import { listPending, flush, remove, retry } from '@/lib/offline/queue';
 export function SyncClient() {
@@ -8,7 +9,7 @@ export function SyncClient() {
   useEffect(() => { load(); }, []);
   async function handleFlush() { setBusy(true); await flush(); await load(); setBusy(false); }
   async function handleDelete(id: string) {
-    if (!confirm('Discard this record permanently? It was never saved on the server.')) return;
+    if (!await confirmAction('Discard this record? It was never saved on the server.', { title: 'Discard record', confirmLabel: 'Discard', danger: true })) return;
     await remove(id); await load();
   }
   async function handleRetry(id: string) { await retry(id); await load(); }

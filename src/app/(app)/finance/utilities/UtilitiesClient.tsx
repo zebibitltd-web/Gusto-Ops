@@ -1,4 +1,5 @@
 'use client';
+import { confirmAction, promptText } from '@/lib/ui/dialogs';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { EmptyState } from '@/app/components/EmptyState';
@@ -37,28 +38,28 @@ export function UtilitiesClient(props: {
   const generate = () => run(() => generateMonthlyBills(props.currentMonth), d =>
     `Bills updated: ${d.created} new, ${d.updated} changed, ${d.unchanged} unchanged${d.skippedPaid ? `, ${d.skippedPaid} paid (left as is)` : ''}${d.removed ? `, ${d.removed} removed` : ''}.${d.missing.length ? ` ${d.missing.length} pond/rate combos have no rate and were not billed.` : ''}`);
 
-  const submitShared = (e: React.FormEvent) => {
+  const submitShared = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!confirm(`Log ${naira(Number(shared.amount))} ${TYPE_LABEL[shared.type]} on ${shared.date}? It will be split across ponds with an active batch on that date.`)) return;
+    if (!await confirmAction(`Log ${naira(Number(shared.amount))} ${TYPE_LABEL[shared.type]} on ${shared.date}? Split across ponds with an active batch on that date.`)) return;
     run(() => logSharedExpense({ siteId: shared.siteId, type: shared.type, amount: Number(shared.amount), date: shared.date, litres: shared.litres ? Number(shared.litres) : undefined, notes: shared.notes || undefined }),
       d => d.allocated ? 'Expense logged and allocated to active ponds.' : 'Expense logged, but no pond had an active batch that day, so it is held as unallocated site overhead.')
       .then(() => setShared(s => ({ ...s, amount: '', litres: '', notes: '' })));
   };
 
-  const submitRates = (e: React.FormEvent) => {
+  const submitRates = async (e: React.FormEvent) => {
     e.preventDefault();
     if (rate.pondIds.length === 0) { say(false, 'Select at least one pond.'); return; }
-    if (!confirm(`Set ${TYPE_LABEL[rate.type]} to ${naira(Number(rate.amount))}/month from ${rate.effectiveFrom} on ${rate.pondIds.length} pond(s)?`)) return;
+    if (!await confirmAction(`Set ${TYPE_LABEL[rate.type]} to ${naira(Number(rate.amount))}/month from ${rate.effectiveFrom} on ${rate.pondIds.length} pond(s)?`)) return;
     run(() => setPondRatesBulk({ pondIds: rate.pondIds, type: rate.type, amount: Number(rate.amount), effectiveFrom: rate.effectiveFrom }), d => `Rate set on ${d.count} pond(s)${d.skipped ? ` (${d.skipped} already had this rate)` : ''}. Now press Generate to update bills.`);
   };
 
-  const voidEvent = (id: string) => {
-    const reason = prompt('Reason for voiding this expense?');
+  const voidEvent = async (id: string) => {
+    const reason = await promptText('Reason for voiding this expense', { title: 'Void expense', multiline: true });
     if (!reason) return;
     run(() => voidSharedExpense({ id, reason }), () => 'Expense voided and allocations recalculated.');
   };
 
-  const pay = (id: string) => { if (confirm('Mark this bill as PAID?')) run(() => markBillPaid(id), () => 'Marked as paid.'); };
+  const pay = async (id: string) => { if (await confirmAction('Mark this bill as paid?', { confirmLabel: 'Mark paid' })) run(() => markBillPaid(id), () => 'Marked as paid.'); };
 
   const togglePond = (id: string) => setRate(r => ({ ...r, pondIds: r.pondIds.includes(id) ? r.pondIds.filter(x => x !== id) : [...r.pondIds, id] }));
   const selectMissing = () => setRate(r => ({ ...r, pondIds: props.ponds.filter(p => (r.type === 'RENT' ? !p.hasRent : !p.hasPower)).map(p => p.id) }));

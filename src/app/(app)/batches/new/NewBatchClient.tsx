@@ -1,4 +1,5 @@
 'use client';
+import { confirmAction, promptText } from '@/lib/ui/dialogs';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useOnlineMutation } from '@/lib/offline/useMutation';
@@ -30,9 +31,9 @@ export function NewBatchClient({ ponds, feedProducts }: { ponds: PondOpt[], feed
     
     let forceOverride = false;
     if (isResting) {
-      const confirm = window.confirm("⚠️ WARNING: This pond is currently RESTING. Stocking now will bypass the resting period. Are you sure?");
-      if (!confirm) return;
-      const reason = window.prompt("Reason for bypassing the resting period:");
+      const ok = await confirmAction('This pond is resting. Stocking now bypasses the resting period.', { title: 'Pond is resting', confirmLabel: 'Continue', danger: true });
+      if (!ok) return;
+      const reason = await promptText('Reason for bypassing the resting period', { title: 'Override resting period', multiline: true });
       if (!reason) return;
       forceOverride = true;
     }

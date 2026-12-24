@@ -1,4 +1,5 @@
 'use client';
+import { confirmAction, notify } from '@/lib/ui/dialogs';
 import { useState } from 'react';
 import { createUser, toggleUserActive, resetUserPin, changeUserRole, updateUser, deleteUser } from '@/app/actions/admin-users';
 import { useRouter } from 'next/navigation';
@@ -30,7 +31,7 @@ export function UsersClient({ users, sites, currentUserId }: { users: any[], sit
     setBusy(true);
     const res = await updateUser({ userId: editingUser.id, name: editingUser.name, siteId: editingUser.role === 'OWNER' ? null : editingUser.siteId, whatsappPhone: editingUser.whatsappPhone || undefined });
     setBusy(false);
-    if (res.ok) { setEditingUser(null); router.refresh(); } else alert(res.message);
+    if (res.ok) { setEditingUser(null); router.refresh(); } else notify(res.message);
   }
 
   async function handleResetPin() {
@@ -38,7 +39,7 @@ export function UsersClient({ users, sites, currentUserId }: { users: any[], sit
     setBusy(true);
     const res = await resetUserPin({ userId: resetPinUser.id, newPin });
     setBusy(false);
-    if (res.ok) { setResetPinUser(null); setNewPin(''); alert('PIN updated. User must change it on next login.'); } else alert(res.message);
+    if (res.ok) { setResetPinUser(null); setNewPin(''); notify('PIN updated. User must change it on next login.', 'success'); } else notify(res.message);
   }
 
   return (
@@ -90,7 +91,7 @@ export function UsersClient({ users, sites, currentUserId }: { users: any[], sit
                         <>
                           <button onClick={() => toggleUserActive({ userId: u.id, active: !u.active })} className="text-xs text-amber-600 hover:underline">{u.active ? 'Deactivate' : 'Activate'}</button>
                           <button onClick={() => setResetPinUser(u)} className="text-xs text-teal-600 hover:underline">Reset PIN</button>
-                          <button onClick={async () => { if(confirm('Delete user? This only works if they have no history.')) { await deleteUser(u.id); router.refresh(); } }} className="text-xs text-rose-600 hover:underline">Delete</button>
+                          <button onClick={async () => { if(await confirmAction('Delete this user? Only works if they have no history.', { title: 'Delete user', confirmLabel: 'Delete', danger: true })) { await deleteUser(u.id); router.refresh(); } }} className="text-xs text-rose-600 hover:underline">Delete</button>
                         </>
                       )}
                     </td>

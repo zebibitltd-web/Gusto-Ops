@@ -1,4 +1,5 @@
 'use client';
+import { confirmAction, promptText, notify } from '@/lib/ui/dialogs';
 import { useState } from 'react';
 import { updateFarm, factoryResetFarm } from '@/app/actions/farm-settings';
 import { uploadToCloudinary } from '@/lib/storage/cloudinary-client';
@@ -46,16 +47,18 @@ export function FarmSettingsClient({ farm }: { farm: any }) {
 
   async function handleReset() {
     if (resetText !== 'FACTORY RESET') return;
-    if (!confirm('Are you absolutely sure? This will permanently delete ALL data including sites, ponds, batches, users, and financials. Your Owner account and Farm identity will be kept. This CANNOT be undone.')) return;
+    if (!await confirmAction('This permanently deletes all sites, ponds, batches, users and financials. Your Owner account and farm identity are kept. This cannot be undone.', { title: 'Factory reset', confirmLabel: 'Continue', danger: true })) return;
+    const typed = await promptText('Type RESET to confirm.', { title: 'Factory reset', placeholder: 'RESET', confirmLabel: 'Reset farm' });
+    if (typed !== 'RESET') { if (typed !== null) notify('Reset cancelled. The word did not match.', 'info'); return; }
     
     setResetBusy(true);
     const res = await factoryResetFarm(resetText);
     setResetBusy(false);
     if (res.ok) {
-      alert('Farm has been factory reset. All operational data has been wiped.');
+      notify('Farm reset. All operational data was removed.', 'success');
       window.location.href = '/dashboard';
     } else {
-      alert(res.message);
+      notify(res.message);
     }
   }
 

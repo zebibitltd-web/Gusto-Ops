@@ -1,4 +1,5 @@
 'use client';
+import { confirmAction } from '@/lib/ui/dialogs';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { upsertNotice, deleteNotice } from '@/app/actions/admin-notices';
@@ -48,7 +49,7 @@ export function NoticeTab({ notices }: { notices: NoticeRow[] }) {
   }
 
   async function remove(id: string) {
-    if (!confirm('Delete this notice?')) return;
+    if (!await confirmAction('Delete this notice?', { title: 'Delete notice', confirmLabel: 'Delete', danger: true })) return;
     setBusy(true);
     const res = await deleteNotice(id);
     setBusy(false);

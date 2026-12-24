@@ -1,4 +1,5 @@
 'use client';
+import { confirmAction, promptText, notify } from '@/lib/ui/dialogs';
 import { useState } from 'react';
 import { createSite, createPond, toggleSiteActive, updateSite, deleteSite } from '@/app/actions/admin-farms';
 import { useRouter } from 'next/navigation';
@@ -19,18 +20,18 @@ export function FarmsClient({ sites }: { sites: any[] }) {
   }
 
   async function handleEdit(siteId: string, currentCode: string, currentName: string) {
-    const newName = prompt('Enter new site name:', currentName);
+    const newName = await promptText('New site name', { title: 'Edit site', defaultValue: currentName });
     if (!newName) return;
-    const newCode = prompt('Enter new site code:', currentCode);
+    const newCode = await promptText('New site code', { title: 'Edit site', defaultValue: currentCode });
     if (!newCode) return;
     const res = await updateSite({ siteId, name: newName, code: newCode });
-    if (res.ok) router.refresh(); else alert(res.message);
+    if (res.ok) router.refresh(); else notify(res.message);
   }
 
   async function handleDelete(siteId: string) {
-    if (!confirm('Are you sure? This only works if the site has no ponds or users.')) return;
+    if (!await confirmAction('Delete this site? Only works if it has no ponds or users.', { title: 'Delete site', confirmLabel: 'Delete', danger: true })) return;
     const res = await deleteSite(siteId);
-    if (res.ok) router.refresh(); else alert(res.message);
+    if (res.ok) router.refresh(); else notify(res.message);
   }
 
   return (
