@@ -50,7 +50,7 @@ export function FeedingSettingsClient({ settings, batches }: { settings: S; batc
       {msg && <p className={`text-sm font-medium p-3 rounded-lg border ${msg.ok ? 'text-teal-700 bg-teal-50 border-teal-200' : 'text-rose-700 bg-rose-50 border-rose-200'}`}>{msg.text}</p>}
 
       <form onSubmit={save} className="card p-5 space-y-4">
-        <div><h2 className="font-semibold text-slate-900">Farm defaults</h2><p className="text-xs text-slate-500">The FAO table gives a satiation ration by weight and temperature. Your ration setting decides how much of it you feed. Calibrate it with your measured FCR and growth.</p></div>
+        <div><h2 className="font-semibold text-slate-900">Farm defaults</h2><p className="text-xs text-slate-500">Ration factor scales the FAO reference. Calibrate against measured FCR.</p></div>
         <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
           <F k="rationFactor" label="Ration (% of FAO)" hint="Default 75. Raise it if FCR is good but growth is slow." />
           <F k="shortfallTolerance" label="Reduced-feed threshold (%)" hint="Feeding below this share of target asks for a reason." />
@@ -67,7 +67,7 @@ export function FeedingSettingsClient({ settings, batches }: { settings: S; batc
       </form>
 
       <div className="card p-5 space-y-3">
-        <div><h2 className="font-semibold text-slate-900">Shift schedule for several batches</h2><p className="text-xs text-slate-500">Set which shifts feed and the day/evening split on many batches at once. It applies from today; earlier days keep their schedule.</p></div>
+        <div><h2 className="font-semibold text-slate-900">Shift schedule for several batches</h2><p className="text-xs text-slate-500">Applies from today. Past days are unchanged.</p></div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <div><label className="label">Shifts that feed</label><select className="input" value={sch.meals} onChange={e => setSch({ ...sch, meals: e.target.value })}><option value="BOTH">Day and evening</option><option value="AM_ONLY">Day shift only</option><option value="PM_ONLY">Evening shift only</option></select></div>
           {sch.meals === 'BOTH' && <div><label className="label">Day shift share %</label><input type="number" min="5" max="95" className="input" value={sch.amSharePct} onChange={e => setSch({ ...sch, amSharePct: e.target.value })} /></div>}
@@ -85,7 +85,7 @@ export function FeedingSettingsClient({ settings, batches }: { settings: S; batc
       </div>
 
       <div className="card p-5 space-y-3">
-        <div><h2 className="font-semibold text-slate-900">Re-evaluate recent logs</h2><p className="text-xs text-slate-500">Re-judges recent feed entries against the current rules. Entries that were flagged "reduced" only because of the old, wrongly scaled plan become normal and their forced reason is cleared. Every change is audited.</p></div>
+        <div><h2 className="font-semibold text-slate-900">Re-evaluate recent logs</h2><p className="text-xs text-slate-500">Re-checks recent entries against current rules. Changes are audited.</p></div>
         <div className="flex gap-2 items-end"><div><label className="label">Last N days</label><input type="number" min="1" max="120" className="input w-28" value={days} onChange={e => setDays(e.target.value)} /></div><button className="btn" disabled={busy} onClick={reeval}>Re-evaluate</button></div>
       </div>
     </div>

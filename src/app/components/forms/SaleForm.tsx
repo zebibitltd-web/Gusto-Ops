@@ -49,7 +49,7 @@ export function SaleForm({ batches, buyers, sites, canOverride = false }: { batc
       return;
     }
     if (isOwnFarm && !form.batchId) {
-      setMsg('Please select a batch for Own Farm sales.');
+      setMsg('Select a batch.');
       setBusy(false);
       return;
     }
@@ -124,7 +124,7 @@ export function SaleForm({ batches, buyers, sites, canOverride = false }: { batc
           <div className="sm:col-span-2 rounded-xl bg-purple-50 border border-purple-200 p-4">
             <label className="label text-purple-900">Brokerage Fee (₦) *</label>
             <input required type="number" placeholder="Enter your commission" value={form.brokerageFee} onChange={e => setForm({ ...form, brokerageFee: e.target.value })} className="input border-purple-300 focus:border-purple-500 focus:ring-purple-500/20" />
-            <p className="text-xs text-purple-700 mt-2">This is the amount you keep. The rest of the invoice total will be tracked as a liability to the external farmer.</p>
+            <p className="text-xs text-purple-700 mt-2">Your share. The remainder is owed to the farmer.</p>
           </div>
         )}
       </div>
@@ -196,7 +196,7 @@ export function SaleForm({ batches, buyers, sites, canOverride = false }: { batc
           )}
           {needs.code === 'OVERSELL' && (canOverride ? (
             <div className="space-y-2">
-              <p className="text-xs text-amber-800">Tip: tick “Sold straight from the pond” above to record the harvest and this sale together instead of overriding.</p>
+              <p className="text-xs text-amber-800">Or tick “Sold straight from the pond” to record the harvest with this sale.</p>
               <label className="label">Reason for selling more than the recorded harvest</label>
               <input value={reason} onChange={e => setReason(e.target.value)} className="input" placeholder="e.g. pond-side sale, harvest not yet entered" />
               <button type="button" className="btn-secondary w-full" disabled={busy || reason.trim().length < 5} onClick={e => onSubmit(e as any, { oversell: true, duplicate: true })}>
@@ -204,7 +204,7 @@ export function SaleForm({ batches, buyers, sites, canOverride = false }: { batc
               </button>
             </div>
           ) : (
-            <p className="text-xs text-amber-800">Ask a manager or the owner to record the harvest first, or to record this as a pond-side sale.</p>
+            <p className="text-xs text-amber-800">Ask a manager to record the harvest or a pond-side sale.</p>
           ))}
         </div>
       )}

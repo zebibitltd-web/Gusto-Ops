@@ -25,7 +25,7 @@ export function SyncClient() {
               <div>
                 <div className="font-semibold text-sm text-slate-900">{i.endpoint}</div>
                 <div className="text-xs text-slate-500">Attempts: {i.attempts} · Queued: {new Date(i.createdAt).toLocaleTimeString()}</div>
-                {i.dead && <div className="text-xs font-semibold text-amber-700 mt-1">Needs attention: the server rejected this record. Fix the cause, then Retry.</div>}
+                {i.dead && <div className="text-xs font-semibold text-amber-700 mt-1">Rejected by server. Fix, then retry.</div>}
                 {i.lastError && <div className="text-xs text-rose-600 mt-1">Error: {i.lastError}</div>}
               </div>
               <div className="flex gap-2">

@@ -32,7 +32,7 @@ export function NewBatchClient({ ponds, feedProducts }: { ponds: PondOpt[], feed
     if (isResting) {
       const confirm = window.confirm("⚠️ WARNING: This pond is currently RESTING. Stocking now will bypass the resting period. Are you sure?");
       if (!confirm) return;
-      const reason = window.prompt("Please enter a reason for bypassing the resting period:");
+      const reason = window.prompt("Reason for bypassing the resting period:");
       if (!reason) return;
       forceOverride = true;
     }
@@ -81,7 +81,7 @@ export function NewBatchClient({ ponds, feedProducts }: { ponds: PondOpt[], feed
           <option value="NURSERY">Nursery (fry / fingerlings)</option>
           <option value="GROW_OUT">Grow-out</option>
         </select>
-        <p className="text-xs text-slate-500 mt-1">Nursery ponds are fed by the small-fish band, weighed weekly in bulk, and compared to nursery FCR benchmarks.</p>
+        <p className="text-xs text-slate-500 mt-1">Nursery: small-fish feed band, weekly bulk weigh-ins.</p>
       </div>
 
       <div>

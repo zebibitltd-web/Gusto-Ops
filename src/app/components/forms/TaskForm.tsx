@@ -36,7 +36,7 @@ export function TaskForm({ sites, ponds, batches, users, activeTasks }: any) {
       
       {form.type === 'WEIGH' && (
         <div className="p-3 bg-amber-50 text-amber-800 text-sm rounded-lg border border-amber-200">
-          ⚠️ Note: Weigh tasks cannot be completed ahead of the scheduled biological window.
+          Weigh tasks open on the scheduled date.
         </div>
       )}
 

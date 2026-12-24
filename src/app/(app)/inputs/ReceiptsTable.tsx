@@ -107,7 +107,7 @@ export function ReceiptsTable({ receipts, today }: { receipts: ReceiptRow[]; tod
 
             {tab === 'void' && (
               <form className="space-y-3" onSubmit={e => { e.preventDefault(); if (confirm('Void this receipt? It will no longer count in stock or costs.')) run(() => voidInputReceipt({ id: sel.id, reason: f.reason })); }}>
-                <p className="text-xs text-slate-600">For receipts entered by mistake. Allowed only if nothing from it has been used and no payment is recorded. The record is kept for audit.</p>
+                <p className="text-xs text-slate-600">Only if unused and unpaid. Kept for audit.</p>
                 <div><label className="label">Reason (required)</label><input className="input" value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} placeholder="e.g. duplicate entry" /></div>
                 <button className="btn w-full bg-rose-600 hover:bg-rose-700" disabled={busy || f.reason.trim().length < 3}>Void receipt</button>
               </form>

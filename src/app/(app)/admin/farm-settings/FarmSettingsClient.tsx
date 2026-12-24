@@ -97,7 +97,7 @@ export function FarmSettingsClient({ farm }: { farm: any }) {
             <strong>Your Owner account will remain active so you can start fresh.</strong>
           </p>
           <p className="text-xs text-rose-500">
-            * Note: You can only reset the farm you are currently logged into. To reset another farm, you must log in as the Owner of that farm.
+            Resets the current farm only.
           </p>
         </div>
         

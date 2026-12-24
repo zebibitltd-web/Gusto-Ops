@@ -165,7 +165,7 @@ export function FeedClient({ feeds }: { feeds: any[] }) {
           <p className="text-sm text-slate-500">Update the physical stock count in the warehouse.</p>
           <div><label className="label">Counted stock (kg)</label><input type="number" value={newStock} onChange={e => setNewStock(e.target.value)} className="input" /></div>
           <div><label className="label">Reason (required)</label><input value={stockReason} onChange={e => setStockReason(e.target.value)} className="input" placeholder="e.g. monthly stock count, spoilage" /></div>
-          <p className="text-xs text-slate-500">The difference is written against your receipts (oldest first) and its cost is recorded, so margins stay honest.</p>
+          <p className="text-xs text-slate-500">Difference is written off against receipts, oldest first.</p>
           <button onClick={handleStockSubmit} className="btn w-full" disabled={busy || stockReason.trim().length < 3}>{busy ? 'Saving…' : 'Update Stock'}</button>
         </div>
       </Dialog>

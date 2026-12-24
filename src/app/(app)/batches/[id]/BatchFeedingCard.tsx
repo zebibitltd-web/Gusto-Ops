@@ -29,7 +29,7 @@ export function BatchFeedingCard({ state, perf, canEdit, batchId, targetWeightG,
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
           <h2 className="font-semibold text-slate-900">Feeding & performance <span className={`badge ml-2 ${state.stage === 'NURSERY' ? 'badge-info' : 'badge-neutral'}`}>{state.stage === 'NURSERY' ? 'Nursery' : 'Grow-out'}</span></h2>
-          <p className="text-xs text-slate-500">Rations follow the FAO catfish table by weight band and water temperature, scaled by your ration setting. SGR and FCR use measured weigh-ins only.</p>
+          <p className="text-xs text-slate-500">FAO reference scaled by farm ration factor. SGR and FCR use measured weigh-ins.</p>
         </div>
         {canEdit && <BatchSettingsForm batchId={batchId} stage={state.stage} targetWeightG={targetWeightG} rationFactor={rationFactor} farmFactor={state.settings.rationFactor} farmTarget={state.stage === 'NURSERY' ? state.settings.targetWeightNurseryG : state.settings.targetWeightGrowoutG} />}
       </div>

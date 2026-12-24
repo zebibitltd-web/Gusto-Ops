@@ -94,3 +94,7 @@ Stage C2: per-site kWh meter log (Manager/Owner only, audited, void+re-enter cor
 - Non-batch costs in the period: approved farm expenses not attributed to a pond, unallocated shared expenses, feed write-offs, and non-feed supplies with no batch.
 - Cost per kg = lifetime cost of batches harvested in the period / their lifetime kg. FCR and survival average the batches closed in the period.
 - Site filter now keeps the other query parameters.
+
+## Release 11: concise UI hints
+- Helper text is now short, plain and consistent (no "Please", "Note:", "Tip:", no multi-sentence explanations). Convention: one fragment per hint, sentence case, detail lives in HANDOFF/docs, not the UI.
+- Daily log feed plan is a compact grid (avg weight, water, daily target with FAO reference, pellet) plus one line per shift, e.g. "Day shift 1.8 kg · FAO 2.4 kg".

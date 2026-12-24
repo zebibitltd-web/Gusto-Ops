@@ -94,14 +94,14 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <div className="space-y-4">
           {missedYesterday && (
             <DismissibleBanner id={`absence_${today.toISOString().split("T")[0]}`}>
-              <strong>Absence Recorded:</strong> You did not check in yesterday. Please ensure you check in daily.
+              <strong>Absent yesterday.</strong> Check in daily.
             </DismissibleBanner>
           )}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {needsCheckIn ? (
               <div className="card p-6 bg-gradient-to-br from-teal-600 to-teal-800 text-white border-0 flex flex-col justify-center">
                 <h2 className="text-xl font-bold mb-1">Welcome to your shift!</h2>
-                <p className="text-teal-100 text-sm mb-4">Please check in to log your attendance for today.</p>
+                <p className="text-teal-100 text-sm mb-4">Check in to log today's attendance.</p>
                 <div><CheckInButton /></div>
               </div>
             ) : (

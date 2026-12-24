@@ -64,7 +64,7 @@ export function FeedPlanPanel({ batchId, view, canEdit, today }: { batchId: stri
           <div><label className="label">From</label><DatePicker value={sch.effectiveFrom} max={today} className="input" onChange={(v) => setSch({ ...sch, effectiveFrom: v })} /></div>
           <div><label className="label">Note</label><input className="input" value={sch.note} onChange={e => setSch({ ...sch, note: e.target.value })} /></div>
           <button className="btn col-span-2 md:col-span-4" disabled={busy}>{busy ? 'Saving…' : 'Save schedule'}</button>
-          <p className="text-xs text-slate-500 col-span-2 md:col-span-4">The full daily ration moves into the meal(s) you keep. Earlier days keep their old schedule. The unfed meal stops raising missed-log alerts.</p>
+          <p className="text-xs text-slate-500 col-span-2 md:col-span-4">Full daily ration moves to the kept shifts. Applies from today.</p>
         </form>
       )}
 
@@ -75,7 +75,7 @@ export function FeedPlanPanel({ batchId, view, canEdit, today }: { batchId: stri
           <div><label className="label">Started</label><DatePicker value={hold.startedOn} max={today} className="input" onChange={(v) => setHold({ ...hold, startedOn: v })} /></div>
           <div><label className="label">Note</label><input className="input" value={hold.note} onChange={e => setHold({ ...hold, note: e.target.value })} placeholder="e.g. treatment name" /></div>
           <button className="btn col-span-2 md:col-span-4" disabled={busy}>{busy ? 'Saving…' : 'Start hold'}</button>
-          <p className="text-xs text-slate-500 col-span-2 md:col-span-4">No end date: the hold stays open until you press Resume. Logs are still required (enter the kg actually fed and the water readings). You are warned if it runs 3+ days.</p>
+          <p className="text-xs text-slate-500 col-span-2 md:col-span-4">Open until resumed. Daily logs still required. Alert after 3 days.</p>
         </form>
       )}
 

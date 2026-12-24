@@ -87,7 +87,7 @@ export function ProjectionCard({ projection }: { projection: Projection }) {
                     ))}
                   </tbody>
                 </table></div>
-                <p className="text-xs text-slate-500 mt-1">Scenarios and target FCR are set in Admin &gt; Feeding settings. Point estimate uses {harvest.fcrBasis === 'MEASURED' ? 'the measured FCR' : `the farm target (${harvest.fcrTarget.toFixed(2)})`}.</p>
+                <p className="text-xs text-slate-500 mt-1">FCR basis: {harvest.fcrBasis === 'MEASURED' ? 'measured' : `farm target (${harvest.fcrTarget.toFixed(2)})`}. Edit in Admin &gt; Feeding.</p>
               </div>
             )}
             {finance && (

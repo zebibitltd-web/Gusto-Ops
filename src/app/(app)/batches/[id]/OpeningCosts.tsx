@@ -22,7 +22,7 @@ export function OpeningCosts({ batchId, initial }: { batchId: string; initial: {
   if (!open) return <button onClick={() => setOpen(true)} className="btn-sm">Edit opening costs</button>;
   return (
     <form onSubmit={save} className="mt-3 space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
-      <p className="text-xs text-slate-600">What this batch cost BEFORE it was onboarded. Real figures replace the list-price estimates. Leave blank or 0 to remove.</p>
+      <p className="text-xs text-slate-600">Costs before onboarding. Replaces estimates. Blank or 0 removes.</p>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div><label className="label">Prior feed (₦)</label><input type="number" min="0" value={f.feed} onChange={e => setF({ ...f, feed: e.target.value })} className="input" /></div>
         <div><label className="label">Fingerlings (₦)</label><input type="number" min="0" value={f.fingerlings} onChange={e => setF({ ...f, fingerlings: e.target.value })} className="input" /></div>

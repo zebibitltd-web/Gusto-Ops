@@ -50,7 +50,7 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
   const feedPlanView: FeedPlanView = {
     meals: curSched.meals, rationPct: curSched.rationPct, amSharePct: curSched.amSharePct,
     hold: openHold ? { id: openHold.id, startedOn: ymd(openHold.startedOn), days: Math.max(1, daysBetween(openHold.startedOn, todayD) + 1), levelPct: openHold.levelPct, reason: openHold.reason } : null,
-    rampNote: curHold.state === 'RAMP' ? `Ramping back up after a hold: feeding ${Math.round(curHold.multiplier * 100)}% of plan today.` : null,
+    rampNote: curHold.state === 'RAMP' ? `Ramp-up: ${Math.round(curHold.multiplier * 100)}% of plan today.` : null,
     history: [
       ...feedSchedules.map(s => ({ kind: 'Schedule', label: `${s.meals.replace('_', ' ').toLowerCase()} · ${s.rationPct}%`, when: ymd(s.effectiveFrom) })),
       ...feedHolds.map(h => ({ kind: 'Hold', label: `${h.levelPct === 0 ? 'withheld' : `${h.levelPct}%`} · ${REASON_LABEL[h.reason as FeedReason] ?? h.reason}${h.endedOn ? ` · resumed ${ymd(h.endedOn)}` : ' · open'}`, when: ymd(h.startedOn) })),

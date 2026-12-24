@@ -92,7 +92,7 @@ export function UtilitiesClient(props: {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="card p-5">
           <h2 className="font-semibold text-slate-900 mb-2">1. Rent & power bills</h2>
-          <p className="text-xs text-slate-500 mb-3">Each pond is billed monthly rate ÷ days in the month, for every day it had an active batch (stocking day to closing day). Empty ponds are not billed. The current month accrues up to today. Paid bills are never changed. Expected this month: <strong>{naira(props.expectedFixed)}</strong>.</p>
+          <p className="text-xs text-slate-500 mb-3">Billed per active pond-day (monthly rate ÷ days in month). Paid bills are not changed. Expected this month: <strong>{naira(props.expectedFixed)}</strong>.</p>
           <button onClick={generate} disabled={busy} className="btn w-full">{busy ? 'Working…' : 'Generate / refresh bills'}</button>
           <button onClick={async () => { setBusy(true); setMsg(null); const r = await previewBillBackfill(); setBusy(false); if (r.ok) setBf(r.data.rows); else say(false, r.message); }} disabled={busy} className="btn-secondary w-full mt-2">Backfill earlier months…</button>
           {bf && (
@@ -130,7 +130,7 @@ export function UtilitiesClient(props: {
 
       <div className="card p-5">
         <h2 className="font-semibold text-slate-900 mb-1">3. Log a site expense (diesel, water, labor)</h2>
-        <p className="text-xs text-slate-500 mb-3">Diesel is an emergency expense: split equally across the ponds that had an active batch at that site on the date. Water, labor and depreciation split by biomass.</p>
+        <p className="text-xs text-slate-500 mb-3">Diesel splits equally across active ponds. Water, labor and depreciation split by biomass.</p>
         <form onSubmit={submitShared} className="grid grid-cols-2 md:grid-cols-6 gap-3 items-end">
           {props.sites.length > 1 && <div><label className="label">Site</label><select className="input" value={shared.siteId} onChange={e => setShared({ ...shared, siteId: e.target.value })}>{props.sites.map(s => <option key={s.id} value={s.id}>{s.code}</option>)}</select></div>}
           <div><label className="label">Type</label><select className="input" value={shared.type} onChange={e => setShared({ ...shared, type: e.target.value })}><option value="DIESEL">Diesel (emergency)</option><option value="WATER">Water pumping</option><option value="LABOR">Shared labor</option><option value="DEPRECIATION">Depreciation</option></select></div>

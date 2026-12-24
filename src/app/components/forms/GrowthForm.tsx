@@ -25,13 +25,13 @@ export function GrowthForm({ batchId, defaultDay, stage = 'GROW_OUT' }: { batchI
       payload = { batchId, dayNumber, bulk: { count, totalG }, deathsToDate: Number(deathsToDate) || 0 };
     } else {
       const weights = rawWeights.split(/[\s,]+/).map(Number).filter(n => n > 0);
-      if (weights.length < 10) { setMsg('Enter at least 10 weights (20 recommended)'); return; }
+      if (weights.length < 10) { setMsg('Enter at least 10 weights'); return; }
       payload = { batchId, dayNumber, weights, deathsToDate: Number(deathsToDate) || 0 };
     }
     const res = await submit(payload);
     setMsg(res.queued ? `Queued offline (${pending + 1})`
       : res.error ? `Error: ${res.error}`
-      : `Mean ${res.data?.mean.toFixed(0)}g · SGR ${res.data?.intervalSgr?.toFixed(2)}%/d · FCR ${res.data?.cumFcr?.toFixed(2)} · recommended ${res.data?.recommendedDailyKg} kg/d`);
+      : `Mean ${res.data?.mean.toFixed(0)}g · SGR ${res.data?.intervalSgr?.toFixed(2)}%/d · FCR ${res.data?.cumFcr?.toFixed(2)} · Plan ${res.data?.recommendedDailyKg} kg/d`);
   }
 
   return (
@@ -46,11 +46,11 @@ export function GrowthForm({ batchId, defaultDay, stage = 'GROW_OUT' }: { batchI
         <div className="grid grid-cols-2 gap-3">
           <div><label className="label">Fish weighed together (count)</label><input type="number" min={20} value={bulkCount} onChange={e => setBulkCount(e.target.value)} className="input" placeholder="50" required /></div>
           <div><label className="label">Total weight (g)</label><input type="number" step="any" min={0} value={bulkTotalG} onChange={e => setBulkTotalG(e.target.value)} className="input" placeholder="120" required /></div>
-          <p className="col-span-2 text-xs text-slate-500">Mean weight = total weight ÷ count. Use 50 or more fish for a reliable nursery average.</p>
+          <p className="col-span-2 text-xs text-slate-500">Mean = total weight ÷ count. Use 50+ fish.</p>
         </div>
       ) : (
       <div>
-        <label className="label">Individual weights (g, comma-separated, 20 recommended)</label>
+        <label className="label">Individual weights (g, comma-separated)</label>
         <textarea value={rawWeights} onChange={e => setRawWeights(e.target.value)} className="input" rows={4} placeholder="95, 98, 92, 101, 96, 99, 94, 100, 97, 93, 98, 95, 96, 100, 94, 99, 97, 92, 101, 96" required />
       </div>
       )}

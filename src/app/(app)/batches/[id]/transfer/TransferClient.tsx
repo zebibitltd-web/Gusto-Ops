@@ -52,7 +52,7 @@ export function TransferClient({
 
   return (
     <form onSubmit={onSubmit} className="card p-6 space-y-3">
-      <p className="text-xs text-slate-600">The source batch stays open and you can transfer to more ponds later. The cost of the fish moved (feed, fingerlings, inputs) goes with them; the new pond accrues its own rent and power from the transfer date.</p>
+      <p className="text-xs text-slate-600">Source batch stays open. Cost of fish moved transfers with them. Rent and power start in the new pond from the transfer date.</p>
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className="label">Destination pond</label>
