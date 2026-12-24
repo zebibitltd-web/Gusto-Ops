@@ -3,6 +3,7 @@ import { audit } from '@/lib/audit';
 import { appError } from '@/lib/api-error';
 import { getBatchBaseline } from '@/lib/automation/baseline';
 import { isLikelyDuplicateHarvest, checkHarvestCount, harvestWeightCheck } from '@/lib/finance/sale-guards';
+import { lineAmount } from '@/lib/finance/money';
 import { getBatchFeedState } from './batch-state.service';
 import { resolveFishCount, ESTIMATED_COUNT_NOTE } from './fish-count';
 
@@ -74,7 +75,7 @@ export async function recordHarvest(input: HarvestInput, userId: string, siteIds
           harvestMortalityCount: input.harvestMortalityCount ?? 0,
           cullWeightKg: input.cullWeightKg ?? 0,
           photoUrl: input.photoUrl ?? null, enteredById: userId,
-          lines: { create: input.lines.map(l => ({ ...l, lineTotal: l.weightKg * l.unitPrice })) },
+          lines: { create: input.lines.map(l => ({ ...l, lineTotal: lineAmount(l.weightKg, l.unitPrice) })) },
         },
       });
 

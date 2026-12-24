@@ -1,3 +1,4 @@
+import { lineAmount } from '@/lib/finance/money';
 import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
 import { appError } from '@/lib/api-error';
@@ -87,7 +88,7 @@ export async function recordInput(input: InputInput, userId: string, allowedSite
     }
   }
 
-  const totalAmount = input.quantity * input.unitPrice;
+  const totalAmount = lineAmount(input.quantity, input.unitPrice);
 
   try {
     return await prisma.$transaction(async (tx) => {

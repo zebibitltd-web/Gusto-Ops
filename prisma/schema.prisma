@@ -9,6 +9,7 @@ datasource db {
 }
 
 model Farm {
+  invoiceCounters  InvoiceCounter[]
   id               String            @id @default(cuid())
   name             String
   location         String?
@@ -1035,4 +1036,14 @@ model FeedHold {
   createdAt   DateTime  @default(now())
 
   @@index([batchId, startedOn])
+}
+
+/// Last invoice number issued per farm and year. Allocated inside the sale transaction, so numbers have no gaps and no repeats.
+model InvoiceCounter {
+  farmId String
+  farm   Farm   @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  year   Int
+  lastNo Int    @default(0)
+
+  @@id([farmId, year])
 }

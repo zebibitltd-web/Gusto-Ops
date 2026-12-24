@@ -11,7 +11,7 @@ const refresh = () => { revalidatePath('/expenses'); revalidatePath('/dashboard'
 
 const fields = {
   category: z.string().min(1).max(50),
-  amount: z.number().positive().max(1e10),
+  amount: z.number().positive().max(1e10).transform((n) => Math.round((n + Number.EPSILON) * 100) / 100).refine((n) => n > 0, 'Amount must be at least ₦0.01'),
   note: z.string().max(500).optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   pondId: z.string().optional().nullable(),

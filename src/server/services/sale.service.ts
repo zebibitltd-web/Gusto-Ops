@@ -1,10 +1,11 @@
 import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
-import crypto from 'crypto';
 import { SaleType } from '@prisma/client';
 import { appError } from '@/lib/api-error';
 import { checkSaleStock, isLikelyDuplicateSale, isLikelyDuplicatePayment, checkHarvestCount, creditCheck, harvestWeightCheck } from '@/lib/finance/sale-guards';
 import { getBatchBaseline } from '@/lib/automation/baseline';
+import { round2, lineAmount, sumAmounts, formatInvoiceNo } from '@/lib/finance/money';
+import { watDateKey } from '@/lib/utils/date';
 import { getBatchFeedState } from './batch-state.service';
 import { resolveFishCount, ESTIMATED_COUNT_NOTE } from './fish-count';
 
@@ -95,10 +96,9 @@ export async function createSale(input: SaleInput, userId: string, siteIds: stri
   }
 
   // 4. Setup totals and dates
-  const total = input.lines.reduce((a, l) => a + l.weightKg * l.unitPrice, 0);
+  const total = sumAmounts(input.lines.map(l => lineAmount(l.weightKg, l.unitPrice)));
   const dueDate = new Date(input.date);
   dueDate.setDate(dueDate.getDate() + input.paymentTermsDays);
-  const invoiceNo = `INV-${new Date().getFullYear()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
 
   const needsApproval = userRole === 'FARM_HAND';
   const initialStatus = needsApproval ? 'PENDING_APPROVAL' : (input.paymentTermsDays === 0 ? 'PAID' : 'UNPAID');
@@ -165,7 +165,7 @@ export async function createSale(input: SaleInput, userId: string, siteIds: stri
             avgWeightG: (kg * 1000) / Math.max(pondFish!.count, 1),
             harvestMortalityCount: input.pondSide.harvestMortalityCount ?? 0,
             notes: pondFish!.estimated ? `Recorded together with a pond-side sale. ${ESTIMATED_COUNT_NOTE}` : 'Recorded together with a pond-side sale', enteredById: userId,
-            lines: { create: input.lines.map((l, i) => ({ gradeCode: l.gradeCode, count: i === 0 ? pondFish!.count : 0, weightKg: l.weightKg, unitPrice: l.unitPrice, lineTotal: l.weightKg * l.unitPrice })) },
+            lines: { create: input.lines.map((l, i) => ({ gradeCode: l.gradeCode, count: i === 0 ? pondFish!.count : 0, weightKg: l.weightKg, unitPrice: l.unitPrice, lineTotal: lineAmount(l.weightKg, l.unitPrice) })) },
           },
         });
         await tx.batch.updateMany({ where: { id: input.batchId, status: 'ACTIVE' }, data: { status: 'HARVESTING' } });
@@ -188,6 +188,14 @@ export async function createSale(input: SaleInput, userId: string, siteIds: stri
         }
       }
 
+      // Sequential invoice number for this farm and year, allocated in the same transaction as the sale: no gaps, no repeats.
+      const year = Number(watDateKey().slice(0, 4));
+      const [{ lastNo }] = await tx.$queryRaw<{ lastNo: number }[]>`
+        INSERT INTO "InvoiceCounter" ("farmId", "year", "lastNo") VALUES (${buyer.farmId}, ${year}, 1)
+        ON CONFLICT ("farmId", "year") DO UPDATE SET "lastNo" = "InvoiceCounter"."lastNo" + 1
+        RETURNING "lastNo"`;
+      const invoiceNo = formatInvoiceNo(year, Number(lastNo));
+
       // Create Sale
       const sale = await tx.sale.create({
         data: {
@@ -199,7 +207,7 @@ export async function createSale(input: SaleInput, userId: string, siteIds: stri
           harvestId: linkedHarvestId,
           buyerId: input.buyerId, invoiceNo, date: new Date(input.date), dueDate, totalAmount: total,
           paidAmount: initialPaid, paymentTermsDays: input.paymentTermsDays, status: initialStatus,
-          lines: { create: input.lines.map(l => ({ ...l, lineTotal: l.weightKg * l.unitPrice })) },
+          lines: { create: input.lines.map(l => ({ ...l, lineTotal: lineAmount(l.weightKg, l.unitPrice) })) },
         },
       });
       
@@ -254,7 +262,8 @@ export async function recordPayment(
     if (sale.status === 'PENDING_APPROVAL' || sale.status === 'REJECTED') {
       throw Object.assign(new Error('Cannot pay an unapproved or rejected sale'), { status: 400 });
     }
-    if (sale.paidAmount + input.amount > sale.totalAmount + 0.01) {
+    const payAmount = round2(input.amount);
+    if (sale.paidAmount + payAmount > sale.totalAmount + 0.01) {
       throw Object.assign(new Error('Payment exceeds invoice balance'), { status: 400 });
     }
 
@@ -273,11 +282,11 @@ export async function recordPayment(
     const p = await tx.payment.create({
       data: {
         clientId: input.clientId ?? null, saleId: input.saleId,
-        date: new Date(input.date), amount: input.amount,
+        date: new Date(input.date), amount: payAmount,
         method: input.method, reference: input.reference, recordedById: userId,
       },
     });
-    const newPaid = sale.paidAmount + input.amount;
+    const newPaid = round2(sale.paidAmount + payAmount);
     const status = newPaid >= sale.totalAmount - 0.01 ? 'PAID' : 'PARTIAL';
     await tx.sale.update({ where: { id: input.saleId }, data: { paidAmount: newPaid, status } });
     await audit('Payment', p.id, 'create', userId, null, p, undefined, tx);

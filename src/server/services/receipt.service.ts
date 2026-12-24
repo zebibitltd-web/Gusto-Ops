@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
+import { round2 } from '@/lib/finance/money';
 import { computeCloseOut } from './closeout.service';
 import type { Prisma } from '@prisma/client';
 import { isLikelyDuplicatePayment } from '@/lib/finance/sale-guards';
@@ -90,6 +91,7 @@ export async function recordReceiptPayment(
     await tx.$queryRaw`SELECT id FROM "InputReceipt" WHERE id = ${id} FOR UPDATE`;
     const { r, state } = await load(tx, id, siteIds);
     if (state.voided) throw fail(400, 'This receipt is voided.');
+    pay = { ...pay, amount: round2(pay.amount) };
     const plan = planPayment(r.totalAmount, r.paidAmount, pay.amount);
     if (!plan.ok) throw fail(400, plan.message);
     const date = new Date(pay.date);
