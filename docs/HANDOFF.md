@@ -202,3 +202,8 @@ Stage C2: per-site kWh meter log (Manager/Owner only, audited, void+re-enter cor
 - CSP now ships the directives that cannot break the app: `frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; upgrade-insecure-requests`. A `script-src` allow-list is NOT set: Next's inline scripts need per-request nonces and the Cloudinary hosts need testing, and a wrong policy would break the app on the farm.
 - A growth check completes only the single nearest "Day N" weigh task (within 4 days, ties to the earlier one) via `pickWeighTask`, so weekly nursery checks no longer tick off two tasks.
 - Analytics average FCR is weighted by kg harvested (`weightedMean`), and a new Break-even Price card shows total cost per kg harvested for batches closed in the period.
+
+## Release 27: reset script (`scripts/reset-operational-data.sql`)
+- Replaces the removed in-app factory reset. Run by hand in the Neon SQL editor, one transaction, refuses to run until `'NO'` is changed to `'YES-RESET-GUSTO'`, leaves the audit log in place and adds a `reset_operational_data` entry with the counts it removed.
+- Removes batches and everything under them, sales, payments, input receipts, expenses, shared expenses and invoice counters. Keeps farm, sites, ponds and rates, users, vendors, buyers, feed products, settings, task templates, memos, attendance, WhatsApp messages and non-batch tasks.
+- Tested on a Neon branch copy of production: refused with the guard at NO (nothing changed); with YES it cleared 7 batches, 2 sales and the rest, kept 15 ponds, 5 users, 3 buyers, 3 vendors and 7 feed products, and added the audit entry.
