@@ -80,7 +80,7 @@ export function TraceabilityTimeline({ batch }: TraceabilityProps) {
         ) : (
           <div className="relative pl-6">
             <div className="absolute -left-[9px] top-1 w-4 h-4 rounded-full bg-slate-300 border-4 border-white shadow-sm"></div>
-            <div className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">Stage 3: Harvest</div>
+            <div className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Stage 3: Harvest</div>
             <div className="text-sm text-slate-500 italic">Pending harvest</div>
           </div>
         )}

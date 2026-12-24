@@ -47,7 +47,7 @@ export default async function AdminDashboard() {
       <div className="space-y-8">
         {sections.map((section) => (
           <div key={section.title}>
-            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-4">{section.title}</h2>
+            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-4">{section.title}</h2>
             <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
               {section.items.map((item) => (
                 <Link key={item.href} href={item.href} className="group relative bg-white border border-slate-200 rounded-2xl p-5 shadow-sm hover:shadow-md transition-all duration-200 flex flex-col">

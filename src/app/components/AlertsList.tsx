@@ -1,5 +1,5 @@
 'use client';
-import { useTransition } from 'react';
+import { useState, useTransition } from 'react';
 import { acknowledgeAlert, acknowledgeAllAlerts } from '@/app/actions/alerts';
 
 interface AlertItem {
@@ -13,10 +13,14 @@ interface AlertItem {
 export function AlertsList({
   alerts,
   allowAcknowledge = true,
+  limit,
 }: {
   alerts: AlertItem[];
   allowAcknowledge?: boolean;
+  /** Show only this many alerts, the rest behind "Show N more" in a scrolling area (for cards). */
+  limit?: number;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const [pending, startTransition] = useTransition();
   const [allPending, startAllTransition] = useTransition();
 
@@ -48,8 +52,8 @@ export function AlertsList({
           </button>
         </div>
       )}
-      <ul className="space-y-2">
-        {alerts.map(a => {
+      <ul className={`space-y-2 ${expanded && limit ? 'max-h-80 overflow-y-auto pr-1' : ''}`}>
+        {(limit && !expanded ? alerts.slice(0, limit) : alerts).map(a => {
           const critical = a.severity === 'CRITICAL';
           // HYDRATION FIX: Use ISO string formatting instead of toLocaleString
           const dateStr = new Date(a.createdAt).toISOString().replace('T', ' ').slice(0, 16);
@@ -63,7 +67,7 @@ export function AlertsList({
                     <span className={critical ? 'badge-danger' : 'badge-warning'}>{a.type}</span>
                     <span className="text-xs text-slate-500">{dateStr}</span>
                   </div>
-                  <p className={`text-sm mt-1 ${critical ? 'text-rose-900' : 'text-amber-900'}`}>{a.message}</p>
+                  <p className={`text-sm mt-1 ${limit ? 'line-clamp-2' : ''} ${critical ? 'text-rose-900' : 'text-amber-900'}`} title={a.message}>{a.message}</p>
                   {allowAcknowledge && (
                     <div className="mt-2">
                       <button
@@ -82,6 +86,11 @@ export function AlertsList({
           );
         })}
       </ul>
+      {limit && alerts.length > limit && (
+        <button type="button" className="text-xs font-medium text-slate-600 underline decoration-dotted" onClick={() => setExpanded(e => !e)}>
+          {expanded ? 'Show fewer' : `Show ${alerts.length - limit} more`}
+        </button>
+      )}
     </div>
   );
 }

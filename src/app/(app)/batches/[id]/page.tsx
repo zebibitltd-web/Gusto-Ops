@@ -1,3 +1,4 @@
+import { Notices } from '@/app/components/Notices';
 import { tCritical95 } from '@/lib/automation/weigh-stats';
 import { EmptyState } from '@/app/components/EmptyState';
 import { prisma } from '@/lib/prisma';
@@ -124,7 +125,7 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
           </div>
           <div className="text-right">
             <div className="text-2xl font-bold">{progressPct.toFixed(0)}%</div>
-            <div className="text-xs text-slate-400">{daysRemaining} days remaining</div>
+            <div className="text-xs text-slate-500">{daysRemaining} days remaining</div>
           </div>
         </div>
         
@@ -135,7 +136,7 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
           <div className="absolute top-0 left-[65%] h-full w-0.5 bg-slate-900"></div>
         </div>
         
-        <div className="flex justify-between text-[10px] text-slate-400 mt-2">
+        <div className="flex justify-between text-[10px] text-slate-500 mt-2">
           <span>Day 1 (60g)</span>
           <span>Day 15 (100g)</span>
           <span>Day 50 (250g)</span>
@@ -188,7 +189,7 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
               ))}
             </tbody></table>
           )}
-          {cost.warnings.filter(w => !w.startsWith('Includes')).map(w => <p key={w} className="text-xs text-amber-700 mt-2">⚠ {w}</p>)}
+          <Notices items={cost.warnings.filter(w => !w.startsWith('Includes'))} className="mt-2" />
           {b.status !== 'CLOSED' && b.status !== 'ARCHIVED' && <div className="mt-3"><OpeningCosts batchId={b.id} initial={opening} /></div>}
         </section>
       )}

@@ -135,14 +135,14 @@ export function ExpensesClient({ initialExpenses, ponds, role, userId }: { initi
                   <div><dt className="text-xs text-slate-500">Status</dt><dd><span className={badge(sel.status)}>{sel.status}</span></dd></div>
                   <div><dt className="text-xs text-slate-500">Date</dt><dd>{sel.date}</dd></div>
                   <div><dt className="text-xs text-slate-500">Allocation</dt><dd>{sel.pond ? `Pond ${sel.pond}` : 'Farm-wide'}{sel.site ? ` · ${sel.site}` : ''}</dd></div>
-                  <div><dt className="text-xs text-slate-500">Logged by</dt><dd>{sel.recordedBy}<span className="block text-xs text-slate-400">{when(sel.createdAt)}</span></dd></div>
-                  {sel.decidedBy && <div><dt className="text-xs text-slate-500">{sel.status === 'REJECTED' ? 'Rejected by' : 'Approved by'}</dt><dd>{sel.decidedBy}{sel.decidedAt && <span className="block text-xs text-slate-400">{when(sel.decidedAt)}</span>}</dd></div>}
+                  <div><dt className="text-xs text-slate-500">Logged by</dt><dd>{sel.recordedBy}<span className="block text-xs text-slate-500">{when(sel.createdAt)}</span></dd></div>
+                  {sel.decidedBy && <div><dt className="text-xs text-slate-500">{sel.status === 'REJECTED' ? 'Rejected by' : 'Approved by'}</dt><dd>{sel.decidedBy}{sel.decidedAt && <span className="block text-xs text-slate-500">{when(sel.decidedAt)}</span>}</dd></div>}
                 </dl>
                 <div><div className="text-xs text-slate-500">Note</div><p className="text-sm text-slate-800 whitespace-pre-wrap">{sel.note || 'No note.'}</p></div>
                 {sel.decisionNote && <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-sm"><span className="text-xs text-slate-500 block">Decision note</span>{sel.decisionNote}</div>}
                 <div>
                   <div className="text-xs text-slate-500 mb-1">History</div>
-                  {events === null ? <p className="text-xs text-slate-400">Loading…</p> : events.length === 0 ? <p className="text-xs text-slate-400">No history recorded.</p> : (
+                  {events === null ? <p className="text-xs text-slate-500">Loading…</p> : events.length === 0 ? <p className="text-xs text-slate-500">No history recorded.</p> : (
                     <ul className="space-y-1 text-xs text-slate-700">{events.map((ev, i) => <li key={i}><span className="font-medium">{ev.action}</span> by {ev.by} · {when(ev.at)}{ev.detail ? ` · ${ev.detail}` : ''}</li>)}</ul>
                   )}
                 </div>

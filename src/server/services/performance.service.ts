@@ -83,9 +83,9 @@ export async function getBatchPerformance(batchId: string): Promise<BatchPerform
   const headline = lastInterval?.fcr ?? sinceBaseline?.fcr ?? null;
 
   let note: string | null = null;
-  if (points.length < 2) note = 'Needs a weigh-in after the baseline to calculate growth and FCR.';
-  else if (sinceBaseline?.quality === 'NO_GAIN') note = 'No weight gain between weigh-ins: FCR cannot be calculated. Check the sample, feeding and water.';
-  else if (lastInterval?.quality === 'SHORT') note = 'The last two weigh-ins are less than 7 days apart: treat the FCR as indicative.';
+  if (points.length < 2) note = 'Needs a weigh-in after the baseline.';
+  else if (sinceBaseline?.quality === 'NO_GAIN') note = 'No weight gain between weigh-ins. Check sample, feeding and water.';
+  else if (lastInterval?.quality === 'SHORT') note = 'Weigh-ins under 7 days apart. FCR is indicative.';
 
   return {
     stage: b.stage, baseline: { ...baseline, date: baselineDate }, points, sinceBaseline, lastInterval,

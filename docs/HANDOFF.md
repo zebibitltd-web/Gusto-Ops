@@ -109,3 +109,9 @@ Stage C2: per-site kWh meter log (Manager/Owner only, audited, void+re-enter cor
 - `src/lib/ui/dialogs.ts`: `confirmAction(message, {title, confirmLabel, danger})`, `promptText(message, {defaultValue, multiline, required})` (null on cancel, empty not accepted), `notify(message, 'error'|'success'|'info')` toasts. `DialogHost` is mounted once in `(app)/layout.tsx`; without a host they fall back to the native dialogs.
 - All 40+ `confirm()`/`prompt()`/`alert()` calls across the app now use them (tasks, vendors, users, feeding, farms, notices, feed products, templates, utilities, ponds, buyers, sync, receipts, memos, batches). Delete actions are red and focus Cancel first; factory reset also needs the word RESET typed.
 - New code must not call `window.confirm/alert/prompt`.
+
+## Release 14: card notices capped
+- `Notices` component (`src/app/components/Notices.tsx`): max 2 lines shown, rest behind "+N more" (native details, scrolls inside 10rem), duplicates removed, each line clamped to 2 lines. Used by ProjectionCard, BatchFeedingCard and the batch cost card. Use it for any new in-card warning list.
+- `AlertsList` takes `limit` (dashboard batch cards use 3): "Show N more" expands inside a scrolling area; messages clamp to 2 lines.
+- Source messages (projection warnings, performance notes) are now one short sentence each. Projection card no longer repeats the footer when there is no projection; feeding card does not repeat "needs a weigh-in" under the table.
+- Small hint text moved from slate-400 to slate-500 for contrast.

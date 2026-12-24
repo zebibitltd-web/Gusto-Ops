@@ -14,7 +14,7 @@ export default function GlobalError({
           <div className="text-center space-y-4 max-w-md">
             <h1 className="text-xl font-bold text-slate-900">Critical System Error</h1>
             <p className="text-sm text-slate-500">{error.message || 'The application encountered a critical error.'}</p>
-            {error.digest && <p className="text-xs text-slate-400 font-mono bg-white p-2 rounded border">Digest: {error.digest}</p>}
+            {error.digest && <p className="text-xs text-slate-500 font-mono bg-white p-2 rounded border">Digest: {error.digest}</p>}
             <button onClick={() => reset()} className="btn">Reload Page</button>
           </div>
         </div>

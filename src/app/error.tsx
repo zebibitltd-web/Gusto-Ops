@@ -20,7 +20,7 @@ export default function Error({ error, reset }: { error: Error & { digest?: stri
         </div>
         <h1 className="text-xl font-bold text-slate-900">Something went wrong</h1>
         <p className="text-sm text-slate-500">{error.message || 'An unexpected error occurred.'}</p>
-        {error.digest && <p className="text-xs text-slate-400 font-mono bg-slate-50 p-2 rounded">Digest: {error.digest}</p>}
+        {error.digest && <p className="text-xs text-slate-500 font-mono bg-slate-50 p-2 rounded">Digest: {error.digest}</p>}
         <button onClick={() => reset()} className="btn">Try again</button>
       </div>
     </div>

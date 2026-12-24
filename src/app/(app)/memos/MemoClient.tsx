@@ -175,7 +175,7 @@ export function MemoClient({
               <li key={t.id} onClick={() => handleOpenThread(t)} className="p-4 hover:bg-slate-50 cursor-pointer transition-colors">
                 <div className="flex justify-between items-start mb-1">
                   <h3 className="font-semibold text-slate-900 text-sm">{t.title}</h3>
-                  <span className="text-xs text-slate-400">{new Date(t.updatedAt).toLocaleDateString()}</span>
+                  <span className="text-xs text-slate-500">{new Date(t.updatedAt).toLocaleDateString()}</span>
                 </div>
                 <p className="text-sm text-slate-500 line-clamp-1">{t.messages[0]?.fromUser.name}: {t.messages[0]?.body}</p>
                 <span className="inline-block mt-2 bg-slate-100 text-slate-600 text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-md font-bold">{t.targetRole === 'ALL' ? 'All Staff' : t.targetRole}</span>

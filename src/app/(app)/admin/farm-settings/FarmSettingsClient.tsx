@@ -69,7 +69,7 @@ export function FarmSettingsClient({ farm }: { farm: any }) {
         
         <div className="flex items-center gap-4">
           <div className="w-16 h-16 rounded-xl bg-slate-100 flex items-center justify-center overflow-hidden border border-slate-200">
-            {form.logoUrl ? <img src={form.logoUrl} alt="Logo" className="w-full h-full object-cover" /> : <span className="text-slate-400 text-xs">No Logo</span>}
+            {form.logoUrl ? <img src={form.logoUrl} alt="Logo" className="w-full h-full object-cover" /> : <span className="text-slate-500 text-xs">No Logo</span>}
           </div>
           <div>
             <label className="label mb-0">Farm Logo</label>

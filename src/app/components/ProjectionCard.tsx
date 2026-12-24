@@ -1,4 +1,5 @@
 import type { Projection, Range3 } from '@/server/services/projection.service';
+import { Notices } from './Notices';
 
 const STYLE: Record<string, string> = {
   HIGH: 'badge-success',
@@ -35,8 +36,8 @@ export function ProjectionCard({ projection }: { projection: Projection }) {
 
       {confidence === 'INSUFFICIENT' || !harvest ? (
         <div className="text-sm text-slate-600 space-y-1">
-          <p>Not enough data to project. Submit logs and complete a growth check to unlock projections.</p>
-          <p className="text-xs text-slate-500">{inputs.checksUsed} checks · {inputs.logsUsed} logs · last check {inputs.daysSinceLastCheck}d ago</p>
+          <p>Not enough data to project yet.</p>
+          <p className="text-xs text-slate-500">{inputs.checksUsed} {inputs.checksUsed === 1 ? 'check' : 'checks'} · {inputs.logsUsed} logs · last check {inputs.daysSinceLastCheck}d ago</p>
         </div>
       ) : (
         <div className="grid md:grid-cols-2 gap-6">
@@ -105,12 +106,8 @@ export function ProjectionCard({ projection }: { projection: Projection }) {
         </div>
       )}
 
-      {warnings.length > 0 && (
-        <div className="mt-4 pt-4 border-t border-slate-200 text-xs text-amber-800 space-y-1">
-          {warnings.map((w, i) => <p key={i}>⚠ {w}</p>)}
-        </div>
-      )}
-      <p className="text-xs text-slate-400 mt-3">Projections use {inputs.checksUsed} checks + {inputs.logsUsed} logs. Weigh every 14 days for accuracy.</p>
+      {warnings.length > 0 && <Notices items={warnings} className="mt-4 pt-4 border-t border-slate-200" />}
+      {confidence !== 'INSUFFICIENT' && harvest && <p className="text-xs text-slate-500 mt-3">Based on {inputs.checksUsed} {inputs.checksUsed === 1 ? 'check' : 'checks'} and {inputs.logsUsed} logs.</p>}
     </div>
   );
 }

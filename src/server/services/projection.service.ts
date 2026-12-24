@@ -151,16 +151,16 @@ export async function getProjection(batchId: string, targetWeightOverrideG?: num
   const rangeFactor = confidence === 'HIGH' ? 0.05 : confidence === 'MEDIUM' ? 0.10 : 0.25;
   const warnings: string[] = [];
   if (holdNow.state === 'HOLD') {
-    warnings.push(`Feed hold active${holdNow.reason ? ` (${REASON_LABEL[holdNow.reason as FeedReason] ?? holdNow.reason})` : ''}: growth is paused, so the harvest date may move later.`);
+    warnings.push(`Feed hold${holdNow.reason ? ` (${REASON_LABEL[holdNow.reason as FeedReason] ?? holdNow.reason})` : ''}. Harvest date may move later.`);
   } else if (holdNow.state === 'RAMP') {
-    warnings.push('Feeding is ramping back up after a hold: expect growth to recover slowly, so the harvest date may move later.');
+    warnings.push('Ramp-up after hold. Harvest date may move later.');
   } else if (feedDisrupted) {
-    warnings.push('Feed was withheld or reduced recently: the growth trend may understate normal growth. Re-weigh after feeding is back to normal.');
+    warnings.push('Recent feed cut may understate growth. Re-weigh after normal feeding.');
   }
-  if (confidence === 'INSUFFICIENT') warnings.push('Need at least 2 growth checks to project reliably.');
-  if (daysSinceLastCheck > 14 && uniquePoints.length >= 2) warnings.push(`Last growth check ${daysSinceLastCheck}d ago — weigh again.`);
-  if (hasSpike) warnings.push('Mortality spike in last 7 days — confidence downgraded.');
-  if (currentFcr && currentFcr > fcrTarget * settings.fcrAlertMultiplier) warnings.push(`Measured FCR ${currentFcr.toFixed(2)} is above the farm target ${fcrTarget.toFixed(2)}.`);
+  if (confidence === 'INSUFFICIENT') warnings.push('Needs 2+ growth checks.');
+  if (daysSinceLastCheck > 14 && uniquePoints.length >= 2) warnings.push(`Last weigh-in ${daysSinceLastCheck}d ago. Weigh again.`);
+  if (hasSpike) warnings.push('Mortality spike in last 7 days. Confidence lowered.');
+  if (currentFcr && currentFcr > fcrTarget * settings.fcrAlertMultiplier) warnings.push(`FCR ${currentFcr.toFixed(2)} is above target ${fcrTarget.toFixed(2)}.`);
 
   let predictSgr: ((w: number) => number) | null = fitSgrModel(uniquePoints);
   if (!predictSgr && uniquePoints.length >= 2) {
