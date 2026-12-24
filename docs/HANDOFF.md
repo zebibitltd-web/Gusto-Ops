@@ -123,3 +123,13 @@ Stage C2: per-site kWh meter log (Manager/Owner only, audited, void+re-enter cor
 ## Release 16: back buttons
 - `BackButton` (`src/app/components/ui/BackButton.tsx`) takes `href` + `label` and always links to the parent ("Back to Batch"), so it works on deep links, refreshes and new tabs. Without `href` it falls back to browser history. 44 px touch target.
 - Added to every sub-page: admin tools and vendors (to Admin / Vendors), all batch actions (log, weigh, harvest, close-out, onboard, transfer, lineage to the batch), new batch / sale / task, buyer, vendor, task templates, utilities, sync, PIN. The three existing buttons (batch, sale, task detail) now point to their lists. Ad-hoc "←" links were replaced. New sub-pages must include one.
+
+## Release 17: invoices and payment receipts with the farm logo
+- `src/lib/documents/pdf.ts` builds a one-page A4 invoice (logo letterhead, status pill, billed-to, due date and terms, line items, totals, amount in words, payments with running balance, invoice-footer notices, page footer) and an A5 payment receipt per payment (receipt no `RCT-<invoice>-NN`, amount, words, balance after). `src/lib/documents/money.ts` holds NGN formatting, amount-in-words and the running-balance helper (tested).
+- Logo comes from Farm.logoUrl, fetched in the browser and re-encoded to PNG (jsPDF cannot embed WebP); if the fetch fails the document renders with the farm name only. PDF text uses "NGN" because the built-in fonts have no naira sign.
+- Sale page: PDF / Print / Share group on the invoice and on every payment row (`SaleDocuments.tsx`). Hidden for pending-approval and rejected sales. The brokerage fee is no longer printed on buyer invoices (it is internal).
+
+## Release 18: traceability on invoices and receipts
+- Invoice PDF has a Traceability box: farm/site, pond, batch code, stocking date, harvest date and live weight (from the sale's linked harvest), species, product and quantity. Anything missing prints "Not recorded" (never blank). External (brokered/aggregated) sales print the supply route and "Farm of origin: Not recorded". The invoice source line includes the sale type again.
+- Receipts show the batch code. The sale page warns managers when the batch has no code or the sale has no linked harvest.
+- Species is a constant (`DEFAULT_SPECIES` in `src/lib/documents/pdf.ts`) until Phase 5 adds species per batch; replace it then.
