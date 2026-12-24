@@ -3,6 +3,7 @@ import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { redirect } from 'next/navigation';
 import { NewBatchClient } from './NewBatchClient';
+import { BackButton } from '@/app/components/ui/BackButton';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,6 +26,7 @@ export default async function NewBatchPage() {
 
   return (
     <div className="space-y-4 max-w-lg animate-fade-in">
+      <BackButton href={"/batches"} label="Batches" />
       <div className="page-header">
         <div>
           <h1 className="page-title">New batch</h1>

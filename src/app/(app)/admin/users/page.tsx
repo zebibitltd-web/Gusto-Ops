@@ -2,6 +2,7 @@ import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { redirect } from 'next/navigation';
 import { UsersClient } from './UsersClient';
+import { BackButton } from '@/app/components/ui/BackButton';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,6 +25,7 @@ export default async function UsersAdminPage() {
 
   return (
     <div className="space-y-6 animate-fade-in">
+      <BackButton href={"/admin"} label="Admin" />
       <div className="page-header">
         <div>
           <h1 className="page-title">Users</h1>

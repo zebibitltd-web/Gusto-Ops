@@ -1,6 +1,7 @@
 'use client';
 import { useState, use } from 'react';
 import { useOnlineMutation } from '@/lib/offline/useMutation';
+import { BackButton } from '@/app/components/ui/BackButton';
 
 export default function CloseoutPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -20,6 +21,7 @@ export default function CloseoutPage({ params }: { params: Promise<{ id: string 
 
   return (
     <div className="space-y-3 max-w-md animate-fade-in">
+      <BackButton href={`/batches/${id}`} label="Batch" />
       <div className="page-header"><h1 className="page-title">Close-out batch</h1></div>
       <div className="card p-6 space-y-4">
         <p className="text-sm text-slate-600">Computes final FCR, survival, and cost/kg. Provide wastage for accurate reconciliation.</p>

@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { FeedingSettingsClient } from './FeedingSettingsClient';
 import { getFeedSettings } from '@/server/services/feed-settings.service';
 import { scheduleInForce, MEALS_LABEL } from '@/lib/automation/feed-plan';
+import { BackButton } from '@/app/components/ui/BackButton';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,6 +24,7 @@ export default async function FeedingSettingsPage() {
   const now = new Date();
   return (
     <div className="space-y-6 max-w-4xl mx-auto animate-fade-in">
+      <BackButton href={"/admin"} label="Admin" />
       <div className="page-header"><div><h1 className="page-title">Feeding settings</h1><p className="page-subtitle">Farm defaults on top of the FAO catfish references</p></div></div>
       <FeedingSettingsClient
         settings={{ ...settings, fcrScenarios: settings.fcrScenarios.join(', ') }}

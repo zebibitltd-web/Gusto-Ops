@@ -5,6 +5,7 @@ import { UtilitiesClient } from './UtilitiesClient';
 import { isValidMonth, monthBounds } from '@/lib/finance/utilities';
 import { previewFixedBills } from '@/server/services/utilities.service';
 import { todayLagos } from '@/lib/utils/date-input';
+import { BackButton } from '@/app/components/ui/BackButton';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,6 +41,7 @@ export default async function UtilitiesPage({ searchParams }: { searchParams: Pr
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto animate-fade-in">
+      <BackButton href={"/admin"} label="Admin" />
       <div className="page-header">
         <div>
           <h1 className="page-title">Utilities & Billing</h1>

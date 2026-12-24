@@ -2,6 +2,7 @@ import { getSessionScope } from '@/lib/sites';
 import { prisma } from '@/lib/prisma';
 import { notFound, redirect } from 'next/navigation';
 import Link from 'next/link';
+import { BackButton } from '@/app/components/ui/BackButton';
 
 export default async function BuyerDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -20,6 +21,7 @@ export default async function BuyerDetail({ params }: { params: Promise<{ id: st
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto animate-fade-in">
+      <BackButton href={"/buyers"} label="Buyers" />
       <div className="page-header">
         <div>
           <h1 className="page-title">{buyer.name}</h1>

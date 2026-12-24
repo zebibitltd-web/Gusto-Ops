@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { notFound, redirect } from 'next/navigation';
 import Link from 'next/link';
 import { daysBetween } from '@/lib/utils/date';
+import { BackButton } from '@/app/components/ui/BackButton';
 
 export default async function LineagePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -27,6 +28,7 @@ export default async function LineagePage({ params }: { params: Promise<{ id: st
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto animate-fade-in">
+      <BackButton href={`/batches/${id}`} label="Batch" />
       <div className="page-header">
         <div>
           <h1 className="page-title">Batch Lineage & Tracking</h1>

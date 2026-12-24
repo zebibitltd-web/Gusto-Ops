@@ -3,6 +3,7 @@ import { getSessionScope } from '@/lib/sites';
 import { notFound, redirect } from 'next/navigation';
 import Link from 'next/link';
 import { TransferClient } from './TransferClient';
+import { BackButton } from '@/app/components/ui/BackButton';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,9 +46,7 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
 
   return (
     <div className="space-y-4 max-w-2xl animate-fade-in">
-      <Link href={`/batches/${id}`} className="text-sm text-slate-500 hover:text-slate-900 inline-flex items-center gap-1">
-        ← {batch.pond.code}
-      </Link>
+      <BackButton href={`/batches/${id}`} label="Batch" />
       <div className="page-header">
         <div>
           <h1 className="page-title">Transfer fish</h1>

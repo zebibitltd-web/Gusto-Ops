@@ -41,7 +41,7 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
 
   return (
     <div className="space-y-6 max-w-2xl animate-fade-in">
-      <BackButton />
+      <BackButton href={"/sales"} label="Sales" />
 
       <div className="page-header">
         <div>

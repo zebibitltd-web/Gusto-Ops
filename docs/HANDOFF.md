@@ -119,3 +119,7 @@ Stage C2: per-site kWh meter log (Manager/Owner only, audited, void+re-enter cor
 ## Release 15: dashboard batch cards
 - Batch cards use the compact `Stat` tile (`src/app/components/Stat.tsx`) instead of nesting full `Card`s; tiles have a fixed label/value/sub structure so rows align. 2 columns on phones, 4 from `sm`.
 - Header: pond, Day badge, cohort and alert count on one wrapping line with the three actions right-aligned. Feed strip is two lines (shift plan + badges; target/FAO/band/temp). The pulsing alert badge is gone; one alert shows, the rest expand.
+
+## Release 16: back buttons
+- `BackButton` (`src/app/components/ui/BackButton.tsx`) takes `href` + `label` and always links to the parent ("Back to Batch"), so it works on deep links, refreshes and new tabs. Without `href` it falls back to browser history. 44 px touch target.
+- Added to every sub-page: admin tools and vendors (to Admin / Vendors), all batch actions (log, weigh, harvest, close-out, onboard, transfer, lineage to the batch), new batch / sale / task, buyer, vendor, task templates, utilities, sync, PIN. The three existing buttons (batch, sale, task detail) now point to their lists. Ad-hoc "←" links were replaced. New sub-pages must include one.

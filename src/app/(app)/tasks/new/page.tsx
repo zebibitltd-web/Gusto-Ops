@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { TaskForm } from '@/app/components/forms/TaskForm';
 import { daysBetween } from '@/lib/utils/date';
+import { BackButton } from '@/app/components/ui/BackButton';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,9 +33,7 @@ export default async function NewTaskPage() {
 
   return (
     <div className="space-y-4 max-w-2xl animate-fade-in">
-      <Link href="/tasks" className="text-sm text-slate-500 hover:text-slate-900 inline-flex items-center gap-1">
-        ← Tasks
-      </Link>
+      <BackButton href={"/tasks"} label="Tasks" />
       <div className="page-header">
         <div>
           <h1 className="page-title">New task</h1>

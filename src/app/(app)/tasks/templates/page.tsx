@@ -3,6 +3,7 @@ import { getSessionScope } from '@/lib/sites';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { TemplatesClient } from './TemplatesClient';
+import { BackButton } from '@/app/components/ui/BackButton';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,9 +32,7 @@ export default async function TemplatesPage() {
 
   return (
     <div className="space-y-4 animate-fade-in">
-      <Link href="/admin" className="text-sm text-slate-500 hover:text-slate-900 inline-flex items-center gap-1">
-        ← Admin
-      </Link>
+      <BackButton href={"/admin"} label="Admin" />
       <div className="page-header">
         <div>
           <h1 className="page-title">Task templates</h1>

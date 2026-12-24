@@ -90,7 +90,7 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
 
   return (
     <div className="space-y-6 animate-fade-in">
-      <BackButton />
+      <BackButton href={"/batches"} label="Batches" />
       
       <div className="page-header flex-col sm:flex-row items-start sm:items-center gap-4">
         <div>

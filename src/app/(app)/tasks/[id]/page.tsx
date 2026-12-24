@@ -28,7 +28,7 @@ export default async function TaskDetail({ params }: { params: Promise<{ id: str
   
   return (
     <div className="space-y-6 max-w-3xl mx-auto animate-fade-in">
-      <BackButton />
+      <BackButton href={"/tasks"} label="Tasks" />
       <div className="page-header">
         <div>
           <h1 className="page-title">{task.title}</h1>

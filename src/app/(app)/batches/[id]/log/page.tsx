@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { notFound, redirect } from 'next/navigation';
 import { mealPlan } from '@/lib/automation/feed-plan';
 import { getBatchFeedState } from '@/server/services/batch-state.service';
+import { BackButton } from '@/app/components/ui/BackButton';
 
 export default async function LogPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -37,6 +38,7 @@ export default async function LogPage({ params }: { params: Promise<{ id: string
 
   return (
     <div className="space-y-4 max-w-md animate-fade-in">
+      <BackButton href={`/batches/${id}`} label="Batch" />
       <div className="page-header"><h1 className="page-title">Daily log</h1></div>
       <LogForm batchId={id} feeds={feeds} plan={plan} />
     </div>

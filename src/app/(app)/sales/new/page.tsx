@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { SaleForm } from '@/app/components/forms/SaleForm';
 import { redirect } from 'next/navigation';
 import { QuickAddBuyer } from '@/app/components/forms/QuickAddBuyer';
+import { BackButton } from '@/app/components/ui/BackButton';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,6 +22,7 @@ export default async function NewSalePage() {
 
   return (
     <div className="space-y-4 max-w-2xl animate-fade-in">
+      <BackButton href={"/sales"} label="Sales" />
       <div className="page-header"><h1 className="page-title">New sale</h1></div>
       
       {buyers.length === 0 ? (

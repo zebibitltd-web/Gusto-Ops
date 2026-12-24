@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { redirect } from 'next/navigation';
 import { FeedClient } from './FeedClient';
 import { layerKgByProduct } from '@/server/services/feed-stock.service';
+import { BackButton } from '@/app/components/ui/BackButton';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,6 +20,7 @@ export default async function FeedProductsPage() {
 
   return (
     <div className="space-y-6 animate-fade-in">
+      <BackButton href={"/admin"} label="Admin" />
       <div className="page-header">
         <div>
           <h1 className="page-title">Feed products</h1>

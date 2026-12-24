@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { signOut } from 'next-auth/react';
 import { changePin } from '@/app/actions/change-pin';
+import { BackButton } from '@/app/components/ui/BackButton';
 
 export default function ChangePinPage() {
   const [form, setForm] = useState({ currentPin: '', newPin: '', confirmPin: '' });
@@ -21,6 +22,7 @@ export default function ChangePinPage() {
 
   return (
     <div className="max-w-md mx-auto mt-8">
+      <BackButton href={"/profile"} label="Profile" />
       <div className="card p-6">
         <h1 className="text-xl font-bold mb-1">Change PIN</h1>
         <p className="text-sm text-slate-600 mb-4">You must change your PIN before continuing. Use 4–12 digits.</p>
