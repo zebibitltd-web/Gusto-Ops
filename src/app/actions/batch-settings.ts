@@ -5,6 +5,7 @@ import { getSessionScope } from '@/lib/sites';
 import { audit } from '@/lib/audit';
 import { ok, err, type ActionResult } from '@/lib/types/action-result';
 import { revalidatePath } from 'next/cache';
+import { buildCohortCode } from '@/lib/cohort-code';
 
 const schema = z.object({
   batchId: z.string().min(1),
@@ -37,5 +38,33 @@ export async function updateBatchSettings(input: unknown): Promise<ActionResult<
       { stage: updated.stage, targetWeightG: updated.targetWeightG, rationFactor: updated.rationFactor });
     revalidatePath(`/batches/${batch.id}`); revalidatePath('/dashboard');
     return ok({ id: batch.id });
+  } catch { return err('db_error', 'Internal error'); }
+}
+
+/** Give every batch without a cohort code one (stocking date + pond), unique across the farm. Manager/Owner, audited. */
+export async function assignMissingCohortCodes(): Promise<ActionResult<{ assigned: number }>> {
+  const scope = await getSessionScope();
+  if (!scope) return err('unauthorized', 'Sign in');
+  if (scope.role === 'FARM_HAND') return err('forbidden', 'Manager or Owner only');
+  try {
+    const assigned = await prisma.$transaction(async (tx) => {
+      const missing = await tx.batch.findMany({
+        where: { pond: { siteId: { in: scope.siteIds } }, OR: [{ cohortCode: null }, { cohortCode: '' }] },
+        select: { id: true, stockingDate: true, createdAt: true, pond: { select: { code: true } } },
+        orderBy: [{ stockingDate: 'asc' }, { createdAt: 'asc' }],
+      });
+      let n = 0;
+      for (const b of missing) {
+        const base = buildCohortCode(b.stockingDate, b.pond.code, []);
+        const taken = await tx.batch.findMany({ where: { cohortCode: { startsWith: base } }, select: { cohortCode: true } });
+        const code = buildCohortCode(b.stockingDate, b.pond.code, taken.map(t => t.cohortCode));
+        await tx.batch.update({ where: { id: b.id }, data: { cohortCode: code } });
+        await audit('Batch', b.id, 'assign_cohort_code', scope.userId, { cohortCode: null }, { cohortCode: code }, undefined, tx);
+        n++;
+      }
+      return n;
+    });
+    revalidatePath('/batches'); revalidatePath('/dashboard');
+    return ok({ assigned });
   } catch { return err('db_error', 'Internal error'); }
 }

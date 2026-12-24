@@ -179,3 +179,7 @@ Stage C2: per-site kWh meter log (Manager/Owner only, audited, void+re-enter cor
 - **Accessibility**: `AutoLabels` links bare labels to their field; low-contrast hint text darkened. WhatsApp help reply no longer promises unimplemented pond-code lookup.
 - **Farm settings** explains why there is no factory reset.
 - Still open: Float money to Decimal and sequential invoice numbers (need a migration run by the owner), CSP, 3 batches without cohort codes (data), WhatsApp provider.
+
+## Release 22: logo upload and cohort codes
+- Uploads: `max_file_size` is no longer part of the signed parameters (Cloudinary does not sign it, so every signed upload failed with "Invalid Signature"). The 5 MB limit is enforced in the browser instead.
+- Batches page: owners/managers see "Assign codes" when batches have no cohort code; `assignMissingCohortCodes` gives each `C-yymmdd-POND` (suffix -2, -3 on clashes), audited. `buildCohortCode` (`lib/cohort-code.ts`) is shared with `createBatch`.

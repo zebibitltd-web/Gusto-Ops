@@ -1,6 +1,10 @@
 import type { UploadSignature } from './cloudinary';
 
+/** Cloudinary only signs the parameters it knows, so the size limit is enforced here instead of in the signature. */
+export const MAX_UPLOAD_BYTES = 5_000_000;
+
 export async function uploadToCloudinary(blob: Blob): Promise<string> {
+  if (blob.size > MAX_UPLOAD_BYTES) throw new Error('The photo is larger than 5 MB. Choose a smaller one.');
   const sigRes = await fetch('/api/uploads/sign', { method: 'POST' });
   if (!sigRes.ok) {
     const body = (await sigRes.json().catch(() => null)) as { error?: string } | null;
@@ -15,7 +19,6 @@ export async function uploadToCloudinary(blob: Blob): Promise<string> {
   form.append('signature', sig.signature);
   form.append('folder', sig.folder);
   form.append('allowed_formats', sig.allowed_formats);
-  form.append('max_file_size', sig.max_file_size);
 
   const res = await fetch(`https://api.cloudinary.com/v1_1/${sig.cloudName}/image/upload`, {
     method: 'POST', body: form,

@@ -1,3 +1,4 @@
+import { buildCohortCode } from '@/lib/cohort-code';
 import { onboardingLoss } from '@/lib/automation/survivors';
 import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
@@ -47,8 +48,8 @@ export async function createBatch(
     // GENERATE COHORT CODE
     // Dated by the stocking date (not the day it was typed in) and unique: a second batch in the same pond on the same day gets -2.
     const baseCode = `C-${new Date(input.stockingDate).toISOString().slice(2, 10).replace(/-/g, '')}-${pond.code}`;
-    const sameCode = await tx.batch.count({ where: { OR: [{ cohortCode: baseCode }, { cohortCode: { startsWith: `${baseCode}-` } }] } });
-    const cohortCode = sameCode > 0 ? `${baseCode}-${sameCode + 1}` : baseCode;
+    const taken = await tx.batch.findMany({ where: { cohortCode: { startsWith: baseCode } }, select: { cohortCode: true } });
+    const cohortCode = buildCohortCode(new Date(input.stockingDate), pond.code, taken.map(t => t.cohortCode));
 
     const b = await tx.batch.create({
       data: {

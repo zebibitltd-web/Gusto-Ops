@@ -3,6 +3,8 @@ import { getSessionScope } from '@/lib/sites';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { BatchesClient } from './BatchesClient';
+import { AssignCodesButton } from './AssignCodesButton';
+import { todayFarm } from '@/lib/utils/date';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,7 +35,7 @@ export default async function BatchesPage({
     ];
   }
 
-  const [batches, total] = await Promise.all([
+  const [batches, total, missingCodes] = await Promise.all([
     prisma.batch.findMany({
       where: whereClause,
       include: { pond: { include: { site: true } } },
@@ -41,7 +43,8 @@ export default async function BatchesPage({
       skip,
       take: PAGE_SIZE,
     }),
-    prisma.batch.count({ where: whereClause })
+    prisma.batch.count({ where: whereClause }),
+    prisma.batch.count({ where: { pond: { siteId: { in: scope.siteIds } }, OR: [{ cohortCode: null }, { cohortCode: '' }] } }),
   ]);
 
   // Map data to a plain object for the Client Component
@@ -55,7 +58,7 @@ export default async function BatchesPage({
     feedBrand: b.feedBrand,
     proteinPct: b.proteinPct,
     cohortCode: b.cohortCode,
-    day: Math.floor((new Date().getTime() - new Date(b.stockingDate).getTime()) / 86400000) + 1,
+    day: Math.floor((todayFarm().getTime() - new Date(b.stockingDate).getTime()) / 86400000) + 1,
   }));
 
   return (
@@ -67,6 +70,8 @@ export default async function BatchesPage({
         </div>
         {scope.role !== 'FARM_HAND' && <Link href="/batches/new" className="btn">+ New batch</Link>}
       </div>
+
+      {scope.role !== 'FARM_HAND' && missingCodes > 0 && <AssignCodesButton count={missingCodes} />}
 
       <BatchesClient 
         batches={items}
