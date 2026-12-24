@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
 import { ok, err, type ActionResult } from '@/lib/types/action-result';
 import { revalidatePath } from 'next/cache';
+import { creditCheck } from '@/lib/finance/sale-guards';
 
 export async function approveSale(saleId: string): Promise<ActionResult<{ id: string }>> {
   const scope = await getSessionScope();
@@ -23,23 +24,49 @@ export async function approveSale(saleId: string): Promise<ActionResult<{ id: st
   
   if (sale.status !== 'PENDING_APPROVAL') return err('conflict', 'Sale is not pending approval');
 
-  await prisma.$transaction(async (tx) => {
-    await tx.sale.update({ 
-      where: { id: saleId }, 
-      data: { 
-        status: sale.paymentTermsDays === 0 ? 'PAID' : 'UNPAID', 
-        paidAmount: sale.paymentTermsDays === 0 ? sale.totalAmount : 0, 
-        approvedById: scope.userId, 
-        approvedAt: new Date() 
-      } 
+  const outcome = await prisma.$transaction(async (tx) => {
+    // Lock the sale and re-read its status inside the transaction: two simultaneous approvals must not both pay it.
+    await tx.$queryRaw`SELECT id FROM "Sale" WHERE id = ${saleId} FOR UPDATE`;
+    const fresh = await tx.sale.findUnique({ where: { id: saleId }, select: { status: true } });
+    if (fresh?.status !== 'PENDING_APPROVAL') return 'already' as const;
+
+    // A farm hand's credit sale was never checked against the limit as debt: check it now, as it becomes a receivable.
+    if (sale.paymentTermsDays > 0) {
+      await tx.$queryRaw`SELECT id FROM "Buyer" WHERE id = ${sale.buyerId} FOR UPDATE`;
+      const buyer = await tx.buyer.findUnique({ where: { id: sale.buyerId }, select: { creditLimit: true, name: true } });
+      const [open, waiting] = await Promise.all([
+        tx.sale.aggregate({ where: { buyerId: sale.buyerId, status: { in: ['UNPAID', 'PARTIAL', 'OVERDUE'] } }, _sum: { totalAmount: true, paidAmount: true } }),
+        tx.sale.aggregate({ where: { buyerId: sale.buyerId, status: 'PENDING_APPROVAL', id: { not: saleId } }, _sum: { totalAmount: true } }),
+      ]);
+      const owed = (open._sum.totalAmount ?? 0) - (open._sum.paidAmount ?? 0);
+      const cc = creditCheck(buyer?.creditLimit ?? 0, owed, waiting._sum.totalAmount ?? 0, sale.totalAmount);
+      if (!cc.ok) return `credit:${buyer?.name ?? 'This buyer'}:${Math.round(buyer?.creditLimit ?? 0)}:${Math.round(cc.exposure)}` as const;
+    }
+
+    await tx.sale.update({
+      where: { id: saleId },
+      data: {
+        status: sale.paymentTermsDays === 0 ? 'PAID' : 'UNPAID',
+        paidAmount: sale.paymentTermsDays === 0 ? sale.totalAmount : 0,
+        approvedById: scope.userId,
+        approvedAt: new Date(),
+      },
     });
     if (sale.paymentTermsDays === 0) {
-      await tx.payment.create({ 
-        data: { saleId: saleId, date: new Date(), amount: sale.totalAmount, method: 'cash', recordedById: scope.userId } 
+      // Cash sale: the money is taken to have been received when the manager approves it.
+      await tx.payment.create({
+        data: { saleId, date: new Date(), amount: sale.totalAmount, method: 'cash', reference: 'Cash sale, recorded on approval', recordedById: scope.userId },
       });
     }
     await audit('Sale', saleId, 'approve', scope.userId, null, null, undefined, tx);
+    return 'ok' as const;
   });
+
+  if (outcome === 'already') return err('conflict', 'Sale is not pending approval');
+  if (outcome.startsWith('credit:')) {
+    const [, name, limit, exposure] = outcome.split(':');
+    return err('credit_limit', `Approving this would take what ${name} owes to ₦${Number(exposure).toLocaleString('en-US')}, above the ₦${Number(limit).toLocaleString('en-US')} limit. Raise the limit first, or reject the sale.`);
+  }
 
   revalidatePath('/sales'); 
   revalidatePath(`/sales/${saleId}`);

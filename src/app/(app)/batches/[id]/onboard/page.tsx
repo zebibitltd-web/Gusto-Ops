@@ -1,7 +1,7 @@
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { notFound, redirect } from 'next/navigation';
-import { daysBetween } from '@/lib/utils/date';
+import { daysBetween, todayFarm } from '@/lib/utils/date';
 import { OnboardForm } from '@/app/components/forms/OnboardForm';
 import { BackButton } from '@/app/components/ui/BackButton';
 
@@ -19,7 +19,7 @@ export default async function OnboardPage({ params }: { params: Promise<{ id: st
   if (!b || b.pond.site.farmId !== session.user.farmId) notFound();
   if (b.onboarding) redirect(`/batches/${id}`);
 
-  const day = daysBetween(b.stockingDate, new Date()) + 1;
+  const day = daysBetween(b.stockingDate, todayFarm()) + 1;
   return (
     <div className="space-y-4 max-w-md animate-fade-in">
       <BackButton href={`/batches/${id}`} label="Batch" />

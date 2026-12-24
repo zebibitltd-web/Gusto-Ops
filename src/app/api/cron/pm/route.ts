@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
+import { runOncePerDay } from '@/lib/cron-claim';
+import { isInvoiceOverdue } from '@/lib/finance/sale-guards';
 import { prisma } from '@/lib/prisma';
-import { watDateKey, todayUTC } from '@/lib/utils/date';
+import { watDateKey, todayFarm } from '@/lib/utils/date';
 import { drainQueue } from '@/server/services/whatsapp.service';
 import { generateUpcomingTasks, sendTaskReminders, markOverdueTasks } from '@/server/services/task.service';
 import { checkLowStockAlerts } from '@/server/services/inventory.service';
@@ -20,7 +22,7 @@ export async function GET(req: Request) {
   if (!(await verifyCron(req))) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
 
   const dateKey = watDateKey();
-  const today = todayUTC();
+  const today = todayFarm();
   const results: Record<string, unknown> = { dateKey };
 
 const [generated, reminded, overdueTasks, lowStockAlerts] = await Promise.all([
@@ -31,26 +33,20 @@ const [generated, reminded, overdueTasks, lowStockAlerts] = await Promise.all([
 ]);
 results.lowStockAlerts = lowStockAlerts;
 
-  const key = `${dateKey}:PM`;
-  const claimed = await prisma.cronRun
-    .create({ data: { job: 'missed_pm', dateKey: key } })
-    .then(() => true)
-    .catch((e: any) => e.code !== 'P2002');
-
-  if (claimed) {
+  const pmRun = await runOncePerDay('missed_pm', `${dateKey}:PM`, async () => {
     const pm = await checkMissedLogs('PM', '19:00 WAT', today);
-    results.pmChecked = pm.checked;
-    
-    // Only invoices that are not yet flagged OVERDUE, so each invoice alerts once (not every evening).
-    const overdue = await prisma.sale.findMany({
+
+    // Only invoices that are not yet flagged OVERDUE, so each invoice alerts once (not every evening). An invoice is
+    // overdue after its due day has passed (Lagos day), not at the start of the due day.
+    const candidates = await prisma.sale.findMany({
       where: { status: { in: ['UNPAID', 'PARTIAL'] }, dueDate: { lt: new Date() } },
       include: {
         batch: { select: { id: true, pond: { select: { site: { select: { farmId: true } } } } } },
         referralSite: { select: { farmId: true } },
       },
     });
+    const overdue = candidates.filter((s) => s.dueDate && isInvoiceOverdue(s.dueDate, today));
 
-    // FIX: Wrap in transaction so it doesn't partially fail
     await prisma.$transaction(async (tx) => {
       for (const s of overdue) {
         await tx.sale.update({ where: { id: s.id }, data: { status: 'OVERDUE' } });
@@ -63,17 +59,18 @@ results.lowStockAlerts = lowStockAlerts;
         });
       }
     });
-
-    results.overdue = overdue.length;
-  }
+    return { checked: pm.checked, overdue: overdue.length };
+  });
+  if (pmRun.value) { results.pmChecked = pmRun.value.checked; results.overdue = pmRun.value.overdue; }
+  if (pmRun.error) results.pmError = pmRun.error;
 
   // Nightly: keep unpaid rent/power bills and shared-expense allocations current (paid bills are never touched).
-  const billsClaimed = await prisma.cronRun
-    .create({ data: { job: 'bills_refresh', dateKey: `${dateKey}:BILLS` } })
-    .then(() => true)
-    .catch((e: any) => e.code !== 'P2002');
-  if (billsClaimed) results.expiredMissedLogAlerts = await expireStaleMissedLogAlerts(3).catch(() => 0);
-  if (billsClaimed) results.bills = await refreshAllBills(today).catch((e: any) => ({ error: String(e?.message ?? e) }));
+  const nightly = await runOncePerDay('bills_refresh', `${dateKey}:BILLS`, async () => ({
+    expiredMissedLogAlerts: await expireStaleMissedLogAlerts(3),
+    bills: await refreshAllBills(today),
+  }));
+  if (nightly.value) Object.assign(results, nightly.value);
+  if (nightly.error) results.billsError = nightly.error;
 
   results.whatsapp = await drainQueue(25);
   return NextResponse.json({ ok: true, ...results });

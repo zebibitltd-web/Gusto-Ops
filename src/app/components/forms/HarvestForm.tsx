@@ -18,16 +18,26 @@ export function HarvestForm({ batchId }: { batchId: string }) {
   const [msg, setMsg] = useState<string | null>(null);
   const [confirmNeeded, setConfirmNeeded] = useState<{ code: string; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  // Confirmations the person has already given for this record (duplicate / fish count, and weight).
+  const [okDup, setOkDup] = useState(false);
+  const [okWeight, setOkWeight] = useState(false);
+  const [closeHint, setCloseHint] = useState(false);
 
   const updateLine = (i: number, patch: Partial<Line>) => setLines(ls => ls.map((l, j) => j === i ? { ...l, ...patch } : l));
   const totalKg = lines.reduce((a, l) => a + l.weightKg, 0);
   const mismatch = Math.abs(totalKg - form.liveWeightKg) > Math.max(form.liveWeightKg * 0.01, 0.5);
 
-  async function send(confirm?: boolean) {
+  async function send(confirmCode?: string) {
+    if (busy) return;
+    const dup = okDup || confirmCode === 'DUPLICATE' || confirmCode === 'OVERCOUNT';
+    const weight = okWeight || confirmCode === 'WEIGHT_CHECK';
+    if (dup) setOkDup(true);
+    if (weight) setOkWeight(true);
     if (mismatch) { setMsg('Grade weights must sum to live weight (±1%)'); return; }
     setBusy(true); setMsg(null);
     const res = await submit({
-      confirmDuplicate: confirm ? true : undefined,
+      confirmDuplicate: dup ? true : undefined,
+      confirmWeight: weight ? true : undefined,
       batchId, date: form.date, type: form.type, method: form.method,
       fishCount: form.fishCount, liveWeightKg: form.liveWeightKg,
       deliveredWeightKg: form.deliveredWeightKg ? Number(form.deliveredWeightKg) : undefined,
@@ -36,8 +46,10 @@ export function HarvestForm({ batchId }: { batchId: string }) {
       photoUrl: form.photoUrl || undefined,
     });
     setBusy(false);
-    if (res.code === 'DUPLICATE' || res.code === 'OVERCOUNT') { setConfirmNeeded({ code: res.code, message: res.error ?? '' }); return; }
+    if (res.code === 'DUPLICATE' || res.code === 'OVERCOUNT' || res.code === 'WEIGHT_CHECK') { setConfirmNeeded({ code: res.code, message: res.error ?? '' }); return; }
     setConfirmNeeded(null);
+    if (!res.error) { setOkDup(false); setOkWeight(false); }
+    if ((res.data as { suggestClose?: boolean } | undefined)?.suggestClose) setCloseHint(true);
     setMsg(res.queued ? `Queued offline (${pending + 1})` : res.error ? `Error: ${res.error}` : 'Harvest recorded');
   }
 
@@ -82,11 +94,12 @@ export function HarvestForm({ batchId }: { batchId: string }) {
 
       <ImageUploader onUploaded={(url) => setForm({ ...form, photoUrl: url })} currentUrl={form.photoUrl} />
 
+      {closeHint && <div className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">No fish are left in this pond. Once every sale is recorded, close the batch out so rent and power stop accruing.</div>}
       {confirmNeeded && (
         <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-2" role="alert">
           <p className="text-sm text-amber-900">{confirmNeeded.message}</p>
-          <button type="button" className="btn-secondary w-full" disabled={busy} onClick={() => send(true)}>
-            {confirmNeeded.code === 'DUPLICATE' ? 'Yes, this is a separate harvest. Record it' : 'The count is right. Record anyway'}
+          <button type="button" className="btn-secondary w-full" disabled={busy} onClick={() => send(confirmNeeded.code)}>
+            {confirmNeeded.code === 'DUPLICATE' ? 'Yes, this is a separate harvest. Record it' : confirmNeeded.code === 'WEIGHT_CHECK' ? 'The count and weight are right. Record anyway' : 'The count is right. Record anyway'}
           </button>
         </div>
       )}

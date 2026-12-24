@@ -1,5 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
+import { appError } from '@/lib/api-error';
+import { isLikelyDuplicateInput } from '@/lib/finance/sale-guards';
 
 export interface InputInput {
   siteId: string;
@@ -19,6 +21,8 @@ export interface InputInput {
   source?: 'receipt' | 'estimate';
   dueDate?: string;
   clientId?: string;
+  /** The person confirmed this is a different receipt from a similar one just recorded. */
+  confirmDuplicate?: boolean;
 }
 
 export async function recordInput(input: InputInput, userId: string, allowedSiteIds: string[]) {
@@ -62,6 +66,25 @@ export async function recordInput(input: InputInput, userId: string, allowedSite
   if (input.clientId) {
     const existing = await prisma.inputReceipt.findUnique({ where: { clientId: input.clientId } });
     if (existing) return existing;
+  }
+
+  // Double-recording guard: same vendor, item, quantity and price entered moments ago (double tap), or a reused receipt number.
+  if (!input.confirmDuplicate && !input.isBackfill) {
+    const recent = await prisma.inputReceipt.findMany({
+      where: {
+        siteId: input.siteId, vendorId: input.vendorId, voidedAt: null,
+        OR: [
+          { recordedAt: { gte: new Date(Date.now() - 15 * 60_000) } },
+          ...(input.receiptNo?.trim() ? [{ receiptNo: input.receiptNo.trim() }] : []),
+        ],
+      },
+      select: { vendorId: true, itemName: true, quantity: true, unitPrice: true, deliveryDate: true, receiptNo: true, recordedAt: true },
+    });
+    const incoming = { vendorId: input.vendorId, itemName: input.itemName, quantity: input.quantity, unitPrice: input.unitPrice, deliveryDate: new Date(input.deliveryDate), receiptNo: input.receiptNo };
+    if (recent.some(r => isLikelyDuplicateInput(incoming, r))) {
+      throw appError(409, 'DUPLICATE',
+        'This looks like a receipt that was already recorded (same vendor and item just now, or the same receipt number). If it is a different delivery, confirm below.');
+    }
   }
 
   const totalAmount = input.quantity * input.unitPrice;

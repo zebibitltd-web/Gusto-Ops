@@ -6,25 +6,37 @@ import { redirect } from 'next/navigation';
 
 export const dynamic = 'force-dynamic';
 
-export default async function SalesPage() {
+const PAGE_SIZE = 50;
+
+export default async function SalesPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   const scope = await getSessionScope();
   if (!scope) redirect('/login');
+  const sp = await searchParams;
+
+  const where = {
+    OR: [
+      { batch: { pond: { site: { id: { in: scope.siteIds } } } } },
+      { referralSiteId: { in: scope.siteIds } },
+    ],
+  };
+  // Totals come from the database over every invoice in scope, not from the rows on this page.
+  const [count, agg] = await Promise.all([
+    prisma.sale.count({ where }),
+    prisma.sale.aggregate({ where: { ...where, status: { notIn: ['PENDING_APPROVAL', 'REJECTED'] } }, _sum: { totalAmount: true, paidAmount: true } }),
+  ]);
+  const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
+  const page = Math.min(pages, Math.max(1, Math.floor(Number(sp.page)) || 1));
 
   const sales = await prisma.sale.findMany({
-    where: { 
-      OR: [
-        { batch: { pond: { site: { id: { in: scope.siteIds } } } } },
-        { referralSiteId: { in: scope.siteIds } }
-      ]
-    },
+    where,
     include: { buyer: true, batch: { include: { pond: true } }, referralSite: true },
-    orderBy: { date: 'desc' },
-    take: 100,
+    orderBy: [{ date: 'desc' }, { id: 'desc' }],
+    skip: (page - 1) * PAGE_SIZE,
+    take: PAGE_SIZE,
   });
 
-  const approvedSales = sales.filter(s => s.status !== 'PENDING_APPROVAL' && s.status !== 'REJECTED');
-  const totalRevenue = approvedSales.reduce((a, s) => a + s.totalAmount, 0);
-  const totalCollected = approvedSales.reduce((a, s) => a + s.paidAmount, 0);
+  const totalRevenue = agg._sum.totalAmount ?? 0;
+  const totalCollected = agg._sum.paidAmount ?? 0;
   const outstanding = totalRevenue - totalCollected;
 
   return (
@@ -32,7 +44,7 @@ export default async function SalesPage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Sales</h1>
-          <p className="page-subtitle">{sales.length} invoice{sales.length !== 1 ? 's' : ''}</p>
+          <p className="page-subtitle">{count} invoice{count !== 1 ? 's' : ''}{pages > 1 ? ` · page ${page} of ${pages}` : ''}</p>
         </div>
         <Link href="/sales/new" className="btn">+ New sale</Link>
       </div>
@@ -93,7 +105,13 @@ export default async function SalesPage() {
           </tbody>
         </table></div>
       </div>
+
+      {pages > 1 && (
+        <nav className="flex items-center justify-between" aria-label="Pages">
+          {page > 1 ? <Link href={`/sales?page=${page - 1}`} className="btn-secondary">← Newer</Link> : <span />}
+          {page < pages ? <Link href={`/sales?page=${page + 1}`} className="btn-secondary">Older →</Link> : <span />}
+        </nav>
+      )}
     </div>
   );
 }
-

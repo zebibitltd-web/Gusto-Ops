@@ -3,7 +3,8 @@ import { audit } from '@/lib/audit';
 import { scheduleInForce, holdState } from '@/lib/automation/feed-plan';
 import { getBatchFeedState } from './batch-state.service';
 import { getBatchPerformance } from './performance.service';
-import { daysBetween, todayUTC } from '@/lib/utils/date';
+import { daysBetween, todayFarm } from '@/lib/utils/date';
+import { dateOfBatchDay, onboardingLoss } from '@/lib/automation/survivors';
 import { appError } from '@/lib/api-error';
 import { summarizeWeights, summarizeBulk, plausibilityWarnings, sgrMarginPctPerDay, tCritical95, type WeighSummary } from '@/lib/automation/weigh-stats';
 
@@ -27,7 +28,7 @@ export async function submitGrowth(input: GrowthInput, userId: string, siteIds: 
   if (!siteIds.includes(batch.pond.siteId)) throw fail(403, 'Forbidden');
   if (batch.status === 'CLOSED' || batch.status === 'ARCHIVED') throw fail(409, 'This batch is closed and no longer accepts new records.');
 
-  const today = daysBetween(batch.stockingDate, todayUTC()) + 1;
+  const today = daysBetween(batch.stockingDate, todayFarm()) + 1;
   if (input.dayNumber > today) throw fail(400, `Day ${input.dayNumber} is in the future. This batch is on day ${today}.`);
 
   let summary: WeighSummary, weights: number[];
@@ -58,14 +59,24 @@ export async function submitGrowth(input: GrowthInput, userId: string, siteIds: 
   }
   if (warnings.length && !input.confirm) throw appError(409, 'WEIGHT_CHECK', warnings.join(' '));
 
+  // Deaths to date can never be lower than what the daily logs (and onboarding) already record: leaving the field at 0
+  // would otherwise bring every earlier death back to life in the survivor count.
+  const [loggedDeaths, onboardRow] = await Promise.all([
+    prisma.dailyLog.aggregate({ where: { batchId: input.batchId, date: { lte: dateOfBatchDay(batch.stockingDate, input.dayNumber) } }, _sum: { deaths: true } }),
+    prisma.batchOnboarding.findUnique({ where: { batchId: input.batchId }, select: { priorDeaths: true, actualSurvivors: true, actualDayNumber: true } }),
+  ]);
+  const deathsFloor = (loggedDeaths._sum.deaths ?? 0) + (onboardRow && input.dayNumber >= onboardRow.actualDayNumber ? onboardingLoss(batch.fingerlingsStocked, onboardRow) : 0);
+  const deathsToDate = Math.max(input.deathsToDate, deathsFloor);
+  const deathsAdjusted = deathsToDate > input.deathsToDate ? deathsToDate : null;
+
   const check = await prisma.$transaction(async (tx) => {
     const c = await tx.growthCheck.upsert({
       where: { batchId_dayNumber: { batchId: input.batchId, dayNumber: input.dayNumber } },
       create: {
         batchId: input.batchId, dayNumber: input.dayNumber, sampleSize, meanWeightG: mean, sdG: sd,
-        individualWeights: weights, deathsToDate: input.deathsToDate, checkedById: userId,
+        individualWeights: weights, deathsToDate, checkedById: userId,
       },
-      update: { sampleSize, meanWeightG: mean, sdG: sd, individualWeights: weights, deathsToDate: input.deathsToDate, checkedById: userId },
+      update: { sampleSize, meanWeightG: mean, sdG: sd, individualWeights: weights, deathsToDate, checkedById: userId },
     });
 
     // A weigh task is only done when weights are recorded: completing it here ties the two together.
@@ -131,7 +142,7 @@ export async function submitGrowth(input: GrowthInput, userId: string, siteIds: 
     }
   }
   return {
-    id: check.id, mean, sd, sgrMarginPct,
+    id: check.id, mean, sd, sgrMarginPct, deathsAdjusted,
     precision: { n: summary.n, cvPct: summary.cvPct, marginPct: summary.marginPct, rating: summary.rating, moreFishFor5Pct: summary.moreFishFor5Pct },
     intervalSgr: perf?.lastInterval?.sgr ?? null,
     cumFcr: perf?.sinceBaseline?.fcr ?? null,

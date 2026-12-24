@@ -1,4 +1,4 @@
-import { daysBetween, todayUTC } from './date';
+import { daysBetween, todayFarm } from './date';
 
 export function calculateSuggestedLimit(buyer: any): { limit: number, reasoning: string } {
   const sales = buyer.sales || [];
@@ -10,7 +10,7 @@ export function calculateSuggestedLimit(buyer: any): { limit: number, reasoning:
 
   // 2. Calculate Tenure (Months active)
   const firstSaleDate = sales[sales.length - 1].date;
-  const daysActive = daysBetween(firstSaleDate, todayUTC());
+  const daysActive = daysBetween(firstSaleDate, todayFarm());
   if (daysActive < 30) {
     return { limit: 50000, reasoning: 'Less than 30 days active. Issued starter limit of ₦50,000.' };
   }

@@ -2,7 +2,7 @@
 import { getSessionScope } from '@/lib/sites';
 import { prisma } from '@/lib/prisma';
 import { ok, err, type ActionResult } from '@/lib/types/action-result';
-import { todayUTC } from '@/lib/utils/date';
+import { todayFarm } from '@/lib/utils/date';
 import { revalidatePath } from 'next/cache';
 
 export async function checkIn(): Promise<ActionResult<{ id: string }>> {
@@ -12,7 +12,7 @@ export async function checkIn(): Promise<ActionResult<{ id: string }>> {
   const targetSiteId = scope.siteId || scope.siteIds[0];
   if (!targetSiteId) return err('validation', 'You are not assigned to a site.');
 
-  const today = todayUTC();
+  const today = todayFarm();
   
   const log = await prisma.attendanceLog.upsert({
     where: { userId_date: { userId: scope.userId, date: today } },
@@ -28,7 +28,7 @@ export async function checkIn(): Promise<ActionResult<{ id: string }>> {
 export async function checkOut(): Promise<ActionResult<{ id: string }>> {
   const scope = await getSessionScope();
   if (!scope) return err('unauthorized', 'Sign in');
-  const today = todayUTC();
+  const today = todayFarm();
   
   const log = await prisma.attendanceLog.update({
     where: { userId_date: { userId: scope.userId, date: today } },

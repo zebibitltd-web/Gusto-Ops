@@ -5,7 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { getSessionScope } from '@/lib/sites';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
-import { daysBetween, todayUTC } from '@/lib/utils/date';
+import { daysBetween, todayFarm } from '@/lib/utils/date';
 import { sgr } from '@/lib/automation/metrics';
 import { targetWeightForDay } from '@/lib/automation/feed';
 import { DeleteBatchButton } from './DeleteBatchButton';
@@ -44,7 +44,7 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
     prisma.feedSchedule.findMany({ where: { batchId: b.id }, orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }] }),
     prisma.feedHold.findMany({ where: { batchId: b.id }, orderBy: { startedOn: 'desc' } }),
   ]);
-  const todayD = todayUTC();
+  const todayD = todayFarm();
   const curSched = scheduleInForce(feedSchedules, todayD);
   const curHold = holdState(feedHolds, todayD);
   const openHold = feedHolds.find(h => !h.endedOn) ?? null;
@@ -78,7 +78,7 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
     other: openingRecords.find(r => r.category === 'OPENING_OTHER')?.amount ?? 0,
   };
 
-  const day = daysBetween(b.stockingDate, new Date()) + 1;
+  const day = daysBetween(b.stockingDate, todayFarm()) + 1;
   const needsOnboarding = !b.onboarding && !b.checks.length && day > 7;
   
   const latestCheck = b.checks[b.checks.length - 1];

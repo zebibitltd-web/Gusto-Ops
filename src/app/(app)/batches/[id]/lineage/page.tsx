@@ -2,7 +2,7 @@ import { getSessionScope } from '@/lib/sites';
 import { prisma } from '@/lib/prisma';
 import { notFound, redirect } from 'next/navigation';
 import Link from 'next/link';
-import { daysBetween } from '@/lib/utils/date';
+import { daysBetween, todayFarm } from '@/lib/utils/date';
 import { BackButton } from '@/app/components/ui/BackButton';
 
 export default async function LineagePage({ params }: { params: Promise<{ id: string }> }) {
@@ -23,7 +23,7 @@ export default async function LineagePage({ params }: { params: Promise<{ id: st
 
   if (!batch || !scope.siteIds.includes(batch.pond.siteId)) notFound();
 
-  const currentAge = daysBetween(batch.stockingDate, new Date());
+  const currentAge = daysBetween(batch.stockingDate, todayFarm());
   const currentWt = batch.checks[0]?.meanWeightG ?? batch.onboarding?.actualMeanWeightG ?? batch.avgStartWeightG;
 
   return (
@@ -47,7 +47,7 @@ export default async function LineagePage({ params }: { params: Promise<{ id: st
             <div className="w-[calc(100%-4rem)] md:w-[calc(50%-2.5rem)] p-4 rounded border border-slate-200 bg-white shadow">
               <div className="text-xs font-bold text-slate-500 mb-1">Source Batch (Parent)</div>
               <h3 className="font-semibold text-slate-900">Pond {batch.parentBatch.pond.code}</h3>
-              <p className="text-sm text-slate-600">Age: {daysBetween(batch.parentBatch.stockingDate, new Date())} days</p>
+              <p className="text-sm text-slate-600">Age: {daysBetween(batch.parentBatch.stockingDate, todayFarm())} days</p>
               <p className="text-sm text-slate-600">Weight: {batch.parentBatch.checks[0]?.meanWeightG || batch.parentBatch.avgStartWeightG}g</p>
               <Link href={`/batches/${batch.parentBatch.id}`} className="text-xs text-teal-600 hover:underline mt-2 block">View Parent</Link>
             </div>
@@ -75,7 +75,7 @@ export default async function LineagePage({ params }: { params: Promise<{ id: st
             <div className="w-[calc(100%-4rem)] md:w-[calc(50%-2.5rem)] p-4 rounded border border-slate-200 bg-white shadow">
               <div className="text-xs font-bold text-slate-500 mb-1">Sorted / Transfer Out (Child)</div>
               <h3 className="font-semibold text-slate-900">Pond {child.pond.code}</h3>
-              <p className="text-sm text-slate-600">Age: {daysBetween(child.stockingDate, new Date())} days</p>
+              <p className="text-sm text-slate-600">Age: {daysBetween(child.stockingDate, todayFarm())} days</p>
               <p className="text-sm text-slate-600">Weight: {child.checks[0]?.meanWeightG || child.avgStartWeightG}g</p>
               <p className="text-sm text-slate-600">Stock: {child.fingerlingsStocked} fish</p>
               <Link href={`/batches/${child.id}`} className="text-xs text-teal-600 hover:underline mt-2 block">View Child</Link>

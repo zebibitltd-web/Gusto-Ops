@@ -24,3 +24,16 @@ describe('Date Utilities', () => {
     expect(daysBetween(a, b)).toBe(9);
   });
 });
+
+import { todayFarm } from './date';
+describe('todayFarm', () => {
+  it('is already the next Lagos day at 23:30 UTC', () => {
+    expect(todayFarm(new Date('2026-12-23T23:30:00Z')).toISOString()).toBe('2026-12-24T00:00:00.000Z');
+  });
+  it('is the same day at 12:00 UTC', () => {
+    expect(todayFarm(new Date('2026-12-23T12:00:00Z')).toISOString()).toBe('2026-12-23T00:00:00.000Z');
+  });
+  it('is still the same day at 22:59 UTC', () => {
+    expect(todayFarm(new Date('2026-12-23T22:59:00Z')).toISOString()).toBe('2026-12-23T00:00:00.000Z');
+  });
+});

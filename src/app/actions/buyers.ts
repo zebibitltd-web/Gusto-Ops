@@ -55,11 +55,13 @@ export async function updateBuyerCredit(input: { buyerId: string; creditLimit: n
   if (!p.success) return err('validation', p.error.issues[0].message);
 
   try {
+    const before = await prisma.buyer.findFirst({ where: { id: p.data.buyerId, farmId: g.farmId }, select: { creditLimit: true } });
+    if (!before) return err('not_found', 'Buyer not found');
     await prisma.buyer.update({
       where: { id: p.data.buyerId, farmId: g.farmId },
       data: { creditLimit: p.data.creditLimit },
     });
-    await audit('Buyer', p.data.buyerId, 'update_credit', g.userId, null, { creditLimit: p.data.creditLimit });
+    await audit('Buyer', p.data.buyerId, 'update_credit', g.userId, { creditLimit: before.creditLimit }, { creditLimit: p.data.creditLimit });
     revalidatePath('/buyers');
     return ok({ id: p.data.buyerId });
   } catch (e: any) {
@@ -102,13 +104,13 @@ export async function calculateCreditLimit(buyerId: string): Promise<ActionResul
     const { calculateSuggestedLimit } = await import('@/lib/utils/credit-score');
     const result = calculateSuggestedLimit(buyer);
     
-    // Auto-apply the limit
+    // Auto-apply the limit (the audit row keeps the previous value)
     await prisma.buyer.update({
       where: { id: buyerId },
       data: { creditLimit: result.limit }
     });
 
-    await audit('Buyer', buyerId, 'auto_credit_limit', g.userId, null, { limit: result.limit });
+    await audit('Buyer', buyerId, 'auto_credit_limit', g.userId, { creditLimit: buyer.creditLimit }, { limit: result.limit });
     revalidatePath('/buyers');
     return ok(result);
   } catch (e) {

@@ -17,9 +17,20 @@ export async function enqueueTemplate(to: string, key: TemplateKey, params: stri
   });
 }
 
+/** Reminders are only useful on the day. Anything still queued after `hours` is marked failed instead of being sent late. */
+export async function expireStaleQueue(hours = 24) {
+  const cutoff = new Date(Date.now() - hours * 3_600_000);
+  const r = await prisma.whatsAppMessage.updateMany({
+    where: { status: 'QUEUED', direction: 'OUTBOUND', createdAt: { lt: cutoff } },
+    data: { status: 'FAILED', lastError: `expired: not sent within ${hours} h` },
+  });
+  return r.count;
+}
+
 export async function drainQueue(limit = 25) {
+  const expired = await expireStaleQueue(24).catch(() => 0);
   const provider = getProvider();
-  if (!provider) return { sent: 0, failed: 0, skipped: 'no-provider' as const };
+  if (!provider) return { sent: 0, failed: 0, expired, skipped: 'no-provider' as const };
 
   // SKIP LOCKED prevents duplicate sends if two drainQueue calls run concurrently
   const due = await prisma.$queryRaw<Array<{

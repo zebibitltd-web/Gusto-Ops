@@ -1,3 +1,4 @@
+import { onboardingLoss } from '@/lib/automation/survivors';
 import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
 import { closeoutFcr } from '@/lib/automation/performance';
@@ -9,7 +10,9 @@ export async function computeCloseOut(batchId: string, userId: string, siteIds: 
     where: { id: batchId },
     include: {
       pond: true, logs: true, checks: { orderBy: { dayNumber: 'desc' }, take: 1 },
-      harvests: { include: { lines: true, costs: true } }, sales: true, costs: true,
+      harvests: { include: { lines: true, costs: true } },
+      // Revenue counts approved sales only: sales waiting for approval or rejected are not revenue.
+      sales: { where: { status: { notIn: ['PENDING_APPROVAL', 'REJECTED'] } } }, costs: true,
       onboarding: true, inputReceipts: { where: { voidedAt: null } },
       children: { select: { fingerlingsStocked: true, avgStartWeightG: true } },
     },
@@ -33,8 +36,10 @@ export async function computeCloseOut(batchId: string, userId: string, siteIds: 
 
   const harvestDeaths = b.harvests.reduce((a, h) => a + h.harvestMortalityCount, 0);
   const dailyDeaths = b.logs.reduce((a, l) => a + l.deaths, 0);
-  const priorDeaths = b.onboarding?.priorDeaths ?? 0;
+  const priorDeaths = onboardingLoss(b.fingerlingsStocked, b.onboarding);
   const survivors = Math.max(b.fingerlingsStocked - b.fishTransferredOut - (dailyDeaths + harvestDeaths + priorDeaths), 0);
+  // Survival counts fish that died; fish moved alive to another pond, or sold, did survive in this batch.
+  const survivalPct = (Math.max(b.fingerlingsStocked - (dailyDeaths + harvestDeaths + priorDeaths), 0) / Math.max(b.fingerlingsStocked, 1)) * 100;
   const mean = b.checks[0]?.meanWeightG ?? b.onboarding?.actualMeanWeightG ?? b.avgStartWeightG;
 
   const mortalityBiomass = (harvestDeaths * mean) / 1000;
@@ -60,13 +65,13 @@ export async function computeCloseOut(batchId: string, userId: string, siteIds: 
       where: { batchId },
       create: {
         batchId, closeDate: new Date(), totalHarvestedKg: harvestedKg, totalRevenue: revenue,
-        totalCost: cost, finalFcr, finalSurvivalPct: (survivors / b.fingerlingsStocked) * 100,
+        totalCost: cost, finalFcr, finalSurvivalPct: survivalPct,
         costPerKg: harvestedKg > 0 ? cost / harvestedKg : 0, breakEvenPrice: harvestedKg > 0 ? cost / harvestedKg : 0,
         reconciliationGapKg: gapKg, closedById: userId, wastageKg,
       },
       update: {
         totalHarvestedKg: harvestedKg, totalRevenue: revenue, totalCost: cost, finalFcr,
-        finalSurvivalPct: (survivors / b.fingerlingsStocked) * 100, reconciliationGapKg: gapKg, wastageKg,
+        finalSurvivalPct: survivalPct, reconciliationGapKg: gapKg, wastageKg,
       },
     });
 

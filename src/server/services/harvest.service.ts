@@ -2,7 +2,8 @@ import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
 import { appError } from '@/lib/api-error';
 import { getBatchBaseline } from '@/lib/automation/baseline';
-import { isLikelyDuplicateHarvest, checkHarvestCount } from '@/lib/finance/sale-guards';
+import { isLikelyDuplicateHarvest, checkHarvestCount, harvestWeightCheck } from '@/lib/finance/sale-guards';
+import { getBatchFeedState } from './batch-state.service';
 
 export interface HarvestInput {
   batchId: string; date: string; type: 'PARTIAL' | 'FINAL';
@@ -11,6 +12,8 @@ export interface HarvestInput {
   lines: { gradeCode: string; count: number; weightKg: number; unitPrice: number }[];
   photoUrl?: string; clientId?: string;
   confirmDuplicate?: boolean;
+  /** The person confirmed the average fish weight, although it is far from the batch's latest weigh-in. */
+  confirmWeight?: boolean;
 }
 
 export async function recordHarvest(input: HarvestInput, userId: string, siteIds: string[]) {
@@ -49,8 +52,15 @@ export async function recordHarvest(input: HarvestInput, userId: string, siteIds
 
   const avgWeightG = (input.liveWeightKg * 1000) / Math.max(input.fishCount, 1);
 
+  // Plausibility: the average fish weight against the batch's latest weigh-in (a slipped digit in a count or weight).
+  if (!input.confirmWeight) {
+    const st = await getBatchFeedState(input.batchId).catch(() => null);
+    const w = harvestWeightCheck(avgWeightG, st?.weight.weightG ?? null, input.type);
+    if (!w.ok) throw appError(409, 'WEIGHT_CHECK', w.message ?? 'Check the fish count and weight.');
+  }
+
   try {
-    return await prisma.$transaction(async (tx) => {
+    const created = await prisma.$transaction(async (tx) => {
       const h = await tx.harvestEvent.create({
         data: {
           clientId: input.clientId ?? null,
@@ -75,6 +85,10 @@ export async function recordHarvest(input: HarvestInput, userId: string, siteIds
       await audit('HarvestEvent', h.id, 'create', userId, null, h, undefined, tx);
       return h;
     });
+    // No fish left: the batch should be closed once its sales are recorded (closing earlier would freeze revenue at what is entered now).
+    const after = await getBatchBaseline(input.batchId).catch(() => null);
+    const suggestClose = !!after && after.survivors <= Math.max(5, Math.round(batch.fingerlingsStocked * 0.002));
+    return Object.assign(created, { suggestClose });
   } catch (e: any) {
     if (e.code === 'P2002' && input.clientId) {
       const existing = await prisma.harvestEvent.findUnique({ where: { clientId: input.clientId } });

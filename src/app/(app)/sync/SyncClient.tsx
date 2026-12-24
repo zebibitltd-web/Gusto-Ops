@@ -1,7 +1,8 @@
 'use client';
-import { confirmAction } from '@/lib/ui/dialogs';
+import { confirmAction, promptText } from '@/lib/ui/dialogs';
 import { useState, useEffect } from 'react';
-import { listPending, flush, remove, retry } from '@/lib/offline/queue';
+import { listPending, flush, remove, retry, resendConfirmed } from '@/lib/offline/queue';
+import { confirmPatchFor } from '@/lib/offline/retry-policy';
 export function SyncClient() {
   const [items, setItems] = useState<any[]>([]);
   const [busy, setBusy] = useState(false);
@@ -13,6 +14,19 @@ export function SyncClient() {
     await remove(id); await load();
   }
   async function handleRetry(id: string) { await retry(id); await load(); }
+  // A record the server held back for a check (duplicate, oversell, odd weight, many deaths) can be confirmed here and resent.
+  async function handleConfirm(i: { id: string; lastCode?: string; lastError?: string }) {
+    let reason: string | undefined;
+    if (i.lastCode === 'OVERSELL') {
+      const r = await promptText(`${i.lastError ?? 'This sale is more than the fish left.'}\n\nWhy is this correct? (at least 5 characters)`, { title: 'Confirm oversell', placeholder: 'Reason', confirmLabel: 'Confirm and resend' });
+      if (!r) return;
+      reason = r;
+    }
+    const patch = confirmPatchFor(i.lastCode, reason);
+    if (!patch) return;
+    await resendConfirmed(i.id, patch);
+    setBusy(true); await flush(); await load(); setBusy(false);
+  }
   return (
     <div className="space-y-4">
       <div className="flex justify-between items-center">
@@ -30,6 +44,7 @@ export function SyncClient() {
                 {i.lastError && <div className="text-xs text-rose-600 mt-1">Error: {i.lastError}</div>}
               </div>
               <div className="flex gap-2">
+                {i.dead && confirmPatchFor(i.lastCode, 'xxxxx') && <button onClick={() => handleConfirm(i)} className="btn-sm">Confirm and resend</button>}
                 {i.dead && <button onClick={() => handleRetry(i.id)} className="btn-sm">Retry</button>}
                 <button onClick={() => handleDelete(i.id)} className="btn-sm text-rose-600 hover:bg-rose-50">Delete</button>
               </div>

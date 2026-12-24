@@ -1,6 +1,13 @@
 export function todayUTC(date = new Date()): Date {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
 }
+/**
+ * The farm's calendar date (Africa/Lagos, UTC+1) as a UTC-midnight Date. Server logic that asks "what day is it?"
+ * must use this: the server clock is UTC, so between 00:00 and 01:00 Lagos time todayUTC() is still yesterday.
+ */
+export function todayFarm(now: Date = new Date()): Date {
+  return new Date(`${watDateKey(now)}T00:00:00.000Z`);
+}
 export function daysBetween(a: Date, b: Date): number {
   const A = Date.UTC(a.getUTCFullYear(), a.getUTCMonth(), a.getUTCDate());
   const B = Date.UTC(b.getUTCFullYear(), b.getUTCMonth(), b.getUTCDate());

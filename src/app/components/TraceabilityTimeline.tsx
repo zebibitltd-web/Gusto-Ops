@@ -1,4 +1,4 @@
-import { daysBetween } from '@/lib/utils/date';
+import { daysBetween, todayFarm } from '@/lib/utils/date';
 
 interface TraceabilityProps {
   batch: {
@@ -20,7 +20,7 @@ export function TraceabilityTimeline({ batch }: TraceabilityProps) {
   const latestHarvest = batch.harvests[batch.harvests.length - 1];
   const dayCount = latestHarvest 
     ? daysBetween(new Date(batch.stockingDate), new Date(latestHarvest.date))
-    : daysBetween(new Date(batch.stockingDate), new Date());
+    : daysBetween(new Date(batch.stockingDate), todayFarm());
 
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">

@@ -36,7 +36,7 @@ export default async function BuyerDetail({ params }: { params: Promise<{ id: st
         <div className="stat-card">
           <div className="stat-label">Credit Used</div>
           <div className="stat-value">{creditUsedPct.toFixed(0)}%</div>
-          <div className="stat-sub">Limit: ₦{buyer.creditLimit.toLocaleString()}</div>
+          <div className="stat-sub">{buyer.creditLimit > 0 ? `Limit: ₦${buyer.creditLimit.toLocaleString()}` : 'No limit set. Credit sales are not capped.'}</div>
         </div>
       </div>
 

@@ -5,7 +5,7 @@ import { getBatchFeedState } from '@/server/services/batch-state.service';
 import { getBatchPerformance } from '@/server/services/performance.service';
 import { dailyPlan, scheduleInForce } from '@/lib/automation/feed-plan';
 import { computeSurvivors } from '@/lib/automation/survivors';
-import { daysBetween, todayUTC } from '@/lib/utils/date';
+import { daysBetween, todayFarm } from '@/lib/utils/date';
 import { getActiveNotices } from '@/lib/notices';
 import { NoticeBanner } from '@/app/components/NoticeBanner';
 import { WeatherWidget } from '@/app/components/WeatherWidget';
@@ -28,7 +28,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const sites = await prisma.site.findMany({ where: { farmId: scope.farmId, active: true }, orderBy: { name: 'asc' } });
   const targetSiteIds = site && scope.siteIds.includes(site) ? [site] : scope.siteIds;
 
-  const today = todayUTC();
+  const today = todayFarm();
   const yesterday = new Date(today);
   yesterday.setDate(yesterday.getDate() - 1);
 
@@ -70,10 +70,10 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const batchStats = await Promise.all(batches.map(async batch => {
     const [state, perf] = await Promise.all([getBatchFeedState(batch.id), getBatchPerformance(batch.id)]);
     const eff = dailyPlan({
-      date: todayUTC(), schedules: batch.feedSchedules, holds: batch.feedHolds,
+      date: todayFarm(), schedules: batch.feedSchedules, holds: batch.feedHolds,
       ration: { targetDailyKg: state.ration.targetDailyKg, referenceDailyKg: state.ration.referenceDailyKg },
     });
-    const sched = scheduleInForce(batch.feedSchedules, todayUTC());
+    const sched = scheduleInForce(batch.feedSchedules, todayFarm());
     // Whole-batch target for today after the schedule's ration % and any active hold / ramp.
     const recKg = Math.round(state.ration.targetDailyKg * (sched.rationPct / 100) * eff.hold.multiplier * 100) / 100;
     const headFcr = perf?.lastInterval?.fcr ?? perf?.sinceBaseline?.fcr ?? null;

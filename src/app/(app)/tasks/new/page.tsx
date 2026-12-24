@@ -3,7 +3,7 @@ import { getSessionScope } from '@/lib/sites';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { TaskForm } from '@/app/components/forms/TaskForm';
-import { daysBetween } from '@/lib/utils/date';
+import { daysBetween, todayFarm } from '@/lib/utils/date';
 import { BackButton } from '@/app/components/ui/BackButton';
 
 export const dynamic = 'force-dynamic';
@@ -45,7 +45,7 @@ export default async function NewTaskPage() {
         defaultSiteId={scope.siteId}
         sites={sites}
         ponds={ponds}
-        batches={batches.map(b => ({ id: b.id, pondId: b.pond.id, label: `${b.pond.code} · Day ${daysBetween(b.stockingDate, new Date()) + 1}` }))}
+        batches={batches.map(b => ({ id: b.id, pondId: b.pond.id, label: `${b.pond.code} · Day ${daysBetween(b.stockingDate, todayFarm()) + 1}` }))}
         users={users}
         activeTasks={activeTasks} // <-- PASSED HERE
       />

@@ -19,6 +19,7 @@ const schema = z.object({
   deaths: z.number().int().nonnegative().max(50000).default(0),
   notes: z.string().max(500).optional(),
   feedReason: z.enum(FEED_REASONS).optional(),
+  confirmDeaths: z.boolean().optional(),
   photoUrl: z.string().url().startsWith("https://res.cloudinary.com/").optional(),
 });
 

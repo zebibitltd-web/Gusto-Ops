@@ -1,5 +1,5 @@
 'use client';
-import { confirmAction, promptText } from '@/lib/ui/dialogs';
+import { confirmAction, promptText, notify } from '@/lib/ui/dialogs';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useOnlineMutation } from '@/lib/offline/useMutation';
@@ -30,12 +30,13 @@ export function NewBatchClient({ ponds, feedProducts }: { ponds: PondOpt[], feed
     e.preventDefault();
     
     let forceOverride = false;
+    let overrideReason = '';
     if (isResting) {
       const ok = await confirmAction('This pond is resting. Stocking now bypasses the resting period.', { title: 'Pond is resting', confirmLabel: 'Continue', danger: true });
       if (!ok) return;
       const reason = await promptText('Reason for bypassing the resting period', { title: 'Override resting period', multiline: true });
-      if (!reason) return;
-      forceOverride = true;
+      if (!reason || reason.trim().length < 5) { notify('A reason of at least 5 characters is needed to stock a resting pond.', 'info'); return; }
+      forceOverride = true; overrideReason = reason.trim();
     }
 
     setBusy(true); setMsg(null);
@@ -47,6 +48,7 @@ export function NewBatchClient({ ponds, feedProducts }: { ponds: PondOpt[], feed
       stage: form.stage === 'AUTO' ? undefined : (form.stage as 'NURSERY' | 'GROW_OUT'),
       feedProductId: form.feedProductId,
       forceOverrideResting: forceOverride,
+      restingOverrideReason: forceOverride ? overrideReason : undefined,
     });
     setBusy(false);
     if (res.queued) { setMsg('Queued — will sync when online'); return; }

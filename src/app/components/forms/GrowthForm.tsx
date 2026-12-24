@@ -12,6 +12,7 @@ const RATING_STYLE: Record<Rating, string> = {
 
 interface Result {
   mean: number; intervalSgr: number | null; sgrMarginPct: number | null; cumFcr: number | null; recommendedDailyKg: number;
+  deathsAdjusted?: number | null;
   precision: { n: number; marginPct: number; rating: Rating };
 }
 
@@ -25,6 +26,7 @@ export function GrowthForm({ batchId, defaultDay, stage = 'GROW_OUT' }: { batchI
   const [mode, setMode] = useState<'INDIVIDUAL' | 'BULK'>(stage === 'NURSERY' ? 'BULK' : 'INDIVIDUAL');
   const [scoops, setScoops] = useState<{ count: string; totalG: string }[]>([{ count: '', totalG: '' }, { count: '', totalG: '' }]);
   const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const [warn, setWarn] = useState<string | null>(null);
 
   const weights = useMemo(() => rawWeights.split(/[\s,;]+/).map(Number).filter(n => Number.isFinite(n) && n > 0), [rawWeights]);
@@ -48,14 +50,17 @@ export function GrowthForm({ batchId, defaultDay, stage = 'GROW_OUT' }: { batchI
       if (weights.length < 10) { setMsg('Enter at least 10 weights'); return; }
       payload = { ...base, weights };
     }
+    if (busy) return;
+    setBusy(true);
     const res = await submit(payload);
+    setBusy(false);
     if (res.code === 'WEIGHT_CHECK') { setWarn(res.error ?? 'Check these weights.'); setMsg(null); return; }
     setWarn(null);
     if (res.queued) { setMsg(`Queued offline (${pending + 1})`); return; }
     if (res.error || !res.data) { setMsg(`Error: ${res.error}`); return; }
     const d = res.data;
     const sgr = d.intervalSgr != null ? `${d.intervalSgr.toFixed(2)}${d.sgrMarginPct != null ? ` ±${d.sgrMarginPct.toFixed(2)}` : ''} %/d` : 'n/a';
-    setMsg(`Mean ${d.mean.toFixed(1)} g ±${d.precision.marginPct.toFixed(1)}% · SGR ${sgr} · FCR ${d.cumFcr?.toFixed(2) ?? 'n/a'} · Plan ${d.recommendedDailyKg} kg/d`);
+    setMsg(`Mean ${d.mean.toFixed(1)} g ±${d.precision.marginPct.toFixed(1)}% · SGR ${sgr} · FCR ${d.cumFcr?.toFixed(2) ?? 'n/a'} · Plan ${d.recommendedDailyKg} kg/d${d.deathsAdjusted ? ` · Deaths to date set to ${d.deathsAdjusted} (daily logs already record that many)` : ''}`);
   }
 
   const setScoop = (i: number, k: 'count' | 'totalG', v: string) => setScoops(scoops.map((s, j) => (j === i ? { ...s, [k]: v } : s)));
@@ -112,10 +117,10 @@ export function GrowthForm({ batchId, defaultDay, stage = 'GROW_OUT' }: { batchI
       {warn && (
         <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 space-y-2">
           <div>{warn}</div>
-          <button type="button" onClick={() => void send(true)} className="btn-secondary !py-1">Values are correct. Save</button>
+          <button type="button" disabled={busy} onClick={() => void send(true)} className="btn-secondary !py-1">Values are correct. Save</button>
         </div>
       )}
-      <button className="btn w-full">Submit</button>
+      <button className="btn w-full" disabled={busy}>{busy ? 'Saving…' : 'Submit'}</button>
       {msg && <p className="text-sm text-teal-800">{msg}</p>}
     </form>
   );

@@ -17,7 +17,7 @@ const naira = (n: number) => `₦${n.toLocaleString('en-US')}`;
 const badge = (s: string) => `badge ${s === 'APPROVED' ? 'badge-success' : s === 'PENDING' ? 'badge-warning' : 'badge-danger'}`;
 const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Africa/Lagos', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-export function ExpensesClient({ initialExpenses, ponds, role, userId }: { initialExpenses: ExpenseRow[]; ponds: { id: string; code: string }[]; role: string; userId: string }) {
+export function ExpensesClient({ initialExpenses, ponds, role, userId, approvedTotal, pendingCount }: { initialExpenses: ExpenseRow[]; ponds: { id: string; code: string }[]; role: string; userId: string; approvedTotal: number; pendingCount: number }) {
   const router = useRouter();
   const today = todayLagos();
   const [form, setForm] = useState({ category: CATEGORIES[0], amount: '', note: '', date: today, pondId: '' });
@@ -35,8 +35,7 @@ export function ExpensesClient({ initialExpenses, ponds, role, userId }: { initi
   const actor = { id: userId, role };
   const isManager = role === 'OWNER' || role === 'MANAGER';
   const filtered = initialExpenses.filter(e => filter === 'ALL' || e.status === filter);
-  const total = initialExpenses.filter(e => e.status === 'APPROVED').reduce((a, e) => a + e.amount, 0);
-  const pendingCount = initialExpenses.filter(e => e.status === 'PENDING').length;
+  const total = approvedTotal;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

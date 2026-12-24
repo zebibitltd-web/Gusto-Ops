@@ -12,7 +12,7 @@ export async function deleteOrArchiveBatch(batchId: string): Promise<ActionResul
 
   const batch = await prisma.batch.findUnique({
     where: { id: batchId, pond: { siteId: { in: scope.siteIds } } },
-    include: { _count: { select: { sales: true, harvests: true, inputReceipts: true, costs: true } } }
+    include: { _count: { select: { sales: true, harvests: true, inputReceipts: true, costs: true, logs: true, checks: true, transfersOut: true, transfersIn: true, children: true } } }
   });
 
   if (!batch) return err('not_found', 'Batch not found');
@@ -20,18 +20,23 @@ export async function deleteOrArchiveBatch(batchId: string): Promise<ActionResul
     return err('conflict', 'Cannot delete an active batch. Close it out first.');
   }
 
-  // If it has financial records, we CANNOT delete it. We archive it.
-  const hasFinancials = batch._count.sales > 0 || batch._count.harvests > 0 || batch._count.inputReceipts > 0 || batch._count.costs > 0;
-  
-  if (hasFinancials) {
+  // A batch with any history (money, daily logs that drew feed from stock, weigh-ins, transfers, lineage) is archived,
+  // never deleted: deleting it would erase feed consumption without putting the feed back into stock.
+  const c = batch._count;
+  const hasHistory = c.sales + c.harvests + c.inputReceipts + c.costs + c.logs + c.checks + c.transfersOut + c.transfersIn + c.children > 0;
+
+  if (hasHistory) {
     await prisma.batch.update({ where: { id: batchId }, data: { status: 'ARCHIVED' } });
     await audit('Batch', batchId, 'archive', scope.userId, null, null);
     revalidatePath('/batches');
     return ok({ action: 'archived' });
   }
 
-  // Otherwise, safe to hard delete (cascades will clean up logs, tasks, etc.)
-  await prisma.batch.delete({ where: { id: batchId } });
+  try {
+    await prisma.batch.delete({ where: { id: batchId } });
+  } catch {
+    return err('conflict', 'This batch still has linked records, so it cannot be deleted. It has been left as it is.');
+  }
   await audit('Batch', batchId, 'delete', scope.userId, null, null);
   revalidatePath('/batches');
   return ok({ action: 'deleted' });

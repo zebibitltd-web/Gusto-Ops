@@ -1,10 +1,10 @@
 import { prisma } from '@/lib/prisma';
-import { todayUTC } from '@/lib/utils/date';
+import { todayFarm } from '@/lib/utils/date';
 import { enqueueText } from './whatsapp.service';
 
 export async function generateUpcomingTasks() {
   const templates = await prisma.taskTemplate.findMany({ where: { active: true } });
-  const today = todayUTC();
+  const today = todayFarm();
   let created = 0;
   for (const t of templates) {
     if (t.recurrence === 'EVERY_N_DAYS' && t.intervalDays && t.intervalDays > 0) {
@@ -50,7 +50,7 @@ export async function generateBatchTasks(batchId: string) {
     weighDays.push(day);
   }
 
-  const today = todayUTC();
+  const today = todayFarm();
   let created = 0;
   for (const day of weighDays) {
     const dueAt = new Date(batch.stockingDate.getTime() + day * 86_400_000);

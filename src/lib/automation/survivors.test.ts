@@ -36,3 +36,10 @@ describe('deathsAfter', () => {
     expect(deathsAfter(logs, base)).toBe(3);
   });
 });
+
+import { onboardingLoss } from './survivors';
+describe('onboardingLoss', () => {
+  it('is zero without onboarding', () => { expect(onboardingLoss(5000, null)).toBe(0); });
+  it('uses the headcount when prior deaths were left blank', () => { expect(onboardingLoss(5000, { actualSurvivors: 4500, priorDeaths: 0 })).toBe(500); });
+  it('keeps larger typed prior deaths', () => { expect(onboardingLoss(500, { actualSurvivors: 500, priorDeaths: 10 })).toBe(10); });
+});

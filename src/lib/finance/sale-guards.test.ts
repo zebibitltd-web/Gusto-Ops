@@ -50,3 +50,35 @@ describe('checkHarvestCount', () => {
   it('more fish than remain', () => expect(checkHarvestCount(1000, 1500, 0).ok).toBe(false));
   it('small slack for counting error', () => expect(checkHarvestCount(1000, 1010, 0).ok).toBe(true));
 });
+
+import { isLikelyDuplicateInput, isInvoiceOverdue, creditCheck } from './sale-guards';
+describe('isLikelyDuplicateInput', () => {
+  const now = new Date('2026-12-24T10:00:00Z');
+  const base = { vendorId: 'v1', itemName: 'Aqua D', quantity: 10, unitPrice: 5000, deliveryDate: new Date('2026-12-24T00:00:00Z'), receiptNo: null };
+  const earlier = (mins: number, extra = {}) => ({ ...base, ...extra, recordedAt: new Date(now.getTime() - mins * 60_000) });
+  it('flags the same receipt entered twice within 15 minutes', () => { expect(isLikelyDuplicateInput(base, earlier(1), now)).toBe(true); });
+  it('ignores the same receipt entered an hour apart', () => { expect(isLikelyDuplicateInput(base, earlier(60), now)).toBe(false); });
+  it('ignores a different quantity', () => { expect(isLikelyDuplicateInput(base, earlier(1, { quantity: 11 }), now)).toBe(false); });
+  it('ignores a different vendor', () => { expect(isLikelyDuplicateInput(base, earlier(1, { vendorId: 'v2' }), now)).toBe(false); });
+  it('flags a reused vendor receipt number at any time', () => {
+    expect(isLikelyDuplicateInput({ ...base, receiptNo: 'R-77' }, earlier(5000, { receiptNo: ' r-77 ', quantity: 3 }), now)).toBe(true);
+  });
+});
+describe('isInvoiceOverdue', () => {
+  it('is not overdue on the due day itself', () => { expect(isInvoiceOverdue(new Date('2026-12-24T00:00:00Z'), new Date('2026-12-24T00:00:00Z'))).toBe(false); });
+  it('is overdue the day after', () => { expect(isInvoiceOverdue(new Date('2026-12-24T00:00:00Z'), new Date('2026-12-25T00:00:00Z'))).toBe(true); });
+});
+describe('creditCheck', () => {
+  it('counts invoices waiting for approval', () => { expect(creditCheck(100, 40, 50, 20).ok).toBe(false); });
+  it('passes within the limit', () => { expect(creditCheck(100, 40, 20, 20).ok).toBe(true); });
+  it('treats 0 as no limit set', () => { const r = creditCheck(0, 1e6, 0, 1e6); expect(r.ok).toBe(true); expect(r.unlimited).toBe(true); });
+});
+
+import { harvestWeightCheck } from './sale-guards';
+describe('harvestWeightCheck', () => {
+  it('accepts a final harvest near the mean', () => { expect(harvestWeightCheck(1050, 1000, 'FINAL').ok).toBe(true); });
+  it('flags a final harvest far from the mean', () => { expect(harvestWeightCheck(2000, 1000, 'FINAL').ok).toBe(false); });
+  it('lets a partial harvest pick larger fish', () => { expect(harvestWeightCheck(1800, 1000, 'PARTIAL').ok).toBe(true); });
+  it('flags an implausibly large partial average', () => { expect(harvestWeightCheck(5000, 1000, 'PARTIAL').ok).toBe(false); });
+  it('does not judge without a known mean weight', () => { expect(harvestWeightCheck(5000, null).ok).toBe(true); });
+});

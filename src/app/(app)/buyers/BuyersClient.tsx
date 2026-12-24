@@ -60,7 +60,7 @@ export function BuyersClient({ buyers }: { buyers: any[] }) {
                     <td>{b.phone || '—'}</td>
                     <td className="text-right">₦{totalSpent.toLocaleString('en-US')}</td>
                     <td className={`text-right font-medium ${outstanding > 0 ? 'text-rose-600' : 'text-slate-500'}`}>₦{outstanding.toLocaleString('en-US')}</td>
-                    <td className="text-right font-semibold text-slate-900">₦{b.creditLimit.toLocaleString('en-US')}</td>
+                    <td className="text-right font-semibold text-slate-900">{b.creditLimit > 0 ? `₦${b.creditLimit.toLocaleString('en-US')}` : <span className="text-amber-700 font-medium" title="Credit sales to this buyer are not capped">No limit set</span>}</td>
                     <td><span className={`badge ${b.active ? 'badge-success' : 'badge-danger'}`}>{b.active ? 'Active' : 'Inactive'}</span></td>
                     <td className="text-right whitespace-nowrap">
                       <div className="flex items-center justify-end gap-3">

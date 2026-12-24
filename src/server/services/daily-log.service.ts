@@ -7,6 +7,8 @@ import { raiseAlerts } from './alerts.service';
 import { mealPlan, classifyFeed, resolveReason, scheduleInForce, holdState } from '@/lib/automation/feed-plan';
 import { dailyRation } from '@/lib/automation/ration';
 import { getBatchFeedState } from './batch-state.service';
+import { appError } from '@/lib/api-error';
+import { checkDeaths } from '@/lib/automation/deaths-check';
 
 export interface LogInput {
   batchId: string; date: string; meal: 'AM' | 'PM';
@@ -17,6 +19,8 @@ export interface LogInput {
   deaths: number; notes?: string; photoUrl?: string;
   /** Why feed was below plan (required when short and no feed hold explains it). */
   feedReason?: string;
+  /** The person confirmed an unusually large number of deaths. */
+  confirmDeaths?: boolean;
 }
 
 export async function submitLog(input: LogInput, userId: string, siteIds: string[]) {
@@ -32,6 +36,15 @@ export async function submitLog(input: LogInput, userId: string, siteIds: string
   if (Number.isNaN(safeDate.getTime())) throw Object.assign(new Error('Invalid date'), { status: 400 });
   if (safeDate.getTime() > Date.now() + 36 * 3_600_000) throw Object.assign(new Error('A log cannot be dated in the future.'), { status: 400 });
   if (safeDate.getTime() < batch.stockingDate.getTime() - 86_400_000) throw Object.assign(new Error('A log cannot be dated before the batch was stocked.'), { status: 400 });
+
+  // Deaths sanity check: a typing slip silently removes fish from every later ration and projection.
+  if (!input.confirmDeaths && input.deaths > 0) {
+    const saved = await prisma.dailyLog.findUnique({
+      where: { batchId_date_meal: { batchId: input.batchId, date: safeDate, meal: input.meal } }, select: { deaths: true },
+    });
+    const dc = checkDeaths(input.deaths, baseline.survivors + (saved?.deaths ?? 0), saved?.deaths ?? 0);
+    if (dc.level !== 'OK') throw appError(409, 'DEATHS_CHECK', dc.message ?? 'Check the number of deaths.');
+  }
 
   // Effective plan for THIS log's date: ration (biomass x FAO band/temperature x farm factor)
   // x feeding schedule (day/evening shifts and split) x feed hold / ramp.

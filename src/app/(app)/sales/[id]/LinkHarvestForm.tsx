@@ -8,14 +8,18 @@ export function LinkHarvestForm({ saleId, totalKg }: { saleId: string; totalKg: 
   const [fish, setFish] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
-  const [needsConfirm, setNeedsConfirm] = useState(false);
+  const [needsConfirm, setNeedsConfirm] = useState<'overcount' | 'weight_check' | null>(null);
+  const [okWeight, setOkWeight] = useState(false);
 
-  async function send(confirmCount?: boolean) {
+  async function send(confirmCount?: boolean, confirmWeight?: boolean) {
+    if (busy) return;
     setBusy(true); setMsg(null);
-    const res = await createHarvestFromSale({ saleId, fishCount: Math.floor(Number(fish)), confirmCount });
+    const w = okWeight || !!confirmWeight;
+    if (w) setOkWeight(true);
+    const res = await createHarvestFromSale({ saleId, fishCount: Math.floor(Number(fish)), confirmCount, confirmWeight: w || undefined });
     setBusy(false);
     if (res.ok) { setMsg('Partial harvest recorded and linked to this sale.'); router.refresh(); return; }
-    if (res.code === 'overcount') { setNeedsConfirm(true); setMsg(res.message); return; }
+    if (res.code === 'overcount' || res.code === 'weight_check') { setNeedsConfirm(res.code); setMsg(res.message); return; }
     setMsg(res.message);
   }
 
@@ -27,11 +31,11 @@ export function LinkHarvestForm({ saleId, totalKg }: { saleId: string; totalKg: 
         same weight will be recorded and linked, so harvested and sold weights match.
       </p>
       <div className="flex flex-col sm:flex-row gap-2 sm:items-end">
-        <div className="flex-1"><label className="label">Fish sold (count)</label><input type="number" min={1} value={fish} onChange={e => { setFish(e.target.value); setNeedsConfirm(false); }} className="input" placeholder="e.g. 250" /></div>
+        <div className="flex-1"><label className="label">Fish sold (count)</label><input type="number" min={1} value={fish} onChange={e => { setFish(e.target.value); setNeedsConfirm(null); setOkWeight(false); }} className="input" placeholder="e.g. 250" /></div>
         <button type="button" className="btn" disabled={busy || !(Number(fish) > 0)} onClick={() => send()}>{busy ? 'Saving…' : 'Record partial harvest'}</button>
       </div>
       {Number(fish) > 0 && <p className="text-xs text-slate-500">Average {Math.round((totalKg * 1000) / Number(fish))} g per fish</p>}
-      {needsConfirm && <button type="button" className="btn-secondary" disabled={busy} onClick={() => send(true)}>The count is right. Record anyway</button>}
+      {needsConfirm && <button type="button" className="btn-secondary" disabled={busy} onClick={() => send(needsConfirm === 'overcount' ? true : undefined, needsConfirm === 'weight_check' ? true : undefined)}>The count is right. Record anyway</button>}
       {msg && <p className="text-sm text-slate-700" role="status">{msg}</p>}
     </section>
   );

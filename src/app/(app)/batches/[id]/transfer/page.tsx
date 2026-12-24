@@ -2,6 +2,8 @@ import { prisma } from '@/lib/prisma';
 import { getSessionScope } from '@/lib/sites';
 import { notFound, redirect } from 'next/navigation';
 import Link from 'next/link';
+import { computeSurvivors, onboardingLoss } from '@/lib/automation/survivors';
+import { pondDisplayStatus } from '@/lib/pond-status';
 import { TransferClient } from './TransferClient';
 import { BackButton } from '@/app/components/ui/BackButton';
 
@@ -15,10 +17,10 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
 
   const batch = await prisma.batch.findUnique({
     where: { id },
-    include: { pond: { include: { site: true } } },
+    include: { pond: { include: { site: true } }, onboarding: { select: { priorDeaths: true, actualSurvivors: true } } },
   });
   if (!batch || !scope.siteIds.includes(batch.pond.siteId)) notFound();
-  if (batch.status !== 'ACTIVE') redirect(`/batches/${id}`);
+  if (batch.status !== 'ACTIVE' && batch.status !== 'HARVESTING') redirect(`/batches/${id}`);
 
   const [emptyPonds, latestCheck, deathsAgg, harvestAgg] = await Promise.all([
     prisma.pond.findMany({
@@ -32,16 +34,15 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
     }),
     prisma.growthCheck.findFirst({ where: { batchId: id }, orderBy: { dayNumber: 'desc' } }),
     prisma.dailyLog.aggregate({ where: { batchId: id }, _sum: { deaths: true } }),
-    prisma.harvestEvent.aggregate({ where: { batchId: id }, _sum: { fishCount: true } }),
+    prisma.harvestEvent.aggregate({ where: { batchId: id }, _sum: { fishCount: true, harvestMortalityCount: true } }),
   ]);
 
-  const available = Math.max(
-    batch.fingerlingsStocked -
-    batch.fishTransferredOut -
-    (deathsAgg._sum.deaths ?? 0) -
-    (harvestAgg._sum.fishCount ?? 0),
-    0
-  );
+  // Same formula as the transfer action, so the number shown is the number the server will accept.
+  const available = computeSurvivors({
+    stocked: batch.fingerlingsStocked, transferredOut: batch.fishTransferredOut,
+    deathsRecorded: (deathsAgg._sum.deaths ?? 0) + onboardingLoss(batch.fingerlingsStocked, batch.onboarding),
+    harvestedFish: harvestAgg._sum.fishCount ?? 0, harvestMortality: harvestAgg._sum.harvestMortalityCount ?? 0,
+  });
   const avgWeight = latestCheck?.meanWeightG ?? batch.avgStartWeightG;
 
   return (
@@ -55,13 +56,14 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
       </div>
       <div className="card p-4 bg-sky-50 border-sky-200 text-sm text-sky-800">
         <strong>{available} fish available</strong> in this batch (avg {avgWeight.toFixed(0)} g).
-        Transferred fish start as a new batch in the destination pond with their own timeline.
+        Moved fish start a new batch in the destination pond. If every fish is moved, this batch closes automatically.
       </div>
       <TransferClient
         fromBatchId={id}
         available={available}
         defaultAvgWeightG={avgWeight}
-        ponds={emptyPonds.map(p => ({ id: p.id, code: p.code, siteCode: p.site.code }))}
+        ponds={emptyPonds.map(p => ({ id: p.id, code: p.code, siteCode: p.site.code, restingUntil: pondDisplayStatus(p, 0) === 'RESTING' ? p.restingUntil!.toISOString().slice(0, 10) : null }))}
+        nursery={batch.stage === 'NURSERY'}
       />
     </div>
   );

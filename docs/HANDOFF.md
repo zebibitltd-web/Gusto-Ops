@@ -133,3 +133,26 @@ Stage C2: per-site kWh meter log (Manager/Owner only, audited, void+re-enter cor
 - Invoice PDF has a Traceability box: farm/site, pond, batch code, stocking date, harvest date and live weight (from the sale's linked harvest), species, product and quantity. Anything missing prints "Not recorded" (never blank). External (brokered/aggregated) sales print the supply route and "Farm of origin: Not recorded". The invoice source line includes the sale type again.
 - Receipts show the batch code. The sale page warns managers when the batch has no code or the sale has no linked harvest.
 - Species is a constant (`DEFAULT_SPECIES` in `src/lib/documents/pdf.ts`) until Phase 5 adds species per batch; replace it then.
+
+## Release 19: transfers
+- Source may be Active or Harvesting (a partial harvest no longer blocks moving the remaining fish). The page and the action use the same available-fish formula (the page used to ignore prior deaths and harvest mortality).
+- Cost split: `costSplitRatio` (`transfer-cost.ts`, tested). Grow-out defaults to weight (moved fish x average weight over source biomass); nursery always uses fish count. Harvested fish stay in the denominator, so a transfer after a partial harvest no longer moves the cost of fish already sold.
+- Weight sanity check (<0.6x or >1.6x the source's estimated weight asks for confirmation); resting destination needs an audited reason (`resting_override_transfer`); new batch inherits the cohort code with `-T<n>` and the ration factor.
+- When the last fish are moved the source is closed out automatically (`computeCloseOut`, audited `auto_close_after_transfer`); if that fails the transfer stands and the manager closes it by hand.
+- Close-out survival counts only fish that died (moved or sold fish survived), instead of treating transferred fish as lost.
+
+## Release 20: audit fixes (High findings)
+- **Lagos day**: `todayFarm()` (`utils/date.ts`) replaces `todayUTC` and `new Date()` day maths everywhere; "today", day numbers and task dates follow the Lagos calendar, not UTC.
+- **Double submit**: every receipt/log/growth/onboard/backfill/buyer form has a busy guard. Input receipts have a duplicate check (same vendor, item, quantity, price within 15 min, or a reused receipt number) with a "Record anyway" confirm.
+- **Feed price**: the receipt form recomputes the price when the unit changes (bag = per-kg price x kg per bag).
+- **Deaths**: a daily log with deaths above max(10, 5% of fish left) asks for confirmation (`DEATHS_CHECK`); more than the fish left is blocked (`deaths-check.ts`). A growth check's deaths-to-date can no longer be lower than the logged deaths (it is raised and the person is told).
+- **One headcount**: `onboardingLoss()` (stocked minus counted survivors, or prior deaths if larger) is used by baseline, projection, close-out, chart and transfers; projection now uses `getBatchBaseline().survivors`. No data fix needed: the three onboarded batches that had survivors below stocked now read correctly.
+- **Close-out revenue** excludes pending and rejected sales. **Credit**: limit check only for credit terms, locks the buyer row, counts invoices awaiting approval; approval re-checks credit, locks the sale row, and records the cash payment with a reference. A limit of 0 still means "no limit set" and is now labelled that way (buyers list, buyer page, sale form). Credit limit changes audit before and after.
+- **Batch deletion**: any batch with logs, checks, transfers, children, sales, harvests, receipts or costs is archived, never hard-deleted; the delete is guarded.
+- **Resting override** on new batches needs a reason (>= 5 characters, audited). Cohort code is dated by the stocking date and unique.
+- **Harvest and pond-side sales** ask for confirmation when the average fish weight is far from the latest weigh-in (`WEIGHT_CHECK`; final 0.6-1.6x, partial 0.5-2.5x). After a harvest that leaves almost no fish the form suggests closing the batch (it does not close automatically, so sales can still be entered).
+- **Lists**: sales (50/page), expenses (100/page) and inputs (50/page) paginate; totals come from database aggregates over everything in scope.
+- **Factory reset removed**: it could not run in production (foreign keys) and also deleted audit rows. Use a Neon branch/restore instead.
+- **Cron**: `runOncePerDay()` claims the day, runs the job and releases the claim if it fails (errors appear in the response); invoices become overdue after the due day (Lagos), not on it. Queued WhatsApp messages older than 24 h are marked failed instead of being sent late.
+- **Offline queue**: entries carry the user id; `QueueOwner` (signed-in layout) sets the owner and syncs in the background on every page. Entries queued before this release are claimed by the first user who opens the app. `/sync` offers "Confirm and resend" for held-back records (duplicate, weight, deaths, oversell with a reason).
+- Not done (R21): alert de-duplication, shared-cost drift, maker-checker on sale approval, Float money, sequential invoice numbers.

@@ -40,6 +40,9 @@ export function LogForm({ batchId, feeds, plan }: { batchId: string; feeds: Feed
   const [photo, setPhoto] = useState<{ blob: Blob; preview: string } | null>(null);
   const [compressing, setCompressing] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  // Set when the server asks the person to confirm an unusual number of deaths.
+  const [deathsAsk, setDeathsAsk] = useState<string | null>(null);
 
   async function onPhoto(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]; if (!file) return;
@@ -56,12 +59,16 @@ export function LogForm({ batchId, feeds, plan }: { batchId: string; feeds: Feed
   const short = !!mp && mp.planKg > 0 && fed < mp.planKg * (plan?.info.tolerance ?? 0.75);
   const needsReason = short && plan?.hold.state === 'NONE';
 
-  async function onSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function onSubmit(e: React.FormEvent) { e.preventDefault(); await send(); }
+
+  async function send(confirmDeaths?: boolean) {
+    if (busy) return;
     if (needsReason && !form.feedReason) { setMsg('Feed is below plan: choose a reason.'); return; }
     if (fed > 0 && feeds.length > 0 && !form.feedProductId) { setMsg('Choose which feed was used (or "Not tracking stock").'); return; }
+    setBusy(true); setMsg(null);
     const res = await submit(
       {
+        confirmDeaths: confirmDeaths || undefined,
         batchId, date: form.date, meal: form.meal, feedProductId: form.feedProductId && form.feedProductId !== 'NONE' ? form.feedProductId : undefined,
         feedActualKg: Number(form.feedActualKg) || 0, ph: form.ph ? Number(form.ph) : undefined,
         tanMgL: form.tanMgL ? Number(form.tanMgL) : undefined, doMgL: form.doMgL ? Number(form.doMgL) : undefined,
@@ -70,6 +77,9 @@ export function LogForm({ batchId, feeds, plan }: { batchId: string; feeds: Feed
       },
       photo ? { blob: photo.blob, fieldName: 'photoUrl' } : undefined,
     );
+    setBusy(false);
+    if (res.code === 'DEATHS_CHECK') { setDeathsAsk(res.error ?? 'Check the number of deaths.'); return; }
+    setDeathsAsk(null);
     if (photo && !res.queued) { URL.revokeObjectURL(photo.preview); setPhoto(null); }
     setMsg(res.queued ? `Queued offline (${pending + 1})` : res.error ? `Error: ${res.error}` : `Saved. Plan today: ${res.data?.recommendedKg ?? 0} kg`);
   }
@@ -131,7 +141,16 @@ export function LogForm({ batchId, feeds, plan }: { batchId: string; feeds: Feed
         {compressing && <p className="text-xs text-slate-500 mt-1">Compressing…</p>}
         {photo && !online && <p className="text-xs text-amber-700 mt-1">Photo queued. Uploads when online.</p>}
       </div>
-      <button className="btn w-full" disabled={compressing}>{compressing ? 'Preparing…' : 'Submit log'}</button>
+      {deathsAsk && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 space-y-2">
+          <p>{deathsAsk}</p>
+          <div className="flex gap-2">
+            <button type="button" className="btn-sm" disabled={busy} onClick={() => send(true)}>Deaths are correct, save</button>
+            <button type="button" className="btn-sm" onClick={() => setDeathsAsk(null)}>Change it</button>
+          </div>
+        </div>
+      )}
+      <button className="btn w-full" disabled={compressing || busy}>{compressing ? 'Preparing…' : busy ? 'Saving…' : 'Submit log'}</button>
       {msg && <p className="text-sm text-teal-800">{msg}</p>}
     </form>
   );

@@ -41,3 +41,13 @@ export function dateOfBatchDay(stockingDate: Date, dayNumber: number): Date {
 export function deathsAfter(logs: { date: Date; deaths: number }[], baselineDate: Date): number {
   return logs.reduce((a, l) => (l.date.getTime() > baselineDate.getTime() ? a + l.deaths : a), 0);
 }
+
+/**
+ * Fish lost before a batch was onboarded: the larger of the prior deaths the person typed and what the headcount implies
+ * (stocked minus the survivors they counted). The counted survivors are the more reliable figure, so a batch onboarded with
+ * 4,500 of 5,000 fish is treated as 4,500 even when "prior deaths" was left blank.
+ */
+export function onboardingLoss(stocked: number, ob: { actualSurvivors: number; priorDeaths: number } | null | undefined): number {
+  if (!ob) return 0;
+  return Math.max(ob.priorDeaths ?? 0, Math.max(stocked - ob.actualSurvivors, 0));
+}

@@ -23,6 +23,7 @@ const schema = z.object({
   isBackfill: z.boolean().optional(),
   source: z.enum(['receipt', 'estimate']).optional(),
   dueDate: z.string().optional(),
+  confirmDuplicate: z.boolean().optional(),
 });
 
 export async function POST(req: Request) {

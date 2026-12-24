@@ -2,6 +2,7 @@ import { auth } from '@/auth';
 import { redirect } from 'next/navigation';
 import { Nav } from '@/app/components/Nav';
 import { Sidebar } from '@/app/components/Sidebar';
+import { QueueOwner } from '@/app/components/QueueOwner';
 import { DialogHost } from '@/app/components/ui/DialogHost';
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -10,6 +11,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="flex min-h-screen bg-slate-50">
+      <QueueOwner userId={session.user.id} />
       {/* Desktop Sidebar */}
       <Sidebar session={session} />
 

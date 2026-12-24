@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/prisma';
-import { daysBetween, todayUTC } from '@/lib/utils/date';
-import { computeSurvivors, dateOfBatchDay, deathsAfter } from './survivors';
+import { daysBetween, todayFarm } from '@/lib/utils/date';
+import { computeSurvivors, dateOfBatchDay, deathsAfter, onboardingLoss } from './survivors';
 
 export interface Baseline {
   meanWeightG: number;
@@ -23,7 +23,7 @@ export async function getBatchBaseline(batchId: string): Promise<Baseline | null
   });
   if (!b) return null;
 
-  const dayNumber = daysBetween(b.stockingDate, todayUTC()) + 1;
+  const dayNumber = daysBetween(b.stockingDate, todayFarm()) + 1;
   const harvestedFish = b.harvests.reduce((a, h) => a + h.fishCount, 0);
   const harvestMortality = b.harvests.reduce((a, h) => a + h.harvestMortalityCount, 0);
 
@@ -33,7 +33,11 @@ export async function getBatchBaseline(batchId: string): Promise<Baseline | null
       // Deaths logged AFTER the check are not in deathsToDate, so add them here.
       survivors: computeSurvivors({
         stocked: b.fingerlingsStocked, transferredOut: b.fishTransferredOut,
-        deathsRecorded: b.checks[0].deathsToDate,
+        // Never below what onboarding established (4,500 counted of 5,000 stocked is 500 lost, whatever "prior deaths" says).
+        deathsRecorded: Math.max(
+          b.checks[0].deathsToDate,
+          b.onboarding && b.checks[0].dayNumber >= b.onboarding.actualDayNumber ? onboardingLoss(b.fingerlingsStocked, b.onboarding) : 0,
+        ),
         deathsSinceBaseline: deathsAfter(b.logs, dateOfBatchDay(b.stockingDate, b.checks[0].dayNumber)),
         harvestedFish, harvestMortality,
       }),

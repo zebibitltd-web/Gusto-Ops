@@ -1,7 +1,6 @@
 'use client';
-import { confirmAction, promptText, notify } from '@/lib/ui/dialogs';
 import { useState } from 'react';
-import { updateFarm, factoryResetFarm } from '@/app/actions/farm-settings';
+import { updateFarm } from '@/app/actions/farm-settings';
 import { uploadToCloudinary } from '@/lib/storage/cloudinary-client';
 import { compressImage } from '@/lib/utils/image';
 import { useRouter } from 'next/navigation';
@@ -12,8 +11,6 @@ export function FarmSettingsClient({ farm }: { farm: any }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   
-  const [resetText, setResetText] = useState('');
-  const [resetBusy, setResetBusy] = useState(false);
 
   async function handleUpdate(e: React.FormEvent) {
     e.preventDefault();
@@ -45,23 +42,6 @@ export function FarmSettingsClient({ farm }: { farm: any }) {
     }
   }
 
-  async function handleReset() {
-    if (resetText !== 'FACTORY RESET') return;
-    if (!await confirmAction('This permanently deletes all sites, ponds, batches, users and financials. Your Owner account and farm identity are kept. This cannot be undone.', { title: 'Factory reset', confirmLabel: 'Continue', danger: true })) return;
-    const typed = await promptText('Type RESET to confirm.', { title: 'Factory reset', placeholder: 'RESET', confirmLabel: 'Reset farm' });
-    if (typed !== 'RESET') { if (typed !== null) notify('Reset cancelled. The word did not match.', 'info'); return; }
-    
-    setResetBusy(true);
-    const res = await factoryResetFarm(resetText);
-    setResetBusy(false);
-    if (res.ok) {
-      notify('Farm reset. All operational data was removed.', 'success');
-      window.location.href = '/dashboard';
-    } else {
-      notify(res.message);
-    }
-  }
-
   return (
     <div className="space-y-6">
       <form onSubmit={handleUpdate} className="card p-6 space-y-4">
@@ -89,29 +69,6 @@ export function FarmSettingsClient({ farm }: { farm: any }) {
         <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Save Changes'}</button>
         {msg && <p className={`text-sm ${msg.includes('saved') || msg.includes('uploaded') ? 'text-emerald-600' : 'text-rose-600'}`}>{msg}</p>}
       </form>
-
-      {/* DANGER ZONE */}
-      <div className="card p-6 border-rose-200 bg-rose-50/30">
-        <h2 className="text-lg font-semibold text-rose-700 border-b border-rose-100 pb-3">Danger Zone: Factory Reset</h2>
-        <div className="mt-3 space-y-2">
-          <p className="text-sm text-rose-600">
-            You are about to wipe all data for <strong>{farm.name}</strong>. 
-            This will delete all Sites, Ponds, Batches, Sales, Expenses, and Staff accounts. 
-            <strong>Your Owner account will remain active so you can start fresh.</strong>
-          </p>
-          <p className="text-xs text-rose-500">
-            Resets the current farm only.
-          </p>
-        </div>
-        
-        <div className="mt-5 space-y-3">
-          <label className="label text-rose-800">Type <strong>FACTORY RESET</strong> to confirm</label>
-          <input value={resetText} onChange={e => setResetText(e.target.value)} className="input border-rose-300 focus:border-rose-500 focus:ring-rose-500/20 max-w-xs" placeholder="FACTORY RESET" />
-          <button onClick={handleReset} disabled={resetText !== 'FACTORY RESET' || resetBusy} className="btn bg-rose-600 hover:bg-rose-700 text-white w-full md:w-auto mt-2">
-            {resetBusy ? 'Wiping Data…' : 'Wipe All Farm Data'}
-          </button>
-        </div>
-      </div>
     </div>
   );
 }

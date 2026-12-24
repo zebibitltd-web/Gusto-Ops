@@ -1,5 +1,6 @@
+import { onboardingLoss } from '@/lib/automation/survivors';
 import { prisma } from '@/lib/prisma';
-import { daysBetween } from '@/lib/utils/date';
+import { daysBetween, todayFarm } from '@/lib/utils/date';
 import { fcrTargetFor } from '@/lib/automation/feed-settings';
 import { getFeedSettings } from './feed-settings.service';
 import { getBatchPerformance } from './performance.service';
@@ -39,7 +40,7 @@ export async function getChartData(batchId: string): Promise<ChartData> {
   });
   if (!batch) return EMPTY;
 
-  const currentDay = Math.max(1, daysBetween(batch.stockingDate, new Date()) + 1);
+  const currentDay = Math.max(1, daysBetween(batch.stockingDate, todayFarm()) + 1);
   const farmId = (await prisma.pond.findUnique({ where: { id: batch.pondId }, select: { site: { select: { farmId: true } } } }))!.site.farmId;
   const settings = await getFeedSettings(farmId);
   const fcrTarget = fcrTargetFor(batch.stage, settings);
@@ -100,7 +101,7 @@ export async function getChartData(batchId: string): Promise<ChartData> {
       deathsMap.set(key, (deathsMap.get(key) ?? 0) + log.deaths);
     }
   }
-  let cumulative = batch.onboarding?.priorDeaths ?? 0;
+  let cumulative = onboardingLoss(batch.fingerlingsStocked, batch.onboarding);
   const mortality: MortalityPoint[] = [];
   for (const [date, daily] of Array.from(deathsMap.entries()).sort(([a], [b]) => a.localeCompare(b))) {
     cumulative += daily;

@@ -14,3 +14,14 @@ describe('isRetryable', () => {
     for (const s of [400, 404, 409, 422]) expect(isRetryable(s)).toBe(false);
   });
 });
+
+import { confirmPatchFor } from './retry-policy';
+describe('confirmPatchFor', () => {
+  it('confirms a duplicate', () => { expect(confirmPatchFor('DUPLICATE')).toEqual({ confirmDuplicate: true }); });
+  it('confirms a weight check on growth and transfers', () => { expect(confirmPatchFor('WEIGHT_CHECK')).toEqual({ confirm: true, confirmWeight: true }); });
+  it('needs a reason to oversell', () => {
+    expect(confirmPatchFor('OVERSELL')).toBeNull();
+    expect(confirmPatchFor('OVERSELL', 'harvest not yet entered')).toMatchObject({ oversellReason: 'harvest not yet entered' });
+  });
+  it('does not confirm unknown codes', () => { expect(confirmPatchFor('FORBIDDEN')).toBeNull(); });
+});

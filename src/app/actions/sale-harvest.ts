@@ -4,7 +4,8 @@ import { getSessionScope } from '@/lib/sites';
 import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
 import { getBatchBaseline } from '@/lib/automation/baseline';
-import { checkHarvestCount } from '@/lib/finance/sale-guards';
+import { checkHarvestCount, harvestWeightCheck } from '@/lib/finance/sale-guards';
+import { getBatchFeedState } from '@/server/services/batch-state.service';
 import { ok, err, type ActionResult } from '@/lib/types/action-result';
 import { revalidatePath } from 'next/cache';
 
@@ -18,7 +19,7 @@ export async function createHarvestFromSale(input: unknown): Promise<ActionResul
   if (scope.role === 'FARM_HAND') return err('forbidden', 'Manager or Owner only');
   const p = z.object({
     saleId: z.string(), fishCount: z.number().int().positive().max(10_000_000),
-    harvestMortalityCount: z.number().int().nonnegative().optional(), confirmCount: z.boolean().optional(),
+    harvestMortalityCount: z.number().int().nonnegative().optional(), confirmCount: z.boolean().optional(), confirmWeight: z.boolean().optional(),
   }).safeParse(input);
   if (!p.success) return err('validation', p.error.issues[0].message);
 
@@ -35,6 +36,13 @@ export async function createHarvestFromSale(input: unknown): Promise<ActionResul
       const c = checkHarvestCount(baseline.survivors, p.data.fishCount, p.data.harvestMortalityCount ?? 0);
       if (!c.ok) return err('overcount', c.message ?? 'Fish count is higher than the fish remaining.');
     }
+  }
+
+  if (!p.data.confirmWeight) {
+    const kgNow = sale.lines.reduce((a, l) => a + l.weightKg, 0);
+    const st = await getBatchFeedState(sale.batch.id).catch(() => null);
+    const w = harvestWeightCheck((kgNow * 1000) / p.data.fishCount, st?.weight.weightG ?? null, 'PARTIAL');
+    if (!w.ok) return err('weight_check', w.message ?? 'Check the fish count and weight.');
   }
 
   try {

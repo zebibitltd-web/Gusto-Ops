@@ -1,9 +1,10 @@
 import { prisma } from '@/lib/prisma';
-import { daysBetween } from '@/lib/utils/date';
+import { daysBetween, todayFarm } from '@/lib/utils/date';
 import { fcrTargetFor } from '@/lib/automation/feed-settings';
 import { getFeedSettings } from './feed-settings.service';
 import { getBatchPerformance } from './performance.service';
-import { computeSurvivors } from '@/lib/automation/survivors';
+import { getBatchBaseline } from '@/lib/automation/baseline';
+import { computeSurvivors, onboardingLoss } from '@/lib/automation/survivors';
 import { getBatchCost } from './cost.service';
 import { holdState, REASON_LABEL, type FeedReason } from '@/lib/automation/feed-plan';
 
@@ -97,7 +98,7 @@ export async function getProjection(batchId: string, targetWeightOverrideG?: num
   const targetWeightG = targetWeightOverrideG ?? batch.targetWeightG
     ?? (batch.stage === 'NURSERY' ? settings.targetWeightNurseryG : settings.targetWeightGrowoutG);
 
-  const currentDay = Math.max(1, daysBetween(batch.stockingDate, new Date()) + 1);
+  const currentDay = Math.max(1, daysBetween(batch.stockingDate, todayFarm()) + 1);
 
   const points: CheckPoint[] = [];
   if (batch.onboarding) points.push({ day: batch.onboarding.actualDayNumber, weight: batch.onboarding.actualMeanWeightG });
@@ -109,12 +110,13 @@ export async function getProjection(batchId: string, targetWeightOverrideG?: num
   const currentWeightG = latest?.weight ?? batch.avgStartWeightG;
   const daysSinceLastCheck = latest ? currentDay - latest.day : currentDay;
 
-  const priorDeaths = batch.onboarding?.priorDeaths ?? 0;
+  const priorDeaths = onboardingLoss(batch.fingerlingsStocked, batch.onboarding);
   const dailyDeaths = batch.logs.reduce((a, l) => a + l.deaths, 0);
   const harvestDeaths = batch.harvests.reduce((a, h) => a + h.harvestMortalityCount, 0);
   const harvestedFish = batch.harvests.reduce((a, h) => a + h.fishCount, 0);
-  // Includes fish transferred out and fish already harvested (previously ignored).
-  const currentSurvivors = computeSurvivors({
+  // One headcount everywhere: the same baseline the feed plan, alerts and transfers use.
+  const baseline = await getBatchBaseline(batchId);
+  const currentSurvivors = baseline?.survivors ?? computeSurvivors({
     stocked: batch.fingerlingsStocked, transferredOut: batch.fishTransferredOut,
     deathsRecorded: priorDeaths + dailyDeaths, harvestedFish, harvestMortality: harvestDeaths,
   });

@@ -8,6 +8,10 @@ export interface OutboxEntry {
   createdAt: number;
   attempts: number;
   lastError?: string;
+  /** The server's business code for the last rejection (DUPLICATE, WEIGHT_CHECK ...), so /sync can offer a confirm-and-resend. */
+  lastCode?: string;
+  /** Who queued it. A phone shared between people never sends or shows another person's records. */
+  userId?: string;
   /** True when the server rejected the entry for good (e.g. validation). Kept for a human to review, never auto-deleted. */
   dead?: boolean;
   photoBlobId?: string;

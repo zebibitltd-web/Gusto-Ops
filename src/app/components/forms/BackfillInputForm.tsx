@@ -21,6 +21,7 @@ export function BackfillInputForm({ batchId, vendors, onSaved }: {
   });
   const [photo, setPhoto] = useState<{ blob: Blob; preview: string } | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const isFeed = form.itemType === 'FEED';
   const todayIso = todayLagos();
@@ -33,6 +34,8 @@ export function BackfillInputForm({ batchId, vendors, onSaved }: {
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (busy) return;
+    setBusy(true);
     const res = await submit(
       {
         vendorId: form.vendorId, itemType: form.itemType, itemName: form.itemName,
@@ -46,6 +49,7 @@ export function BackfillInputForm({ batchId, vendors, onSaved }: {
       },
       photo ? { blob: photo.blob, fieldName: 'photoUrl' } : undefined,
     );
+    setBusy(false);
     if (photo && !res.queued) { URL.revokeObjectURL(photo.preview); setPhoto(null); }
     setMsg(res.queued ? `Queued (${pending + 1})` : res.error ? `Error: ${res.error}` : 'Historical input recorded');
     if (res.queued === false && !res.error) onSaved?.();
@@ -100,7 +104,7 @@ export function BackfillInputForm({ batchId, vendors, onSaved }: {
           </div>
         ) : <input type="file" accept="image/*" capture="environment" onChange={onPhoto} className="text-sm" />}
       </div>
-      <button className="btn-sm">Add historical input</button>
+      <button className="btn-sm" disabled={busy}>{busy ? 'Saving…' : 'Add historical input'}</button>
       {msg && <p className="text-sm text-teal-800">{msg}</p>}
     </form>
   );

@@ -84,3 +84,57 @@ export function checkHarvestCount(survivors: number, fishCount: number, harvestM
       'Check the count, or record missing mortalities first.',
   };
 }
+
+/**
+ * A purchase receipt is a probable duplicate when the same vendor, item, quantity, unit price and delivery day were
+ * recorded in the last 15 minutes (a double tap on a slow connection), or the same vendor receipt number is reused.
+ */
+export function isLikelyDuplicateInput(
+  incoming: { vendorId: string; itemName: string; quantity: number; unitPrice: number; deliveryDate: Date; receiptNo?: string | null },
+  existing: { vendorId: string; itemName: string; quantity: number; unitPrice: number; deliveryDate: Date; receiptNo?: string | null; recordedAt: Date },
+  now: Date = new Date(),
+): boolean {
+  if (existing.vendorId !== incoming.vendorId) return false;
+  const no = (incoming.receiptNo ?? '').trim().toLowerCase();
+  if (no && no === (existing.receiptNo ?? '').trim().toLowerCase()) return true;
+  return existing.itemName.trim().toLowerCase() === incoming.itemName.trim().toLowerCase()
+    && Math.abs(existing.quantity - incoming.quantity) < 1e-9
+    && Math.abs(existing.unitPrice - incoming.unitPrice) < 0.005
+    && sameDay(existing.deliveryDate, incoming.deliveryDate)
+    && now.getTime() - existing.recordedAt.getTime() <= 15 * 60_000;
+}
+
+/** An invoice is overdue only once its whole due day has passed (due 24 Dec: overdue from 25 Dec). */
+export function isInvoiceOverdue(dueDate: Date, today: Date): boolean {
+  const day = (d: Date) => Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  return day(dueDate) < day(today);
+}
+
+/**
+ * What a buyer owes plus invoices still waiting for approval (they become debt the moment they are approved).
+ * `limit` 0 means no limit has been set.
+ */
+export function creditCheck(limit: number, openBalance: number, pendingApprovalTotal: number, newSale: number):
+  { ok: boolean; exposure: number; unlimited: boolean } {
+  const exposure = Math.max(openBalance, 0) + Math.max(pendingApprovalTotal, 0) + newSale;
+  if (!(limit > 0)) return { ok: true, exposure, unlimited: true };
+  return { ok: exposure <= limit + 0.005, exposure, unlimited: false };
+}
+
+/**
+ * The average weight of harvested fish against the batch's latest mean weight. A final harvest takes everything, so its
+ * average should be close to the mean; a partial harvest picks the larger fish, so it may be well above it.
+ */
+export function harvestWeightCheck(avgG: number, meanG: number | null, type: 'PARTIAL' | 'FINAL' = 'PARTIAL'):
+  { ok: boolean; message: string | null } {
+  if (!meanG || meanG <= 0 || !(avgG > 0)) return { ok: true, message: null };
+  const [lo, hi] = type === 'FINAL' ? [0.6, 1.6] : [0.5, 2.5];
+  const ratio = avgG / meanG;
+  if (ratio >= lo && ratio <= hi) return { ok: true, message: null };
+  const g = (n: number) => `${Math.round(n).toLocaleString('en-US')} g`;
+  return {
+    ok: false,
+    message: `These fish average ${g(avgG)} each, but the latest weigh-in puts the batch at about ${g(meanG)}. ` +
+      'Check the fish count and the weight, or record a new weigh-in first.',
+  };
+}

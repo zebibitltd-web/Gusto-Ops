@@ -3,8 +3,9 @@ import { audit } from '@/lib/audit';
 import crypto from 'crypto';
 import { SaleType } from '@prisma/client';
 import { appError } from '@/lib/api-error';
-import { checkSaleStock, isLikelyDuplicateSale, isLikelyDuplicatePayment, checkHarvestCount } from '@/lib/finance/sale-guards';
+import { checkSaleStock, isLikelyDuplicateSale, isLikelyDuplicatePayment, checkHarvestCount, creditCheck, harvestWeightCheck } from '@/lib/finance/sale-guards';
 import { getBatchBaseline } from '@/lib/automation/baseline';
+import { getBatchFeedState } from './batch-state.service';
 
 export interface SaleInput {
   clientId?: string;
@@ -19,6 +20,8 @@ export interface SaleInput {
   lines: { gradeCode: string; weightKg: number; unitPrice: number }[];
   /** The user confirmed this is a different sale from a similar one already recorded. */
   confirmDuplicate?: boolean;
+  /** The person confirmed the average fish weight of a pond-side sale, although it is far from the latest weigh-in. */
+  confirmWeight?: boolean;
   /** Manager/owner reason for selling more than the recorded harvest (e.g. harvest not yet entered). */
   oversellReason?: string;
   /**
@@ -43,6 +46,12 @@ export async function createSale(input: SaleInput, userId: string, siteIds: stri
     if (input.pondSide) {
       if (input.harvestId) throw Object.assign(new Error('Choose either an existing harvest or a pond-side sale, not both.'), { status: 400 });
       if (batch.status === 'CLOSED' || batch.status === 'ARCHIVED') throw Object.assign(new Error('This batch is closed and no longer accepts new records.'), { status: 409 });
+      if (!input.confirmWeight) {
+        const kg = input.lines.reduce((a, l) => a + l.weightKg, 0);
+        const st = await getBatchFeedState(input.batchId).catch(() => null);
+        const w = harvestWeightCheck((kg * 1000) / Math.max(input.pondSide.fishCount, 1), st?.weight.weightG ?? null, 'PARTIAL');
+        if (!w.ok) throw appError(409, 'WEIGHT_CHECK', w.message ?? 'Check the fish count and weight.');
+      }
       if (!input.confirmDuplicate) {
         const baseline = await getBatchBaseline(input.batchId);
         if (baseline) {
@@ -160,15 +169,19 @@ export async function createSale(input: SaleInput, userId: string, siteIds: stri
         linkedHarvestId = h.id;
       }
 
-      // Credit Check
-      const outstanding = await tx.sale.aggregate({
-        where: { buyerId: buyer.id, status: { in: ['UNPAID', 'PARTIAL', 'OVERDUE'] } },
-        _sum: { totalAmount: true, paidAmount: true }
-      });
-      const currentDebt = (outstanding._sum.totalAmount ?? 0) - (outstanding._sum.paidAmount ?? 0);
-      
-      if (buyer.creditLimit > 0 && (currentDebt + total) > buyer.creditLimit) {
-        throw Object.assign(new Error(`Credit limit exceeded. Limit: ₦${buyer.creditLimit}, Current Debt: ₦${currentDebt}`), { status: 400 });
+      // Credit check (credit sales only: a cash sale adds no debt). Invoices still waiting for approval count as debt,
+      // and the buyer row is locked so two simultaneous sales cannot both slip under the limit.
+      if (input.paymentTermsDays > 0) {
+        await tx.$queryRaw`SELECT id FROM "Buyer" WHERE id = ${buyer.id} FOR UPDATE`;
+        const [outstanding, waiting] = await Promise.all([
+          tx.sale.aggregate({ where: { buyerId: buyer.id, status: { in: ['UNPAID', 'PARTIAL', 'OVERDUE'] } }, _sum: { totalAmount: true, paidAmount: true } }),
+          tx.sale.aggregate({ where: { buyerId: buyer.id, status: 'PENDING_APPROVAL' }, _sum: { totalAmount: true } }),
+        ]);
+        const currentDebt = (outstanding._sum.totalAmount ?? 0) - (outstanding._sum.paidAmount ?? 0);
+        const cc = creditCheck(buyer.creditLimit, currentDebt, waiting._sum.totalAmount ?? 0, total);
+        if (!cc.ok) {
+          throw Object.assign(new Error(`Credit limit exceeded. Limit: ₦${Math.round(buyer.creditLimit).toLocaleString('en-US')}; this sale would bring what ${buyer.name} owes (including invoices awaiting approval) to ₦${Math.round(cc.exposure).toLocaleString('en-US')}.`), { status: 400 });
+        }
       }
 
       // Create Sale

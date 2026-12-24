@@ -5,7 +5,7 @@ import { DatePicker } from '@/app/components/ui/DatePicker';
 import { todayLagos } from '@/lib/utils/date-input';
 
 interface Line { gradeCode: string; weightKg: number; unitPrice: number; }
-interface Buyer { id: string; name: string; }
+interface Buyer { id: string; name: string; creditLimit?: number; }
 interface BatchOpt { id: string; label: string; }
 interface SiteOpt { id: string; name: string; }
 
@@ -26,11 +26,12 @@ export function SaleForm({ batches, buyers, sites, canOverride = false }: { batc
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Set when the server asks for confirmation (possible duplicate) or a manager override (selling beyond the harvest).
-  const [needs, setNeeds] = useState<{ code: 'DUPLICATE' | 'OVERSELL' | 'OVERCOUNT'; message: string } | null>(null);
+  const [needs, setNeeds] = useState<{ code: 'DUPLICATE' | 'OVERSELL' | 'OVERCOUNT' | 'WEIGHT_CHECK'; message: string } | null>(null);
   // Pond-side sale: fish sold straight from the pond, recorded together with a partial harvest of the same weight.
   const [pondSide, setPondSide] = useState(false);
   const [fishCount, setFishCount] = useState('');
   const [reason, setReason] = useState('');
+  const [okWeight, setOkWeight] = useState(false);
 
   const updateLine = (i: number, patch: Partial<Line>) => setLines(ls => ls.map((l, j) => j === i ? { ...l, ...patch } : l));
   const total = lines.reduce((a, l) => a + l.weightKg * l.unitPrice, 0);
@@ -38,9 +39,12 @@ export function SaleForm({ batches, buyers, sites, canOverride = false }: { batc
   const isOwnFarm = form.saleType === 'OWN_FARM';
   const isBrokered = form.saleType === 'BROKERED';
 
-  async function onSubmit(e: React.FormEvent, confirm?: { duplicate?: boolean; oversell?: boolean }) {
+  async function onSubmit(e: React.FormEvent, confirm?: { duplicate?: boolean; oversell?: boolean; weight?: boolean }) {
     e.preventDefault();
+    if (busy) return;
     setBusy(true); setMsg(null);
+    const weightOk = okWeight || !!confirm?.weight;
+    if (weightOk) setOkWeight(true);
 
     // Validation
     if (isOwnFarm && pondSide && !(Number(fishCount) > 0)) {
@@ -61,15 +65,17 @@ export function SaleForm({ batches, buyers, sites, canOverride = false }: { batc
       brokerageFee: isBrokered ? Number(form.brokerageFee) : undefined,
       lines: lines.filter(l => l.weightKg > 0),
       confirmDuplicate: confirm?.duplicate ? true : undefined,
+      confirmWeight: weightOk ? true : undefined,
       pondSide: isOwnFarm && pondSide ? { fishCount: Math.floor(Number(fishCount)) } : undefined,
       oversellReason: confirm?.oversell ? reason.trim() : undefined,
     });
     setBusy(false);
-    if (res.code === 'DUPLICATE' || res.code === 'OVERSELL' || res.code === 'OVERCOUNT') {
+    if (res.code === 'DUPLICATE' || res.code === 'OVERSELL' || res.code === 'OVERCOUNT' || res.code === 'WEIGHT_CHECK') {
       setNeeds({ code: res.code, message: res.error ?? '' });
       return;
     }
     setNeeds(null);
+    if (!res.error) setOkWeight(false);
     setMsg(res.queued ? `Queued offline (${pending + 1})` : res.error ? `Error: ${res.error}` : `Sale ${res.data?.invoiceNo} created`);
   }
 
@@ -117,6 +123,9 @@ export function SaleForm({ batches, buyers, sites, canOverride = false }: { batc
         </div>
 
         <div><label className="label">Date</label><DatePicker value={form.date} className="input" required onChange={(v) => setForm({ ...form, date: v })} /></div>
+        {form.paymentTermsDays > 0 && (buyers.find(b => b.id === form.buyerId)?.creditLimit ?? 0) <= 0 && (
+          <p className="sm:col-span-2 text-xs text-amber-700">This buyer has no credit limit set, so credit sales to them are not capped. Set one on the Buyers page.</p>
+        )}
         <div><label className="label">Terms (days, 0 = cash)</label><input type="number" min={0} value={form.paymentTermsDays} onChange={e => setForm({ ...form, paymentTermsDays: Number(e.target.value) })} className="input" /></div>
         
         {/* BROKERAGE FEE FIELD */}
@@ -187,6 +196,11 @@ export function SaleForm({ batches, buyers, sites, canOverride = false }: { batc
           {needs.code === 'OVERCOUNT' && (
             <button type="button" className="btn-secondary w-full" disabled={busy} onClick={e => onSubmit(e as any, { duplicate: true })}>
               The fish count is right. Record anyway
+            </button>
+          )}
+          {needs.code === 'WEIGHT_CHECK' && (
+            <button type="button" className="btn-secondary w-full" disabled={busy} onClick={e => onSubmit(e as any, { weight: true })}>
+              The count and weight are right. Record anyway
             </button>
           )}
           {needs.code === 'DUPLICATE' && (

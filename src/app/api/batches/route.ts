@@ -12,7 +12,8 @@ const schema = z.object({
   avgStartWeightG: z.number().positive(),
   feedProductId: z.string(),
   parentBatchId: z.string().optional(),
-  forceOverrideResting: z.boolean().optional(), // ADDED: Allows override
+  forceOverrideResting: z.boolean().optional(),
+  restingOverrideReason: z.string().trim().max(300).optional(),
   stage: z.enum(['NURSERY', 'GROW_OUT']).optional(),
   targetWeightG: z.number().positive().max(5000).optional(),
   targetCycleDays: z.number().int().min(7).max(400).optional(),

@@ -1,7 +1,7 @@
 import { getSessionScope } from '@/lib/sites';
 import { prisma } from '@/lib/prisma';
 import { redirect } from 'next/navigation';
-import { daysBetween } from '@/lib/utils/date';
+import { daysBetween, todayFarm } from '@/lib/utils/date';
 import { InputReceiptForm } from '@/app/components/forms/InputReceiptForm';
 import Link from 'next/link';
 import { ReceiptsTable } from './ReceiptsTable';
@@ -9,20 +9,28 @@ import { todayLagos } from '@/lib/utils/date-input';
 
 export const dynamic = 'force-dynamic';
 
-export default async function InputsPage() {
+const PAGE_SIZE = 50;
+
+export default async function InputsPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   const scope = await getSessionScope();
   if (!scope) redirect('/login');
   if (scope.role === 'FARM_HAND') redirect('/dashboard');
+  const sp = await searchParams;
+  const receiptWhere = { siteId: { in: scope.siteIds } };
+  const receiptCount = await prisma.inputReceipt.count({ where: receiptWhere });
+  const pages = Math.max(1, Math.ceil(receiptCount / PAGE_SIZE));
+  const page = Math.min(pages, Math.max(1, Math.floor(Number(sp.page)) || 1));
 
   const [vendors, batches, feedProducts, receipts] = await Promise.all([
     prisma.vendor.findMany({ where: { farmId: scope.farmId, active: true }, orderBy: { name: 'asc' } }),
     prisma.batch.findMany({ where: { pond: { siteId: { in: scope.siteIds } }, status: { in: ['ACTIVE', 'HARVESTING'] } }, include: { pond: true }, orderBy: { createdAt: 'desc' } }),
     prisma.feedProduct.findMany({ where: { farmId: scope.farmId }, orderBy: { name: 'asc' } }),
     prisma.inputReceipt.findMany({ 
-      where: { siteId: { in: scope.siteIds } }, 
-      include: { vendor: true, batch: { include: { pond: true } } }, 
-      orderBy: { deliveryDate: 'desc' }, 
-      take: 100 
+      where: receiptWhere,
+      include: { vendor: true, batch: { include: { pond: true } } },
+      orderBy: [{ deliveryDate: 'desc' }, { id: 'desc' }],
+      skip: (page - 1) * PAGE_SIZE,
+      take: PAGE_SIZE,
     }),
   ]);
 
@@ -41,13 +49,13 @@ export default async function InputsPage() {
         <InputReceiptForm
           siteId={scope.siteId || scope.siteIds[0] || ''}
           vendors={vendors.map(v => ({ id: v.id, name: v.name, type: v.type }))}
-          batches={batches.map(b => ({ id: b.id, label: `${b.pond.code} · Day ${daysBetween(b.stockingDate, new Date()) + 1}` }))}
+          batches={batches.map(b => ({ id: b.id, label: `${b.pond.code} · Day ${daysBetween(b.stockingDate, todayFarm()) + 1}` }))}
           feedProducts={feedProducts.map(f => ({ id: f.id, name: f.name, brand: f.brand, proteinPct: f.proteinPct, pelletSizeMm: f.pelletSizeMm ?? 0, kgPerBag: f.kgPerBag, costPerKg: f.costPerKg, stockKg: f.stockKg }))}
         />
       </section>
 
       <section className="space-y-4">
-        <h2 className="font-semibold text-slate-900">Recent receipts</h2>
+        <h2 className="font-semibold text-slate-900">Receipts{pages > 1 ? ` · page ${page} of ${pages}` : ''}</h2>
         <ReceiptsTable
           today={todayLagos()}
           receipts={receipts.map(r => ({
@@ -57,6 +65,12 @@ export default async function InputsPage() {
           }))}
         />
       </section>
+      {pages > 1 && (
+        <nav className="flex items-center justify-between" aria-label="Pages">
+          {page > 1 ? <Link href={`/inputs?page=${page - 1}`} className="btn-secondary">← Newer</Link> : <span />}
+          {page < pages ? <Link href={`/inputs?page=${page + 1}`} className="btn-secondary">Older →</Link> : <span />}
+        </nav>
+      )}
     </div>
   );
 }

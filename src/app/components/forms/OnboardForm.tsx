@@ -6,9 +6,12 @@ export function OnboardForm({ batchId, dayNumber }: { batchId: string; dayNumber
   const { submit } = useOnlineMutation<{ batchId: string; dayNumber: number }>(`/api/batches/${batchId}/onboard`);
   const [form, setForm] = useState({ meanWeightG: '', survivors: '', priorFeedKg: '', priorDeaths: '', priorRevenue: '', notes: '' });
   const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (busy) return;
+    setBusy(true);
     const res = await submit({
       meanWeightG: Number(form.meanWeightG) || 0,
       survivors: Number(form.survivors) || 0,
@@ -17,7 +20,8 @@ export function OnboardForm({ batchId, dayNumber }: { batchId: string; dayNumber
       priorRevenue: form.priorRevenue ? Number(form.priorRevenue) : undefined,
       notes: form.notes || undefined,
     });
-    setMsg(res.error ? `Error: ${res.error}` : 'Onboarding recorded — logging unlocked.');
+    setBusy(false);
+    setMsg(res.queued ? 'Queued offline. It will save when you are back online.' : res.error ? `Error: ${res.error}` : 'Onboarding recorded — logging unlocked.');
   }
 
   return (
@@ -31,7 +35,7 @@ export function OnboardForm({ batchId, dayNumber }: { batchId: string; dayNumber
         <div className="col-span-2"><label className="label">Prior revenue (₦, optional)</label><input type="number" value={form.priorRevenue} onChange={e => setForm({ ...form, priorRevenue: e.target.value })} className="input" /></div>
       </div>
       <div><label className="label">Notes</label><textarea value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} className="input" rows={2} maxLength={500} /></div>
-      <button className="btn w-full">Complete onboarding</button>
+      <button className="btn w-full" disabled={busy}>{busy ? 'Saving…' : 'Complete onboarding'}</button>
       {msg && <p className="text-sm text-teal-800">{msg}</p>}
     </form>
   );
