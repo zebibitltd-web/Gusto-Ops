@@ -26,7 +26,10 @@ export function SaleForm({ batches, buyers, sites, canOverride = false }: { batc
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Set when the server asks for confirmation (possible duplicate) or a manager override (selling beyond the harvest).
-  const [needs, setNeeds] = useState<{ code: 'DUPLICATE' | 'OVERSELL'; message: string } | null>(null);
+  const [needs, setNeeds] = useState<{ code: 'DUPLICATE' | 'OVERSELL' | 'OVERCOUNT'; message: string } | null>(null);
+  // Pond-side sale: fish sold straight from the pond, recorded together with a partial harvest of the same weight.
+  const [pondSide, setPondSide] = useState(false);
+  const [fishCount, setFishCount] = useState('');
   const [reason, setReason] = useState('');
 
   const updateLine = (i: number, patch: Partial<Line>) => setLines(ls => ls.map((l, j) => j === i ? { ...l, ...patch } : l));
@@ -40,6 +43,11 @@ export function SaleForm({ batches, buyers, sites, canOverride = false }: { batc
     setBusy(true); setMsg(null);
 
     // Validation
+    if (isOwnFarm && pondSide && !(Number(fishCount) > 0)) {
+      setMsg('Enter how many fish were sold from the pond.');
+      setBusy(false);
+      return;
+    }
     if (isOwnFarm && !form.batchId) {
       setMsg('Please select a batch for Own Farm sales.');
       setBusy(false);
@@ -53,10 +61,11 @@ export function SaleForm({ batches, buyers, sites, canOverride = false }: { batc
       brokerageFee: isBrokered ? Number(form.brokerageFee) : undefined,
       lines: lines.filter(l => l.weightKg > 0),
       confirmDuplicate: confirm?.duplicate ? true : undefined,
+      pondSide: isOwnFarm && pondSide ? { fishCount: Math.floor(Number(fishCount)) } : undefined,
       oversellReason: confirm?.oversell ? reason.trim() : undefined,
     });
     setBusy(false);
-    if (res.code === 'DUPLICATE' || res.code === 'OVERSELL') {
+    if (res.code === 'DUPLICATE' || res.code === 'OVERSELL' || res.code === 'OVERCOUNT') {
       setNeeds({ code: res.code, message: res.error ?? '' });
       return;
     }
@@ -153,9 +162,33 @@ export function SaleForm({ batches, buyers, sites, canOverride = false }: { batc
         </div>
       </div>
 
+      {isOwnFarm && canOverride && (
+        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2">
+          <label className="flex items-start gap-2 text-sm text-slate-800 cursor-pointer">
+            <input type="checkbox" checked={pondSide} onChange={e => setPondSide(e.target.checked)} className="mt-1" />
+            <span><strong>Sold straight from the pond</strong> (partial harvest). Records a partial harvest for exactly the weight below, together with this sale. Use it when the fish were sold before a harvest was entered.</span>
+          </label>
+          {pondSide && (
+            <div className="grid grid-cols-2 gap-3">
+              <div><label className="label">Fish sold (count)</label><input type="number" min={1} value={fishCount} onChange={e => setFishCount(e.target.value)} className="input" placeholder="e.g. 250" required /></div>
+              <div className="text-xs text-slate-600 self-end pb-2">
+                {Number(fishCount) > 0 && lines.reduce((a, l) => a + l.weightKg, 0) > 0
+                  ? `Average ${Math.round((lines.reduce((a, l) => a + l.weightKg, 0) * 1000) / Number(fishCount))} g per fish`
+                  : 'Average weight shows here'}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {needs && (
         <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-3" role="alert">
           <p className="text-sm text-amber-900">{needs.message}</p>
+          {needs.code === 'OVERCOUNT' && (
+            <button type="button" className="btn-secondary w-full" disabled={busy} onClick={e => onSubmit(e as any, { duplicate: true })}>
+              The fish count is right. Record anyway
+            </button>
+          )}
           {needs.code === 'DUPLICATE' && (
             <button type="button" className="btn-secondary w-full" disabled={busy} onClick={e => onSubmit(e as any, { duplicate: true })}>
               Yes, this is a different sale. Record it
@@ -163,6 +196,7 @@ export function SaleForm({ batches, buyers, sites, canOverride = false }: { batc
           )}
           {needs.code === 'OVERSELL' && (canOverride ? (
             <div className="space-y-2">
+              <p className="text-xs text-amber-800">Tip: tick “Sold straight from the pond” above to record the harvest and this sale together instead of overriding.</p>
               <label className="label">Reason for selling more than the recorded harvest</label>
               <input value={reason} onChange={e => setReason(e.target.value)} className="input" placeholder="e.g. pond-side sale, harvest not yet entered" />
               <button type="button" className="btn-secondary w-full" disabled={busy || reason.trim().length < 5} onClick={e => onSubmit(e as any, { oversell: true, duplicate: true })}>
@@ -170,7 +204,7 @@ export function SaleForm({ batches, buyers, sites, canOverride = false }: { batc
               </button>
             </div>
           ) : (
-            <p className="text-xs text-amber-800">Ask a manager or the owner to record the harvest first, or to record this sale with a reason.</p>
+            <p className="text-xs text-amber-800">Ask a manager or the owner to record the harvest first, or to record this as a pond-side sale.</p>
           ))}
         </div>
       )}

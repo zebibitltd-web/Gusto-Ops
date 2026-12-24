@@ -17,6 +17,7 @@ const schema = z.object({
   paymentTermsDays: z.number().int().min(0).max(365),
   confirmDuplicate: z.boolean().optional(),
   oversellReason: z.string().max(300).optional(),
+  pondSide: z.object({ fishCount: z.number().int().positive(), harvestMortalityCount: z.number().int().nonnegative().optional() }).optional(),
   lines: z.array(z.object({
     gradeCode: z.string(),
     weightKg: z.number().positive(),

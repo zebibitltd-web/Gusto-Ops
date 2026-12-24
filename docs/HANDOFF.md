@@ -85,3 +85,12 @@ Stage C2: per-site kWh meter log (Manager/Owner only, audited, void+re-enter cor
 - Rules are pure functions in `src/lib/finance/sale-guards.ts` (tested). Server returns HTTP 409 with `code` (DUPLICATE / OVERSELL / OVERCOUNT); the forms show the message and a confirm button. Forms now show the server's real message instead of "HTTP 400".
 - Offline-queued records that hit a guard on sync are rejected (409) and must be re-entered online and confirmed.
 - Task approval logic is unchanged (managers/owners auto-complete their own tasks).
+
+## Release 10: partial-harvest (pond-side) sales + Phase 4b analytics
+- Pond-side sales: when fish are sold straight from the pond (e.g. POND 003) the manager ticks "Sold straight from the pond (partial harvest)" on the sale form and enters the fish count. The sale creates a PARTIAL HarvestEvent (method `pond-side`, kg from the sale lines), the batch moves ACTIVE -> HARVESTING, and the oversell check is skipped because the sale itself is the harvest. Farm hands cannot use it; own-farm sales only; not combinable with a chosen harvest. Fish count goes through the same over-count guard.
+- Fix path for old sales: the sale detail page shows "No harvest linked to this sale" with a fish-count form (`src/app/actions/sale-harvest.ts`, `createHarvestFromSale`) that creates the harvest from the sale lines on the sale date and links it.
+- Analytics (`/analytics`): period picker (This Month / Last Month / Year to date / All time / Custom), default Year to date from 1 January. Revenue is by sale date; cash collected is by payment date and shown separately; "Owed by Buyers" is today's balance, not period-bound. Cost pie + revenue-vs-costs bars (weekly buckets when the span is <= 62 days, otherwise calendar months).
+- Cost engine is period-aware (`costsInWindow` in `cost.service.ts`): receipts by delivery date, logs by log date, FIFO layers by consumption date, bills spread by day within the month (`billShare`), pond expenses by date, harvest costs by harvest date. Without a window it behaves exactly as before (lifetime). Tests prove buckets add up to the whole window.
+- Non-batch costs in the period: approved farm expenses not attributed to a pond, unallocated shared expenses, feed write-offs, and non-feed supplies with no batch.
+- Cost per kg = lifetime cost of batches harvested in the period / their lifetime kg. FCR and survival average the batches closed in the period.
+- Site filter now keeps the other query parameters.

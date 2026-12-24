@@ -1,0 +1,68 @@
+'use server';
+import { z } from 'zod';
+import { getSessionScope } from '@/lib/sites';
+import { prisma } from '@/lib/prisma';
+import { audit } from '@/lib/audit';
+import { getBatchBaseline } from '@/lib/automation/baseline';
+import { checkHarvestCount } from '@/lib/finance/sale-guards';
+import { ok, err, type ActionResult } from '@/lib/types/action-result';
+import { revalidatePath } from 'next/cache';
+
+/**
+ * For an own-farm sale that was recorded without a harvest (sold straight from the pond):
+ * create the matching PARTIAL harvest from the sale's own lines and link the two, so harvested and sold weights agree.
+ */
+export async function createHarvestFromSale(input: unknown): Promise<ActionResult<{ harvestId: string }>> {
+  const scope = await getSessionScope();
+  if (!scope) return err('unauthorized', 'Sign in');
+  if (scope.role === 'FARM_HAND') return err('forbidden', 'Manager or Owner only');
+  const p = z.object({
+    saleId: z.string(), fishCount: z.number().int().positive().max(10_000_000),
+    harvestMortalityCount: z.number().int().nonnegative().optional(), confirmCount: z.boolean().optional(),
+  }).safeParse(input);
+  if (!p.success) return err('validation', p.error.issues[0].message);
+
+  const sale = await prisma.sale.findUnique({ where: { id: p.data.saleId }, include: { lines: true, batch: { include: { pond: true } } } });
+  if (!sale || !sale.batch || !scope.siteIds.includes(sale.batch.pond.siteId)) return err('not_found', 'Sale not found');
+  if (sale.saleType !== 'OWN_FARM') return err('validation', 'Only own-farm sales can be linked to a harvest');
+  if (sale.harvestId) return err('conflict', 'This sale is already linked to a harvest');
+  if (sale.status === 'REJECTED') return err('validation', 'This sale was rejected');
+  if (sale.batch.status === 'CLOSED' || sale.batch.status === 'ARCHIVED') return err('conflict', 'This batch is closed');
+
+  if (!p.data.confirmCount) {
+    const baseline = await getBatchBaseline(sale.batch.id);
+    if (baseline) {
+      const c = checkHarvestCount(baseline.survivors, p.data.fishCount, p.data.harvestMortalityCount ?? 0);
+      if (!c.ok) return err('overcount', c.message ?? 'Fish count is higher than the fish remaining.');
+    }
+  }
+
+  try {
+    const kg = sale.lines.reduce((a, l) => a + l.weightKg, 0);
+    const harvest = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Sale" WHERE id = ${sale.id} FOR UPDATE`;
+      const fresh = await tx.sale.findUnique({ where: { id: sale.id }, select: { harvestId: true } });
+      if (fresh?.harvestId) throw Object.assign(new Error('already linked'), { status: 409 });
+      const h = await tx.harvestEvent.create({
+        data: {
+          batchId: sale.batch!.id, date: sale.date, type: 'PARTIAL', method: 'pond-side',
+          fishCount: p.data.fishCount, liveWeightKg: kg, avgWeightG: (kg * 1000) / p.data.fishCount,
+          harvestMortalityCount: p.data.harvestMortalityCount ?? 0,
+          notes: `Recorded from sale ${sale.invoiceNo}`, enteredById: scope.userId,
+          lines: { create: sale.lines.map((l, i) => ({ gradeCode: l.gradeCode, count: i === 0 ? p.data.fishCount : 0, weightKg: l.weightKg, unitPrice: l.unitPrice, lineTotal: l.lineTotal })) },
+        },
+      });
+      await tx.sale.update({ where: { id: sale.id }, data: { harvestId: h.id } });
+      await tx.batch.updateMany({ where: { id: sale.batch!.id, status: 'ACTIVE' }, data: { status: 'HARVESTING' } });
+      await audit('HarvestEvent', h.id, 'create_from_sale', scope.userId, null, { saleId: sale.id, fishCount: p.data.fishCount, kg }, undefined, tx);
+      return h;
+    });
+    revalidatePath(`/sales/${sale.id}`);
+    revalidatePath(`/batches/${sale.batch.id}`);
+    revalidatePath('/analytics');
+    return ok({ harvestId: harvest.id });
+  } catch (e) {
+    const st = (e as { status?: number }).status;
+    return err(st === 409 ? 'conflict' : 'db_error', st === 409 ? 'This sale is already linked to a harvest' : 'Internal error');
+  }
+}

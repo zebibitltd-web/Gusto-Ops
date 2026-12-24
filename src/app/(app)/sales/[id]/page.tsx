@@ -5,6 +5,7 @@ import { PaymentForm } from '@/app/components/forms/PaymentForm';
 import { getActiveNotices } from '@/lib/notices';
 import { SaleApprovalActions } from './SaleApprovalActions';
 import { InvoiceButton } from './InvoiceButton';
+import { LinkHarvestForm } from './LinkHarvestForm';
 import { BackButton } from '@/app/components/ui/BackButton';
 import { TraceabilityTimeline } from '@/app/components/TraceabilityTimeline';
 
@@ -58,6 +59,10 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
       </div>
 
       {s.status === 'PENDING_APPROVAL' && scope.role !== 'FARM_HAND' && <SaleApprovalActions saleId={s.id} />}
+
+      {s.saleType === 'OWN_FARM' && !s.harvestId && s.status !== 'REJECTED' && scope.role !== 'FARM_HAND' && (
+        <LinkHarvestForm saleId={s.id} totalKg={s.lines.reduce((a, l) => a + l.weightKg, 0)} />
+      )}
 
       {s.status === 'REJECTED' && (
         <div className="rounded-lg bg-rose-50 border border-rose-200 p-4 text-sm text-rose-800">

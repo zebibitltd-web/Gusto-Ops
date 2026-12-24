@@ -3,7 +3,8 @@ import { audit } from '@/lib/audit';
 import crypto from 'crypto';
 import { SaleType } from '@prisma/client';
 import { appError } from '@/lib/api-error';
-import { checkSaleStock, isLikelyDuplicateSale, isLikelyDuplicatePayment } from '@/lib/finance/sale-guards';
+import { checkSaleStock, isLikelyDuplicateSale, isLikelyDuplicatePayment, checkHarvestCount } from '@/lib/finance/sale-guards';
+import { getBatchBaseline } from '@/lib/automation/baseline';
 
 export interface SaleInput {
   clientId?: string;
@@ -20,16 +21,36 @@ export interface SaleInput {
   confirmDuplicate?: boolean;
   /** Manager/owner reason for selling more than the recorded harvest (e.g. harvest not yet entered). */
   oversellReason?: string;
+  /**
+   * Pond-side sale: the fish are sold straight from the pond, so a PARTIAL harvest for exactly this weight is
+   * recorded together with the sale (managers and owners only). Removes the need to enter the harvest first.
+   */
+  pondSide?: { fishCount: number; harvestMortalityCount?: number };
 }
 
 export async function createSale(input: SaleInput, userId: string, siteIds: string[], userRole: string) {
   // 1. Validate Batch for Own Farm sales
+  if (input.pondSide && input.saleType !== 'OWN_FARM') throw Object.assign(new Error('Pond-side harvest sales are for own-farm sales only'), { status: 400 });
+  if (input.pondSide && userRole === 'FARM_HAND') throw Object.assign(new Error('Ask a manager or the owner to record a pond-side sale.'), { status: 403 });
+
   if (input.saleType === 'OWN_FARM') {
     if (!input.batchId) throw Object.assign(new Error('Batch is required for own farm sales'), { status: 400 });
     
     const batch = await prisma.batch.findUnique({ where: { id: input.batchId }, include: { pond: { include: { site: true } } } });
     if (!batch) throw Object.assign(new Error('Batch not found'), { status: 404 });
     if (!siteIds.includes(batch.pond.siteId)) throw Object.assign(new Error('Forbidden'), { status: 403 });
+
+    if (input.pondSide) {
+      if (input.harvestId) throw Object.assign(new Error('Choose either an existing harvest or a pond-side sale, not both.'), { status: 400 });
+      if (batch.status === 'CLOSED' || batch.status === 'ARCHIVED') throw Object.assign(new Error('This batch is closed and no longer accepts new records.'), { status: 409 });
+      if (!input.confirmDuplicate) {
+        const baseline = await getBatchBaseline(input.batchId);
+        if (baseline) {
+          const c = checkHarvestCount(baseline.survivors, input.pondSide.fishCount, input.pondSide.harvestMortalityCount ?? 0);
+          if (!c.ok) throw appError(409, 'OVERCOUNT', c.message ?? 'Fish count is higher than the fish remaining.');
+        }
+      }
+    }
 
     if (input.harvestId) {
       const harvest = await prisma.harvestEvent.findUnique({ where: { id: input.harvestId }, select: { batchId: true } });
@@ -94,7 +115,7 @@ export async function createSale(input: SaleInput, userId: string, siteIds: stri
       }
 
       // Overselling guard (own-farm sales only): sold weight can never exceed what was harvested.
-      if (input.saleType === 'OWN_FARM') {
+      if (input.saleType === 'OWN_FARM' && !input.pondSide) {
         const newKg = input.lines.reduce((a, l) => a + l.weightKg, 0);
         const live = { not: 'REJECTED' as const };
         const [harvested, sold] = await Promise.all([
@@ -120,6 +141,25 @@ export async function createSale(input: SaleInput, userId: string, siteIds: stri
         }
       }
 
+      // Pond-side sale: record the partial harvest in the same transaction, then link the sale to it.
+      let linkedHarvestId = input.harvestId ?? null;
+      if (input.pondSide && input.batchId) {
+        const kg = input.lines.reduce((a, l) => a + l.weightKg, 0);
+        const h = await tx.harvestEvent.create({
+          data: {
+            batchId: input.batchId, date: new Date(input.date), type: 'PARTIAL', method: 'pond-side',
+            fishCount: input.pondSide.fishCount, liveWeightKg: kg,
+            avgWeightG: (kg * 1000) / Math.max(input.pondSide.fishCount, 1),
+            harvestMortalityCount: input.pondSide.harvestMortalityCount ?? 0,
+            notes: 'Recorded together with a pond-side sale', enteredById: userId,
+            lines: { create: input.lines.map((l, i) => ({ gradeCode: l.gradeCode, count: i === 0 ? input.pondSide!.fishCount : 0, weightKg: l.weightKg, unitPrice: l.unitPrice, lineTotal: l.weightKg * l.unitPrice })) },
+          },
+        });
+        await tx.batch.updateMany({ where: { id: input.batchId, status: 'ACTIVE' }, data: { status: 'HARVESTING' } });
+        await audit('HarvestEvent', h.id, 'create_pond_side', userId, null, h, undefined, tx);
+        linkedHarvestId = h.id;
+      }
+
       // Credit Check
       const outstanding = await tx.sale.aggregate({
         where: { buyerId: buyer.id, status: { in: ['UNPAID', 'PARTIAL', 'OVERDUE'] } },
@@ -139,7 +179,7 @@ export async function createSale(input: SaleInput, userId: string, siteIds: stri
           batchId: input.batchId ?? null, 
           referralSiteId: input.referralSiteId ?? null,
           brokerageFee: input.brokerageFee ?? 0,
-          harvestId: input.harvestId ?? null,
+          harvestId: linkedHarvestId,
           buyerId: input.buyerId, invoiceNo, date: new Date(input.date), dueDate, totalAmount: total,
           paidAmount: initialPaid, paymentTermsDays: input.paymentTermsDays, status: initialStatus,
           lines: { create: input.lines.map(l => ({ ...l, lineTotal: l.weightKg * l.unitPrice })) },
