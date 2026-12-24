@@ -7,6 +7,7 @@ import { SaleApprovalActions } from './SaleApprovalActions';
 import { InvoiceActions, PaymentsTable } from './SaleDocuments';
 import { DEFAULT_SPECIES, type DocData, type DocTrace } from '@/lib/documents/pdf';
 import { LinkHarvestForm } from './LinkHarvestForm';
+import { CorrectFishCount } from './CorrectFishCount';
 import { BackButton } from '@/app/components/ui/BackButton';
 import { TraceabilityTimeline } from '@/app/components/TraceabilityTimeline';
 
@@ -88,6 +89,10 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
 
       {s.saleType === 'OWN_FARM' && !s.harvestId && s.status !== 'REJECTED' && scope.role !== 'FARM_HAND' && (
         <LinkHarvestForm saleId={s.id} totalKg={s.lines.reduce((a, l) => a + l.weightKg, 0)} />
+      )}
+
+      {harvest && scope.role !== 'FARM_HAND' && (
+        <CorrectFishCount harvestId={harvest.id} fishCount={harvest.fishCount} estimated={(harvest.notes ?? '').includes('estimated from the latest average weight')} />
       )}
 
       {traceGaps.length > 0 && s.status !== 'REJECTED' && scope.role !== 'FARM_HAND' && (

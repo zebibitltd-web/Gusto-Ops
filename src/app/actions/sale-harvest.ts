@@ -78,3 +78,42 @@ export async function createHarvestFromSale(input: unknown): Promise<ActionResul
     return err(st === 409 ? 'conflict' : 'db_error', st === 409 ? 'This sale is already linked to a harvest' : 'Internal error');
   }
 }
+
+/**
+ * Correct the fish count of a harvest (for example one that was estimated from weight). The harvest weight and its sales
+ * do not change; the headcount, average weight and the batch's fish remaining do. Manager/Owner, audited.
+ */
+export async function correctHarvestFishCount(input: unknown): Promise<ActionResult<{ harvestId: string }>> {
+  const scope = await getSessionScope();
+  if (!scope) return err('unauthorized', 'Sign in');
+  if (scope.role === 'FARM_HAND') return err('forbidden', 'Manager or Owner only');
+  const p = z.object({
+    harvestId: z.string(), fishCount: z.number().int().positive().max(10_000_000), reason: z.string().trim().min(3).max(300),
+  }).safeParse(input);
+  if (!p.success) return err('validation', p.error.issues[0].message);
+
+  const h = await prisma.harvestEvent.findUnique({ where: { id: p.data.harvestId }, include: { lines: { orderBy: { id: 'asc' } }, batch: { include: { pond: true } } } });
+  if (!h || !scope.siteIds.includes(h.batch.pond.siteId)) return err('not_found', 'Harvest not found');
+  if (h.batch.status === 'ARCHIVED') return err('conflict', 'This batch is archived');
+
+  // The new count must fit the fish that were there: those left now plus this harvest's own old count.
+  const baseline = await getBatchBaseline(h.batchId);
+  if (baseline && p.data.fishCount > baseline.survivors + h.fishCount) {
+    return err('validation', `The count cannot be more than the ${(baseline.survivors + h.fishCount).toLocaleString('en-US')} fish that were in the pond.`);
+  }
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.harvestEvent.update({
+        where: { id: h.id },
+        data: { fishCount: p.data.fishCount, avgWeightG: (h.liveWeightKg * 1000) / p.data.fishCount, notes: `${h.notes ? h.notes + ' | ' : ''}Fish count corrected from ${h.fishCount} to ${p.data.fishCount}: ${p.data.reason}` },
+      });
+      if (h.lines[0]) {
+        await tx.harvestLine.updateMany({ where: { harvestId: h.id }, data: { count: 0 } });
+        await tx.harvestLine.update({ where: { id: h.lines[0].id }, data: { count: p.data.fishCount } });
+      }
+      await audit('HarvestEvent', h.id, 'correct_fish_count', scope.userId, { fishCount: h.fishCount, avgWeightG: h.avgWeightG }, { fishCount: p.data.fishCount, reason: p.data.reason }, undefined, tx);
+    });
+    revalidatePath(`/batches/${h.batchId}`); revalidatePath('/sales'); revalidatePath('/dashboard');
+    return ok({ harvestId: h.id });
+  } catch { return err('db_error', 'Internal error'); }
+}

@@ -183,3 +183,8 @@ Stage C2: per-site kWh meter log (Manager/Owner only, audited, void+re-enter cor
 ## Release 22: logo upload and cohort codes
 - Uploads: `max_file_size` is no longer part of the signed parameters (Cloudinary does not sign it, so every signed upload failed with "Invalid Signature"). The 5 MB limit is enforced in the browser instead.
 - Batches page: owners/managers see "Assign codes" when batches have no cohort code; `assignMissingCohortCodes` gives each `C-yymmdd-POND` (suffix -2, -3 on clashes), audited. `buildCohortCode` (`lib/cohort-code.ts`) is shared with `createBatch`.
+
+## Release 23: estimated fish counts made safe
+- A count estimated from weight is refused when the latest weigh-in is over 14 days old or the estimate would be 90%+ of the fish left (`COUNT_NEEDED`: enter a count or record a growth check). Found on Pond 003: a 2 g weigh-in from day 28 turned a 199 kg sale into about 99,500 fish, capped at all 4,500, which emptied the batch.
+- `correctHarvestFishCount` (managers/owners, audited): the sale page shows the harvest's fish count with a Correct form (open by default when the count was estimated). Weight and sales are untouched; the fish remaining update.
+- A batch shows "Harvesting" after any partial harvest. That is by design; it returns to normal only through close-out.
