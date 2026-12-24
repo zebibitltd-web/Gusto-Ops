@@ -115,3 +115,7 @@ Stage C2: per-site kWh meter log (Manager/Owner only, audited, void+re-enter cor
 - `AlertsList` takes `limit` (dashboard batch cards use 1): "Show N more" expands inside a scrolling area; messages clamp to 2 lines.
 - Source messages (projection warnings, performance notes) are now one short sentence each. Projection card no longer repeats the footer when there is no projection; feeding card does not repeat "needs a weigh-in" under the table.
 - Small hint text moved from slate-400 to slate-500 for contrast.
+
+## Release 15: dashboard batch cards
+- Batch cards use the compact `Stat` tile (`src/app/components/Stat.tsx`) instead of nesting full `Card`s; tiles have a fixed label/value/sub structure so rows align. 2 columns on phones, 4 from `sm`.
+- Header: pond, Day badge, cohort and alert count on one wrapping line with the three actions right-aligned. Feed strip is two lines (shift plan + badges; target/FAO/band/temp). The pulsing alert badge is gone; one alert shows, the rest expand.

@@ -10,6 +10,7 @@ import { getActiveNotices } from '@/lib/notices';
 import { NoticeBanner } from '@/app/components/NoticeBanner';
 import { WeatherWidget } from '@/app/components/WeatherWidget';
 import { Card } from '@/app/components/Card';
+import { Stat } from '@/app/components/Stat';
 import { AlertsList } from '@/app/components/AlertsList';
 import { CheckInButton } from '@/app/components/CheckInButton';
 import { DismissibleBanner } from '@/app/components/DismissibleBanner';
@@ -148,47 +149,46 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           {batchStats.map(({ batch, day, survivors, state, perf, eff, recKg, headFcr, headSgr }) => {
             const openAlerts = batch.alerts.length;
             return (
-              <section key={batch.id} className="bg-white border border-slate-200 rounded-2xl shadow-sm p-6 space-y-5 transition-all duration-200 hover:shadow-md">
-                <div className="flex items-center justify-between gap-4 flex-wrap border-b border-slate-100 pb-4">
-                  <div>
-                    <h2 className="text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
-                      {batch.pond.site.code} · Pond {batch.pond.code} · Day {day}
-                      {batch.cohortCode && <span className="badge-info text-xs">{batch.cohortCode}</span>}
+              <section key={batch.id} className="flex flex-col gap-4 bg-white border border-slate-200 rounded-2xl shadow-sm p-5 transition-shadow duration-200 hover:shadow-md">
+                <header className="flex items-start justify-between gap-3 flex-wrap">
+                  <div className="min-w-0">
+                    <h2 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2 flex-wrap">
+                      <span>{batch.pond.site.code} · Pond {batch.pond.code}</span>
+                      <span className="badge-neutral">Day {day}</span>
+                      {batch.cohortCode && <span className="badge-info">{batch.cohortCode}</span>}
+                      {openAlerts > 0 && <Link href="/alerts" className="badge-warning">{openAlerts} {openAlerts === 1 ? 'alert' : 'alerts'}</Link>}
                     </h2>
-                    <p className="text-xs text-slate-500 mt-1">Stocked {new Date(batch.stockingDate).toISOString().split('T')[0]} · {batch.fingerlingsStocked} fish</p>
+                    <p className="text-xs text-slate-500 mt-1">Stocked {new Date(batch.stockingDate).toISOString().split('T')[0]} · {batch.fingerlingsStocked.toLocaleString('en-US')} fish</p>
                   </div>
-                  <div className="flex gap-2 flex-wrap">
-                    <Link href={`/batches/${batch.id}/log`} className="btn-sm">Log Feed</Link>
+                  <div className="flex gap-2 shrink-0">
+                    <Link href={`/batches/${batch.id}/log`} className="btn-sm">Log feed</Link>
                     <Link href={`/batches/${batch.id}/growth`} className="btn-sm">Weigh</Link>
                     <Link href={`/batches/${batch.id}`} className="btn-sm bg-slate-900 text-white hover:bg-slate-800">Details</Link>
                   </div>
+                </header>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <Stat label="Survivors" value={survivors.toLocaleString('en-US')} sub={`${((survivors / Math.max(batch.fingerlingsStocked, 1)) * 100).toFixed(1)}% survival`} />
+                  <Stat label={state.weight.estimated ? 'Weight (est.)' : 'Weight'} value={`${state.weight.weightG.toFixed(state.weight.weightG < 10 ? 1 : 0)} g`} sub={headSgr != null ? `SGR ${headSgr.toFixed(2)}%/day` : 'Weigh for SGR'} trend={headSgr != null && headSgr > 0 ? 'up' : 'neutral'} />
+                  <Stat label="Biomass" value={`${state.biomassKg.toFixed(1)} kg`} sub={state.stage === 'NURSERY' ? 'Nursery' : 'Grow-out'} />
+                  <Stat label="FCR" value={headFcr != null ? headFcr.toFixed(2) : '—'} sub={headFcr != null ? `Target ${state.fcrTarget}` : 'Needs a weigh-in'} trend={perf?.fcrClass === 'GOOD' ? 'up' : perf?.fcrClass ? 'down' : 'neutral'} />
                 </div>
 
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                  <Card label="Survivors" value={survivors.toString()} sub={`${((survivors / Math.max(batch.fingerlingsStocked, 1)) * 100).toFixed(1)}% survival`} />
-                  <Card label={state.weight.estimated ? 'Mean weight (est.)' : 'Mean weight'} value={`${state.weight.weightG.toFixed(state.weight.weightG < 10 ? 1 : 0)} g`} sub={headSgr != null ? `SGR ${headSgr.toFixed(2)}%/day` : 'Weigh again for SGR'} trend={headSgr != null && headSgr > 0 ? 'up' : 'neutral'} />
-                  <Card label="Biomass" value={`${state.biomassKg.toFixed(1)} kg`} sub={state.stage === 'NURSERY' ? 'Nursery' : undefined} />
-                  <Card label="FCR" value={headFcr != null ? headFcr.toFixed(2) : '—'} sub={headFcr != null ? `Target ${state.fcrTarget} · FAO ~${perf?.benchmark.achievable}` : (perf?.note ?? 'Needs a weigh-in')} trend={perf?.fcrClass === 'GOOD' ? 'up' : perf?.fcrClass ? 'down' : 'neutral'} />
-                </div>
-
-                <div className="flex items-center justify-between gap-4 text-xs text-slate-600 bg-slate-50/80 p-3 rounded-xl border border-slate-100 flex-wrap">
-                  <div className="flex items-center gap-2">
-                    <span className="badge-info">{state.pelletMm} mm</span>
-                    <span>
-                      {eff.meals === 'AM_ONLY' ? `Day only ${eff.am.targetKg}kg` : eff.meals === 'PM_ONLY' ? `Evening only ${eff.pm.targetKg}kg` : `Day ${eff.am.targetKg}kg / Evening ${eff.pm.targetKg}kg`}
-                      {eff.hold.state === 'HOLD' && <span className="badge-warning ml-2">Feed hold</span>}
-                      {eff.hold.state === 'RAMP' && <span className="badge-info ml-2">Ramping up</span>}
+                <div className="rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2.5 text-xs text-slate-600 space-y-1">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="font-semibold text-slate-900">
+                      {eff.meals === 'AM_ONLY' ? `Day ${eff.am.targetKg} kg` : eff.meals === 'PM_ONLY' ? `Evening ${eff.pm.targetKg} kg` : `Day ${eff.am.targetKg} kg · Evening ${eff.pm.targetKg} kg`}
+                    </span>
+                    <span className="flex items-center gap-1.5">
+                      {eff.hold.state === 'HOLD' && <span className="badge-warning">Feed hold</span>}
+                      {eff.hold.state === 'RAMP' && <span className="badge-info">Ramp-up</span>}
+                      <span className="badge-neutral">{state.pelletMm} mm</span>
                     </span>
                   </div>
-                  <div>Target: <strong className="text-teal-700">{recKg} kg</strong> <span className="text-slate-400">(FAO {eff.referenceKg} kg · {state.band} g band · {state.tempC}°C{state.tempSource === 'DEFAULT' ? ' assumed' : ''})</span></div>
-                  {openAlerts > 0 && <Link href="/alerts" className="badge-warning animate-pulse">{openAlerts} alerts</Link>}
+                  <div className="text-slate-500">Target {recKg} kg/day · FAO {eff.referenceKg} kg · {state.band} g band · {state.tempC} °C{state.tempSource === 'DEFAULT' ? ' (default)' : ''}</div>
                 </div>
 
-                {openAlerts > 0 && (
-                  <div className="pt-2">
-                    <AlertsList alerts={batch.alerts} allowAcknowledge limit={1} />
-                  </div>
-                )}
+                {openAlerts > 0 && <AlertsList alerts={batch.alerts} allowAcknowledge limit={1} />}
               </section>
             );
           })}
