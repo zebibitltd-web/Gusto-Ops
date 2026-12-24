@@ -186,7 +186,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
                 {openAlerts > 0 && (
                   <div className="pt-2">
-                    <AlertsList alerts={batch.alerts} allowAcknowledge limit={3} />
+                    <AlertsList alerts={batch.alerts} allowAcknowledge limit={1} />
                   </div>
                 )}
               </section>
