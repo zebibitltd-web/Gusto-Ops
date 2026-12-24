@@ -1,3 +1,4 @@
+import { tCritical95 } from '@/lib/automation/weigh-stats';
 import { EmptyState } from '@/app/components/EmptyState';
 import { prisma } from '@/lib/prisma';
 import { getSessionScope } from '@/lib/sites';
@@ -198,7 +199,7 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
           <div className="overflow-x-auto">
             <div className="overflow-x-auto w-full"><table className="data-table">
               <thead>
-                <tr><th>Day</th><th className="text-right">Actual (g)</th><th className="text-right">Target (g)</th><th className="text-right">Interval SGR</th><th className="text-right">Target SGR</th><th className="text-center">Pace vs Plan</th></tr>
+                <tr><th>Day</th><th className="text-right">Actual (g)</th><th className="text-right">Sample</th><th className="text-right">Target (g)</th><th className="text-right">Interval SGR</th><th className="text-right">Target SGR</th><th className="text-center">Pace vs Plan</th></tr>
               </thead>
               <tbody>
                 {b.checks.map((c, i) => {
@@ -221,6 +222,7 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
                     <tr key={c.id}>
                       <td>{c.dayNumber}</td>
                       <td className="text-right font-medium">{c.meanWeightG.toFixed(0)}</td>
+                      <td className="text-right text-slate-500">{c.sampleSize}{c.sdG && c.sampleSize > 1 ? ` · ±${(100 * tCritical95(c.sampleSize - 1) * c.sdG / Math.sqrt(c.sampleSize) / c.meanWeightG).toFixed(0)}%` : ''}</td>
                       <td className="text-right text-slate-500">{endTarget.toFixed(0)}</td>
                       <td className="text-right text-teal-700 font-medium">{intervalSgr ? `${intervalSgr.toFixed(2)}%` : '—'}</td>
                       <td className="text-right text-slate-500">{targetSgr.toFixed(2)}%</td>

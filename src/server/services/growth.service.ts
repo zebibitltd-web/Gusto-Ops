@@ -3,6 +3,9 @@ import { audit } from '@/lib/audit';
 import { scheduleInForce, holdState } from '@/lib/automation/feed-plan';
 import { getBatchFeedState } from './batch-state.service';
 import { getBatchPerformance } from './performance.service';
+import { daysBetween, todayUTC } from '@/lib/utils/date';
+import { appError } from '@/lib/api-error';
+import { summarizeWeights, summarizeBulk, plausibilityWarnings, sgrMarginPctPerDay, tCritical95, type WeighSummary } from '@/lib/automation/weigh-stats';
 
 export interface GrowthInput {
   batchId: string; dayNumber: number; deathsToDate: number;
@@ -10,6 +13,10 @@ export interface GrowthInput {
   weights?: number[];
   /** Bulk weigh for small (nursery) fish: how many fish were weighed together and their total weight in grams. */
   bulk?: { count: number; totalG: number };
+  /** Several counted scoops weighed together. Two or more give a real precision estimate. */
+  bulkSamples?: { count: number; totalG: number }[];
+  /** The person has seen the warnings (outliers, implausible change) and wants to save anyway. */
+  confirm?: boolean;
 }
 
 const fail = (status: number, message: string) => Object.assign(new Error(message), { status });
@@ -20,18 +27,36 @@ export async function submitGrowth(input: GrowthInput, userId: string, siteIds: 
   if (!siteIds.includes(batch.pond.siteId)) throw fail(403, 'Forbidden');
   if (batch.status === 'CLOSED' || batch.status === 'ARCHIVED') throw fail(409, 'This batch is closed and no longer accepts new records.');
 
-  let mean: number, sd: number, sampleSize: number, weights: number[];
-  if (input.bulk) {
-    if (input.bulk.count < 20) throw fail(400, 'Weigh at least 20 fish together for a bulk sample.');
-    if (!(input.bulk.totalG > 0)) throw fail(400, 'Enter the total weight of the sample.');
-    mean = input.bulk.totalG / input.bulk.count; sd = 0; sampleSize = input.bulk.count; weights = [];
+  const today = daysBetween(batch.stockingDate, todayUTC()) + 1;
+  if (input.dayNumber > today) throw fail(400, `Day ${input.dayNumber} is in the future. This batch is on day ${today}.`);
+
+  let summary: WeighSummary, weights: number[];
+  const scoops = input.bulkSamples ?? (input.bulk ? [input.bulk] : null);
+  if (scoops) {
+    if (scoops.some(x => x.count < 20)) throw fail(400, 'Weigh at least 20 fish in each bulk sample.');
+    if (scoops.some(x => !(x.totalG > 0))) throw fail(400, 'Enter the total weight of each sample.');
+    summary = summarizeBulk(scoops)!; weights = [];
   } else {
     const w = input.weights ?? [];
     if (w.length < 10) throw fail(400, 'Require at least 10 weights (or use a bulk weigh for small fish)');
-    mean = w.reduce((a, b) => a + b, 0) / w.length;
-    sd = Math.sqrt(w.reduce((a, b) => a + (b - mean) ** 2, 0) / w.length);
-    sampleSize = w.length; weights = w;
+    summary = summarizeWeights(w)!; weights = w;
   }
+  const mean = summary.meanG, sd = summary.sdG, sampleSize = summary.n;
+
+  // Soft checks: things that are usually typing slips or a bad sample. The person can confirm and save anyway.
+  const prior = await prisma.growthCheck.findFirst({
+    where: { batchId: input.batchId, dayNumber: { lt: input.dayNumber } }, orderBy: { dayNumber: 'desc' },
+    select: { dayNumber: true, meanWeightG: true, sdG: true, sampleSize: true, deathsToDate: true },
+  });
+  const warnings = plausibilityWarnings({
+    meanG: mean, deathsToDate: input.deathsToDate, stage: batch.stage,
+    last: prior ? { meanG: prior.meanWeightG, days: input.dayNumber - prior.dayNumber, deathsToDate: prior.deathsToDate } : undefined,
+  });
+  if (summary.outliers.length) {
+    const shown = scoops ? summary.outliers.map(i => `sample ${i + 1}`) : summary.outliers.slice(0, 5).map(i => `${weights[i]} g`);
+    warnings.push(`Unusual ${scoops ? 'samples' : 'weights'}: ${shown.join(', ')}. Check for typing slips.`);
+  }
+  if (warnings.length && !input.confirm) throw appError(409, 'WEIGHT_CHECK', warnings.join(' '));
 
   const check = await prisma.$transaction(async (tx) => {
     const c = await tx.growthCheck.upsert({
@@ -93,9 +118,21 @@ export async function submitGrowth(input: GrowthInput, userId: string, siteIds: 
   const now = new Date();
   const recommendedDailyKg = Math.round(state.ration.targetDailyKg * (scheduleInForce(schedRows, now).rationPct / 100) * holdState(holdRows, now).multiplier * 100) / 100;
 
-  await audit('GrowthCheck', check.id, 'upsert', userId, null, check);
+  await audit('GrowthCheck', check.id, input.confirm && warnings.length ? 'upsert_confirmed_warnings' : 'upsert', userId, null, { ...check, warnings });
+
+  // Uncertainty of the growth rate since the previous weigh-in.
+  let sgrMarginPct: number | null = null;
+  if (prior) {
+    const df = Math.max((scoops ? scoops.length : summary.n) - 1, 1);
+    const seNow = summary.marginG / tCritical95(df);
+    const priorSe = prior.sdG && prior.sampleSize > 1 ? prior.sdG / Math.sqrt(prior.sampleSize) : 0;
+    if (seNow > 0 || priorSe > 0) {
+      sgrMarginPct = sgrMarginPctPerDay({ meanG: prior.meanWeightG, seG: priorSe }, { meanG: mean, seG: seNow }, input.dayNumber - prior.dayNumber, df);
+    }
+  }
   return {
-    id: check.id, mean, sd,
+    id: check.id, mean, sd, sgrMarginPct,
+    precision: { n: summary.n, cvPct: summary.cvPct, marginPct: summary.marginPct, rating: summary.rating, moreFishFor5Pct: summary.moreFishFor5Pct },
     intervalSgr: perf?.lastInterval?.sgr ?? null,
     cumFcr: perf?.sinceBaseline?.fcr ?? null,
     intervalFcr: perf?.lastInterval?.fcr ?? null,

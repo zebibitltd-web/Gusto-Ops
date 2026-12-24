@@ -98,3 +98,9 @@ Stage C2: per-site kWh meter log (Manager/Owner only, audited, void+re-enter cor
 ## Release 11: concise UI hints
 - Helper text is now short, plain and consistent (no "Please", "Note:", "Tip:", no multi-sentence explanations). Convention: one fragment per hint, sentence case, detail lives in HANDOFF/docs, not the UI.
 - Daily log feed plan is a compact grid (avg weight, water, daily target with FAO reference, pellet) plus one line per shift, e.g. "Day shift 1.8 kg · FAO 2.4 kg".
+
+## Release 12: weighing precision
+- `src/lib/automation/weigh-stats.ts` (tested): sample SD (n-1, was population), 95% Student-t confidence margin, CV, rating (<=5% high, <=10% acceptable, else low), fish still needed for +-5%, outlier flags (median/MAD), plausibility checks, SGR uncertainty (delta method).
+- Growth form: live precision panel, "Remove" for flagged weights, nursery bulk now takes several scoops (pooled mean; spread between scoops gives the precision), up to 300 individual weights (was 100), weights capped at 5000 g.
+- Server: weigh day cannot be in the future; soft warnings (outlier weights, drop >10% since last weigh-in, growth above 6%/day grow-out or 12%/day nursery, deaths decreasing) return 409 `WEIGHT_CHECK` and need "Values are correct. Save" (audited as `upsert_confirmed_warnings`).
+- Result shows mean +-%, interval SGR +-margin. Batch growth table has a Sample column (n and +-%). No migration; stored mean is unchanged, `sdG` is now the sample SD for new checks. Bulk `sdG` is implied from scoop spread.
