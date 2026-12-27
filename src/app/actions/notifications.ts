@@ -26,6 +26,7 @@ export async function getNotifications() {
     prisma.memoMessage.count({
       where: {
         thread: memoThreadWhere(scope),
+        deletedAt: null,
         NOT: { readBy: { has: scope.userId } }
       }
     }),

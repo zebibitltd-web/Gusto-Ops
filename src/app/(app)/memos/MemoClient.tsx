@@ -1,16 +1,16 @@
 'use client';
-import { notify } from '@/lib/ui/dialogs';
+import { notify, confirmAction } from '@/lib/ui/dialogs';
 import { useRouter } from 'next/navigation';
 import { EmptyState } from '@/app/components/EmptyState';
 import { useState, useTransition } from 'react';
-import { createMemoThread, sendMemoMessage, markThreadRead, getThreadMessages, toggleMemoReaction } from '@/app/actions/memos';
+import { createMemoThread, sendMemoMessage, markThreadRead, getThreadMessages, toggleMemoReaction, deleteMemoMessage, deleteMemoThread } from '@/app/actions/memos';
 
 type Site = { id: string; name: string };
 type Thread = {
   id: string; title: string; targetRole: string; updatedAt: Date; createdById: string;
-  messages: { body: string; createdAt: Date; fromUser: { name: string } }[];
+  messages: { body: string; createdAt: Date; deletedAt?: Date | null; fromUser: { name: string } }[];
 };
-type Message = { id: string; body: string; createdAt: Date; fromUser: { name: string }, reactions?: Record<string, string[]> };
+type Message = { id: string; body: string; createdAt: Date; fromUser: { name: string }, reactions?: Record<string, string[]>; deletedAt?: Date | null; canDelete?: boolean };
 
 export function MemoClient({ 
   initialThreads, currentUserId, sites, role 
@@ -68,6 +68,22 @@ export function MemoClient({
     });
   }
 
+  async function handleDeleteMessage(msgId: string) {
+    if (!(await confirmAction('Remove this message? Others will see "Message removed" in its place.', { title: 'Remove message', confirmLabel: 'Remove', danger: true }))) return;
+    const res = await deleteMemoMessage(msgId);
+    if (!res.ok) { notify(res.message); return; }
+    setMessages(prev => prev.map(m => m.id === msgId ? { ...m, body: '', deletedAt: new Date(), canDelete: false, reactions: {} } : m));
+    router.refresh();
+  }
+
+  async function handleDeleteThread(thread: Thread) {
+    if (!(await confirmAction(`Delete "${thread.title}" and all its messages for everyone? This cannot be undone.`, { title: 'Delete thread', confirmLabel: 'Delete', danger: true }))) return;
+    const res = await deleteMemoThread(thread.id);
+    if (!res.ok) { notify(res.message); return; }
+    setSelectedThread(null);
+    router.refresh();
+  }
+
   async function handleReact(msgId: string, emoji: string) {
     // Optimistic UI update
     setMessages(prev => prev.map(m => {
@@ -92,7 +108,12 @@ export function MemoClient({
             <h2 className="text-lg font-bold text-slate-900">{selectedThread.title}</h2>
             <p className="text-xs text-slate-500 font-medium mt-0.5">Target: {selectedThread.targetRole}</p>
           </div>
-          <button onClick={() => setSelectedThread(null)} className="text-slate-500 hover:text-slate-800 font-semibold text-sm px-3 py-1.5 hover:bg-slate-200 rounded-md transition-colors">← Back</button>
+          <div className="flex items-center gap-1">
+            {(role === 'OWNER' || role === 'MANAGER' || selectedThread.createdById === currentUserId) && (
+              <button onClick={() => handleDeleteThread(selectedThread)} className="text-rose-600 hover:bg-rose-50 font-semibold text-sm px-3 min-h-11 sm:min-h-0 sm:py-1.5 rounded-md transition-colors">Delete thread</button>
+            )}
+            <button onClick={() => setSelectedThread(null)} className="text-slate-500 hover:text-slate-800 font-semibold text-sm px-3 min-h-11 sm:min-h-0 sm:py-1.5 hover:bg-slate-200 rounded-md transition-colors">← Back</button>
+          </div>
         </div>
         
         <div className="flex-1 overflow-y-auto p-4 space-y-6 bg-slate-50/50">
@@ -100,11 +121,16 @@ export function MemoClient({
             <div key={m.id} className={`flex flex-col ${m.fromUser.name === 'You' ? 'items-end' : 'items-start'}`}>
               <span className="text-[11px] font-medium text-slate-500 mb-1 px-1">{m.fromUser.name} • {new Date(m.createdAt).toLocaleString('en-GB', { hour: '2-digit', minute:'2-digit', day: 'numeric', month:'short' })}</span>
               <div className="relative group max-w-[85%]">
-                <div className={`p-3.5 rounded-2xl text-sm whitespace-pre-wrap ${m.fromUser.name === 'You' ? 'bg-teal-600 text-white rounded-tr-sm' : 'bg-white border border-slate-200 text-slate-800 rounded-tl-sm shadow-sm'}`}>
-                  {m.body}
-                </div>
+                {m.deletedAt ? (
+                  <div className="p-3.5 rounded-2xl text-sm italic text-slate-500 border border-dashed border-slate-300 bg-slate-50">Message removed</div>
+                ) : (
+                  <div className={`p-3.5 rounded-2xl text-sm whitespace-pre-wrap ${m.fromUser.name === 'You' ? 'bg-teal-600 text-white rounded-tr-sm' : 'bg-white border border-slate-200 text-slate-800 rounded-tl-sm shadow-sm'}`}>
+                    {m.body}
+                  </div>
+                )}
+                {m.canDelete && <button type="button" onClick={() => handleDeleteMessage(m.id)} className="mt-1 text-[11px] font-medium text-slate-400 hover:text-rose-600 min-h-8 px-1">Remove</button>}
                 {/* Reactions Bar */}
-                <div className={`flex gap-1 mt-1 ${m.fromUser.name === 'You' ? 'justify-end' : 'justify-start'}`}>
+                {!m.deletedAt && <div className={`flex gap-1 mt-1 ${m.fromUser.name === 'You' ? 'justify-end' : 'justify-start'}`}>
                   {Object.entries(m.reactions || {}).map(([emoji, users]) => {
                     if (!users || users.length === 0) return null;
                     const hasReacted = users.includes(currentUserId);
@@ -117,7 +143,7 @@ export function MemoClient({
                   <div className="opacity-0 group-hover:opacity-100 transition-opacity flex gap-1 bg-white border border-slate-200 rounded-full px-1.5 py-0.5 shadow-sm">
                     {['👍', '✅', '⚠️'].map(e => <button key={e} onClick={() => handleReact(m.id, e)} className="text-xs hover:scale-125 transition-transform">{e}</button>)}
                   </div>
-                </div>
+                </div>}
               </div>
             </div>
           ))}
@@ -177,7 +203,7 @@ export function MemoClient({
                   <h3 className="font-semibold text-slate-900 text-sm">{t.title}</h3>
                   <span className="text-xs text-slate-500">{new Date(t.updatedAt).toLocaleDateString()}</span>
                 </div>
-                <p className="text-sm text-slate-500 line-clamp-1">{t.messages[0]?.fromUser.name}: {t.messages[0]?.body}</p>
+                <p className="text-sm text-slate-500 line-clamp-1">{t.messages[0]?.fromUser.name}: {t.messages[0]?.deletedAt ? 'Message removed' : t.messages[0]?.body}</p>
                 <span className="inline-block mt-2 bg-slate-100 text-slate-600 text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-md font-bold">{t.targetRole === 'ALL' ? 'All Staff' : t.targetRole}</span>
               </li>
             ))}

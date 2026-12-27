@@ -3,6 +3,7 @@ import { getSessionScope } from '@/lib/sites';
 import { prisma } from '@/lib/prisma';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
+import { BackButton } from '@/app/components/ui/BackButton';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,6 +39,7 @@ export default async function PerformancePage({
 
   return (
     <div className="space-y-6 animate-fade-in max-w-5xl mx-auto">
+      <BackButton href="/dashboard" label="Dashboard" />
       <div className="page-header">
         <div>
           <h1 className="page-title">Team Performance</h1>

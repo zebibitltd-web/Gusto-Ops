@@ -925,6 +925,9 @@ model MemoMessage {
   fromUser   User       @relation("MemoSender", fields: [fromUserId], references: [id])
   body       String
   readBy     String[]   @default([]) // Array of User IDs who read this message
+  /// Set when the message is removed: the text is blanked and the chat shows a placeholder. The original is kept in the audit log.
+  deletedAt   DateTime?
+  deletedById String?
   createdAt  DateTime   @default(now())
   reactions  Json?      @default("{}") // e.g. { "👍": ["userId1"], "✅": ["userId2"] }
 

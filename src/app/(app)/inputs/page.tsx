@@ -6,6 +6,7 @@ import { InputReceiptForm } from '@/app/components/forms/InputReceiptForm';
 import Link from 'next/link';
 import { ReceiptsTable } from './ReceiptsTable';
 import { todayLagos } from '@/lib/utils/date-input';
+import { BackButton } from '@/app/components/ui/BackButton';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,6 +37,7 @@ export default async function InputsPage({ searchParams }: { searchParams: Promi
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto animate-fade-in">
+      <BackButton href="/dashboard" label="Dashboard" mobileOnly />
       <div className="page-header flex justify-between items-center">
         <div>
           <h1 className="page-title">Inputs</h1>

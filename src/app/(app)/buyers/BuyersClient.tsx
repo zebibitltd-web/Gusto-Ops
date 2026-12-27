@@ -72,7 +72,7 @@ export function BuyersClient({ buyers }: { buyers: any[] }) {
       <div className="card overflow-hidden">
         <div className="overflow-x-auto">
           <div className="overflow-x-auto w-full"><table className="data-table">
-            <thead><tr><th>Buyer</th><th>Type</th><th>Phone</th><th className="text-right">Spent</th><th className="text-right">Outstanding</th><th className="text-right">Credit Limit</th><th>Status</th><th className="text-right">Actions</th></tr></thead>
+            <thead><tr><th data-summary>Buyer</th><th>Type</th><th>Phone</th><th className="text-right">Spent</th><th className="text-right" data-summary>Outstanding</th><th className="text-right">Credit Limit</th><th data-summary>Status</th><th className="text-right">Actions</th></tr></thead>
             <tbody>
               {view.rows.map(b => {
                 const totalSpent = spent(b);

@@ -7,6 +7,7 @@ import { getFeedSettings } from '@/server/services/feed-settings.service';
 import { getAnalytics, PIE_KEYS, PIE_LABELS } from '@/server/services/analytics.service';
 import { PeriodPicker } from './PeriodPicker';
 import { CostPie, RevenueVsCosts } from './AnalyticsCharts';
+import { BackButton } from '@/app/components/ui/BackButton';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,6 +29,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto animate-fade-in">
+      <BackButton href="/dashboard" label="Dashboard" mobileOnly />
       <div className="page-header flex-col sm:flex-row items-start sm:items-center gap-4">
         <div>
           <h1 className="page-title">Financial Analytics</h1>

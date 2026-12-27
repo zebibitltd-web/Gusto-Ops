@@ -59,7 +59,7 @@ export function VendorsClient({ vendors }: { vendors: any[] }) {
 
       <div className="card overflow-hidden p-0">
         <div className="overflow-x-auto w-full"><table className="data-table">
-          <thead><tr><th>Name</th><th>Type</th><th>Phone</th><th>Status</th><th className="text-right">Actions</th></tr></thead>
+          <thead><tr><th data-summary>Name</th><th data-summary>Type</th><th>Phone</th><th data-summary>Status</th><th className="text-right">Actions</th></tr></thead>
           <tbody>
             {view.rows.map(v => (
               <tr key={v.id}>

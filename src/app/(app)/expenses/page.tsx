@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { ExpensesClient } from './ExpensesClient';
+import { BackButton } from '@/app/components/ui/BackButton';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,6 +46,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto animate-fade-in">
+      <BackButton href="/dashboard" label="Dashboard" mobileOnly />
       <div className="page-header">
         <div>
           <h1 className="page-title">Operational Expenses</h1>

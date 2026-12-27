@@ -57,7 +57,7 @@ export function ReceiptsTable({ receipts, today }: { receipts: ReceiptRow[]; tod
       <div className="mb-3"><ListToolbar view={view} items={receipts} filters={filters} placeholder="Search vendor, item, batch or date" /></div>
       <div className="card overflow-hidden p-0">
         <div className="overflow-x-auto w-full"><table className="data-table">
-          <thead><tr><th>Date</th><th>Vendor</th><th>Item</th><th className="text-right">Qty</th><th className="text-right">Left</th><th className="text-right">Total</th><th>Batch</th><th>Status</th><th></th></tr></thead>
+          <thead><tr><th>Date</th><th>Vendor</th><th data-summary>Item</th><th className="text-right">Qty</th><th className="text-right">Left</th><th className="text-right" data-summary>Total</th><th>Batch</th><th data-summary>Status</th><th></th></tr></thead>
           <tbody>
             {view.rows.map(r => (
               <tr key={r.id} className={r.voided ? 'opacity-50' : ''}>

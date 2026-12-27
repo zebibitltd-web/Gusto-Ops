@@ -2,6 +2,7 @@ import { getSessionScope } from '@/lib/sites';
 import { prisma } from '@/lib/prisma';
 import { AlertsList } from '@/app/components/AlertsList';
 import { redirect } from 'next/navigation';
+import { BackButton } from '@/app/components/ui/BackButton';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,6 +24,7 @@ export default async function AlertsPage() {
 
   return (
     <div className="space-y-6 animate-fade-in">
+      <BackButton href="/dashboard" label="Dashboard" />
       <div className="page-header">
         <div>
           <h1 className="page-title">Alerts</h1>

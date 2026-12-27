@@ -2,6 +2,7 @@ import { getSessionScope } from '@/lib/sites';
 import { prisma } from '@/lib/prisma';
 import { redirect } from 'next/navigation';
 import { PondsClient } from './PondsClient';
+import { BackButton } from '@/app/components/ui/BackButton';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,6 +35,7 @@ export default async function PondsPage({
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto animate-fade-in">
+      <BackButton href="/dashboard" label="Dashboard" mobileOnly />
       <div className="page-header">
         <div>
           <h1 className="page-title">Ponds</h1>
