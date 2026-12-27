@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { EmptyState } from '@/app/components/EmptyState';
 import { generateMonthlyBills, logSharedExpense, voidSharedExpense, setPondRatesBulk, markBillPaid, previewBillBackfill, runBillBackfill } from '@/app/actions/utilities';
 import { DatePicker, MonthPicker } from '@/app/components/ui/DatePicker';
+import { MultiPick } from '@/app/components/ui/MultiPick';
 
 interface Bill { id: string; pond: string; type: string; amount: number; status: string }
 interface Ev { id: string; site: string; type: string; amount: number; allocated: number; date: string; litres: number | null; notes: string | null; status: string; voidReason: string | null }
@@ -113,17 +114,15 @@ export function UtilitiesClient(props: {
         <div className="card p-5">
           <h2 className="font-semibold text-slate-900 mb-2">2. Set rates (Manager/Owner)</h2>
           <form onSubmit={submitRates} className="space-y-3">
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div><label className="label">Type</label><select className="input" value={rate.type} onChange={e => setRate({ ...rate, type: e.target.value, pondIds: [] })}><option value="RENT">Rent / month</option><option value="POWER">Power / month</option></select></div>
               <div><label className="label">₦ / month</label><input required type="number" min="0" className="input" value={rate.amount} onChange={e => setRate({ ...rate, amount: e.target.value })} /></div>
               <div><label className="label">From</label><DatePicker value={rate.effectiveFrom} className="input" required onChange={(v) => setRate({ ...rate, effectiveFrom: v })} /></div>
             </div>
             <div className="flex items-center justify-between"><span className="label">Ponds</span><button type="button" onClick={selectMissing} className="text-xs text-teal-700 hover:underline">Select ponds with no {TYPE_LABEL[rate.type].toLowerCase()} rate</button></div>
-            <div className="max-h-32 overflow-y-auto grid grid-cols-3 gap-1 text-xs border border-slate-200 rounded-lg p-2">
-              {props.ponds.map(p => (
-                <label key={p.id} className="flex items-center gap-1"><input type="checkbox" checked={rate.pondIds.includes(p.id)} onChange={() => togglePond(p.id)} />{p.site} · {p.code}{(rate.type === 'RENT' ? p.hasRent : p.hasPower) ? '' : ' ⚠'}</label>
-              ))}
-            </div>
+            <MultiPick noun="ponds" selected={rate.pondIds} onChange={ids => setRate(r => ({ ...r, pondIds: ids }))}
+              items={props.ponds.map(p => ({ id: p.id, label: p.code, group: p.site, flag: !(rate.type === 'RENT' ? p.hasRent : p.hasPower) }))}
+              flagNote={`No ${TYPE_LABEL[rate.type].toLowerCase()} rate set yet`} />
             <button disabled={busy || !rate.amount} className="btn w-full">Save rate</button>
           </form>
         </div>

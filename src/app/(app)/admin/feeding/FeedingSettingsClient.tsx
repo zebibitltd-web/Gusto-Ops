@@ -1,5 +1,6 @@
 'use client';
 import { confirmAction } from '@/lib/ui/dialogs';
+import { MultiPick } from '@/app/components/ui/MultiPick';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { saveFeedingSettings, applyScheduleToBatches, reevaluateLogs } from '@/app/actions/feed-settings';
@@ -74,14 +75,7 @@ export function FeedingSettingsClient({ settings, batches }: { settings: S; batc
           {sch.meals === 'BOTH' && <div><label className="label">Day shift share %</label><input type="number" min="5" max="95" className="input" value={sch.amSharePct} onChange={e => setSch({ ...sch, amSharePct: e.target.value })} /></div>}
           <div><label className="label">Ration % of target</label><input type="number" min="10" max="150" className="input" value={sch.rationPct} onChange={e => setSch({ ...sch, rationPct: e.target.value })} /></div>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-sm">
-          {batches.map(b => (
-            <label key={b.id} className="flex items-center gap-2 border border-slate-200 rounded-lg px-3 py-2">
-              <input type="checkbox" checked={pick.includes(b.id)} onChange={() => setPick(p => p.includes(b.id) ? p.filter(x => x !== b.id) : [...p, b.id])} />
-              <span className="font-medium">{b.label}</span><span className="text-xs text-slate-500">{b.stage === 'NURSERY' ? 'nursery' : 'grow-out'} · {b.schedule}</span>
-            </label>
-          ))}
-        </div>
+        <MultiPick noun="batches" selected={pick} onChange={setPick} items={batches.map(b => ({ id: b.id, label: b.label, hint: `${b.stage === 'NURSERY' ? 'nursery' : 'grow-out'} · ${b.schedule}` }))} />
         <div className="flex gap-2"><button className="btn" disabled={busy || pick.length === 0} onClick={apply}>Apply to {pick.length || ''} selected</button><button className="btn-secondary" type="button" onClick={() => setPick(pick.length === batches.length ? [] : batches.map(b => b.id))}>{pick.length === batches.length ? 'Clear' : 'Select all'}</button></div>
       </div>
 

@@ -90,9 +90,9 @@ function Trigger({ btnRef, open, setOpen, label, placeholder, className, disable
       <button
         ref={btnRef} type="button" disabled={disabled} aria-haspopup="dialog" aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className={`${className ?? 'input'} flex items-center justify-between gap-2 text-left`}
+        className={`${className ?? 'input'} flex items-center justify-between gap-2 text-left min-h-11 sm:min-h-0`}
       >
-        <span className={label ? 'text-slate-900' : 'text-slate-500'}>{label || placeholder}</span>
+        <span className={`min-w-0 flex-1 truncate whitespace-nowrap ${label ? 'text-slate-900' : 'text-slate-500'}`}>{label || placeholder}</span>
         <CalendarIcon />
       </button>
       {/* Invisible field so a form's native `required` validation still works. */}
