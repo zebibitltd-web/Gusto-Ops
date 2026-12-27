@@ -14,6 +14,8 @@ export function confirmPatchFor(code: string | undefined, reason?: string): Reco
     case 'DUPLICATE': case 'OVERCOUNT': return { confirmDuplicate: true };
     case 'WEIGHT_CHECK': return { confirm: true, confirmWeight: true };
     case 'DEATHS_CHECK': return { confirmDeaths: true };
+    // Held until the batch is weighed or a manager overrides; resend as it is once that is done.
+    case 'WEIGH_IN_REQUIRED': return {};
     case 'OVERSELL': return reason && reason.trim().length >= 5 ? { confirmDuplicate: true, oversellReason: reason.trim() } : null;
     default: return null;
   }

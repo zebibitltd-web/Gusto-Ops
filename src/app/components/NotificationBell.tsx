@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { getNotifications } from '@/app/actions/notifications';
 
 export function NotificationBell() {
-  const [data, setData] = useState<{ alerts: number, memos: number, pendingSales: number, tasks: number } | null>(null);
+  const [data, setData] = useState<{ alerts: number, memos: number, pendingSales: number, tasks: number, weighIns: number } | null>(null);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -16,7 +16,7 @@ export function NotificationBell() {
     return () => { clearInterval(interval); document.removeEventListener("mousedown", handleClickOutside); };
   }, []);
 
-  const total = (data?.alerts || 0) + (data?.memos || 0) + (data?.pendingSales || 0) + (data?.tasks || 0);
+  const total = (data?.alerts || 0) + (data?.memos || 0) + (data?.pendingSales || 0) + (data?.tasks || 0) + (data?.weighIns || 0);
 
   return (
     <div className="relative" ref={ref}>
@@ -28,6 +28,7 @@ export function NotificationBell() {
       {open && (
         <div className="absolute right-0 mt-2 w-64 bg-white border border-slate-200 rounded-xl shadow-lg py-2 z-50 animate-slide-down">
           <div className="px-4 py-2 border-b border-slate-100 font-semibold text-sm">Notifications</div>
+          {data?.weighIns ? <Link href="/dashboard" onClick={() => setOpen(false)} className="flex justify-between items-center px-4 py-3 hover:bg-slate-50 text-sm font-semibold text-rose-700"><span>Weigh-ins due</span><span className="badge-danger">{data.weighIns}</span></Link> : null}
           {data?.tasks ? <Link href="/tasks" onClick={() => setOpen(false)} className="flex justify-between items-center px-4 py-2 hover:bg-slate-50 text-sm"><span>Tasks Due Soon</span><span className="badge-info">{data.tasks}</span></Link> : null}
           {data?.alerts ? <Link href="/alerts" onClick={() => setOpen(false)} className="flex justify-between items-center px-4 py-2 hover:bg-slate-50 text-sm"><span>Alerts</span><span className="badge-warning">{data.alerts}</span></Link> : null}
           {data?.memos ? <Link href="/memos" onClick={() => setOpen(false)} className="flex justify-between items-center px-4 py-2 hover:bg-slate-50 text-sm"><span>Unread Memos</span><span className="badge-info">{data.memos}</span></Link> : null}

@@ -10,6 +10,12 @@ export function MobileMenu({ user }: { user: any }) {
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => setMounted(true), []);
+  // The bottom tab bar's "More" button opens this drawer.
+  useEffect(() => {
+    const open = () => setIsOpen(true);
+    window.addEventListener('gusto:open-menu', open);
+    return () => window.removeEventListener('gusto:open-menu', open);
+  }, []);
 
   const closeMenu = () => setIsOpen(false);
   const initials = user.name?.split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase();

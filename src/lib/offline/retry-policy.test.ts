@@ -23,5 +23,6 @@ describe('confirmPatchFor', () => {
     expect(confirmPatchFor('OVERSELL')).toBeNull();
     expect(confirmPatchFor('OVERSELL', 'harvest not yet entered')).toMatchObject({ oversellReason: 'harvest not yet entered' });
   });
+  it('lets a log held for a weigh-in be resent as it is', () => { expect(confirmPatchFor('WEIGH_IN_REQUIRED')).toEqual({}); });
   it('does not confirm unknown codes', () => { expect(confirmPatchFor('FORBIDDEN')).toBeNull(); });
 });

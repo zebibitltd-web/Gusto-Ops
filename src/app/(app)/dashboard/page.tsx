@@ -12,6 +12,8 @@ import { WeatherWidget } from '@/app/components/WeatherWidget';
 import { Card } from '@/app/components/Card';
 import { Stat } from '@/app/components/Stat';
 import { AlertsList } from '@/app/components/AlertsList';
+import { WeighInPanel } from '@/app/components/WeighInPanel';
+import { weighInStatus } from '@/lib/automation/weigh-in-gate';
 import { CheckInButton } from '@/app/components/CheckInButton';
 import { DismissibleBanner } from '@/app/components/DismissibleBanner';
 import { SiteFilter } from '@/app/components/SiteFilter';
@@ -86,9 +88,15 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     return { batch, day: state.dayNumber, survivors: state.survivors, state, perf, eff, recKg, headFcr, headSgr };
   }));
 
+  const weighRows = batchStats.map(({ batch, day }) => ({
+    batchId: batch.id, pondCode: batch.pond.code,
+    status: weighInStatus({ stage: batch.stage, dayNumber: day, lastCheckDay: batch.checks[0]?.dayNumber ?? null }),
+  }));
+
   return (
     <div className="space-y-6 animate-fade-in max-w-7xl mx-auto">
       <NoticeBanner notices={notices} />
+      <WeighInPanel rows={weighRows} />
       <WeatherWidget />
 
       {scope.role === 'FARM_HAND' && (

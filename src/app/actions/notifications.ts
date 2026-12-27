@@ -2,6 +2,8 @@
 import { memoThreadWhere } from '@/lib/memo-access';
 import { getSessionScope } from '@/lib/sites';
 import { prisma } from '@/lib/prisma';
+import { weighInStatus } from '@/lib/automation/weigh-in-gate';
+import { daysBetween, todayFarm } from '@/lib/utils/date';
 
 export async function getNotifications() {
   const scope = await getSessionScope();
@@ -11,7 +13,7 @@ export async function getNotifications() {
   const fiveDaysFromNow = new Date(now); fiveDaysFromNow.setDate(now.getDate() + 5);
   const threeDaysAgo = new Date(now); threeDaysAgo.setDate(now.getDate() - 3);
 
-  const [alerts, memos, pendingSales, tasks] = await Promise.all([
+  const [alerts, memos, pendingSales, tasks, weighBatches] = await Promise.all([
     prisma.alert.count({
       where: {
         acknowledgedAt: null,
@@ -41,7 +43,14 @@ export async function getNotifications() {
     prisma.task.count({
       where: { assignedToId: scope.userId, status: { in: ['PENDING', 'OVERDUE'] }, dueAt: { gte: threeDaysAgo, lte: fiveDaysFromNow } }
     }),
+    prisma.batch.findMany({
+      where: { status: { in: ['ACTIVE', 'HARVESTING'] }, pond: { siteId: { in: scope.siteIds } } },
+      select: { stage: true, stockingDate: true, checks: { orderBy: { dayNumber: 'desc' }, take: 1, select: { dayNumber: true } } },
+    }),
   ]);
 
-  return { alerts, memos, pendingSales, tasks };
+  const today = todayFarm();
+  const weighIns = weighBatches.filter(b => weighInStatus({ stage: b.stage, dayNumber: Math.max(1, daysBetween(b.stockingDate, today) + 1), lastCheckDay: b.checks[0]?.dayNumber ?? null }).state !== 'OK').length;
+
+  return { alerts, memos, pendingSales, tasks, weighIns };
 }

@@ -19,6 +19,10 @@ import { getBatchFeedState } from '@/server/services/batch-state.service';
 import { getBatchPerformance } from '@/server/services/performance.service';
 import { getBatchBaseline } from '@/lib/automation/baseline';
 import { FeedPlanPanel, type FeedPlanView } from './FeedPlanPanel';
+import { WeighInBanner } from '@/app/components/WeighInBanner';
+import { weighInStatus } from '@/lib/automation/weigh-in-gate';
+import { hasWeighInOverride } from '@/server/services/weigh-in-gate.service';
+import { watDateKey } from '@/lib/utils/date';
 import { scheduleInForce, holdState, REASON_LABEL, type FeedReason } from '@/lib/automation/feed-plan';
 
 export default async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
@@ -90,11 +94,14 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
   const cycleDays = b.targetCycleDays || (nurseryBatch ? 42 : 133);
   const standardPlan = !nurseryBatch && cycleDays === 133;
   const progressPct = Math.min((day / cycleDays) * 100, 100);
+  const weighStatus = isOpen ? weighInStatus({ stage: b.stage, dayNumber: day, lastCheckDay: latestCheck?.dayNumber ?? null }) : null;
+  const weighOverridden = weighStatus?.blocksFeedLog ? await hasWeighInOverride(b.id, watDateKey()) : false;
   const daysRemaining = Math.max(cycleDays - day, 0);
 
   return (
     <div className="space-y-6 animate-fade-in">
       <BackButton href={"/batches"} label="Batches" />
+      {weighStatus && <WeighInBanner batchId={b.id} status={weighStatus} canOverride={scope.role !== 'FARM_HAND'} overridden={weighOverridden} />}
       
       <div className="page-header flex-col sm:flex-row items-start sm:items-center gap-4">
         <div>

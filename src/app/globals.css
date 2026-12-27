@@ -77,3 +77,14 @@ body { overflow-x: hidden; }
 }
 .rdp-root .rdp-today:not(.rdp-selected) { font-weight: 700; color: #0f766e; }
 .rdp-root .rdp-dropdown_root select { background: white; border: 1px solid #e2e8f0; border-radius: 6px; padding: 2px 6px; }
+
+/* Phones: tables become stacked cards (headings come from data-label, set by AutoTableLabels). Add .table-scroll to keep a table scrolling sideways. */
+@media (max-width: 767px) {
+  .data-table:not(.table-scroll), .data-table:not(.table-scroll) tbody { display: block; width: 100%; }
+  .data-table:not(.table-scroll) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .data-table:not(.table-scroll) tbody tr:not([data-plain]) { display: block; margin: 0.5rem 0; padding: 0.25rem 0; background: #fff; border: 1px solid rgb(226 232 240); border-radius: 0.75rem; }
+  .data-table:not(.table-scroll) tbody tr:not([data-plain]) td { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.5rem 0.875rem; text-align: right; }
+  .data-table:not(.table-scroll) tbody tr:not([data-plain]) td::before { content: attr(data-label); flex-shrink: 0; font-size: 0.6875rem; font-weight: 500; text-transform: uppercase; letter-spacing: 0.04em; color: rgb(100 116 139); text-align: left; }
+  .data-table:not(.table-scroll) tbody tr:not([data-plain]) td[data-label=""]::before { content: none; }
+  .data-table:not(.table-scroll) tbody tr:not([data-plain]) td[class*="max-w"] { max-width: none; white-space: normal; }
+}

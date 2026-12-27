@@ -5,6 +5,9 @@ import { notFound, redirect } from 'next/navigation';
 import { mealPlan } from '@/lib/automation/feed-plan';
 import { getBatchFeedState } from '@/server/services/batch-state.service';
 import { BackButton } from '@/app/components/ui/BackButton';
+import { WeighInBanner } from '@/app/components/WeighInBanner';
+import { getWeighInStatus, hasWeighInOverride } from '@/server/services/weigh-in-gate.service';
+import { watDateKey, todayFarm } from '@/lib/utils/date';
 
 export default async function LogPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -13,14 +16,15 @@ export default async function LogPage({ params }: { params: Promise<{ id: string
 
   const batch = await prisma.batch.findUnique({
     where: { id },
-    select: { pond: { select: { siteId: true } }, feedSchedules: true, feedHolds: true },
+    select: { id: true, stage: true, stockingDate: true, pond: { select: { siteId: true } }, feedSchedules: true, feedHolds: true },
   });
   if (!batch || !scope.siteIds.includes(batch.pond.siteId)) notFound();
 
   const feeds = await prisma.feedProduct.findMany({ where: { farmId: scope.farmId }, orderBy: { name: 'asc' } });
 
   // Plan from the batch's own weight (progressive, per band), water temperature, schedule and holds.
-  const state = await getBatchFeedState(id);
+  const [state, weighStatus] = await Promise.all([getBatchFeedState(id), getWeighInStatus(batch, todayFarm())]);
+  const overridden = weighStatus.blocksFeedLog ? await hasWeighInOverride(id, watDateKey()) : false;
   const today = new Date();
   const ration = { targetDailyKg: state.ration.targetDailyKg, referenceDailyKg: state.ration.referenceDailyKg };
   const am = mealPlan({ date: today, meal: 'AM', schedules: batch.feedSchedules, holds: batch.feedHolds, ration });
@@ -40,7 +44,8 @@ export default async function LogPage({ params }: { params: Promise<{ id: string
     <div className="space-y-4 max-w-md animate-fade-in">
       <BackButton href={`/batches/${id}`} label="Batch" />
       <div className="page-header"><h1 className="page-title">Daily log</h1></div>
-      <LogForm batchId={id} feeds={feeds} plan={plan} />
+      <WeighInBanner batchId={id} status={weighStatus} canOverride={scope.role !== 'FARM_HAND'} overridden={overridden} />
+      <LogForm batchId={id} feeds={feeds} plan={plan} canOverride={scope.role !== 'FARM_HAND'} />
     </div>
   );
 }
