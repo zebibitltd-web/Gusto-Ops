@@ -5,6 +5,7 @@ import { Dialog } from '@/app/components/ui/Dialog';
 import { createExpense, updateExpense, decideExpense, reverseExpense, getExpenseHistory, type ExpenseEvent } from '@/app/actions/expenses';
 import { canEditExpense, canDecideExpense, canReverseExpense } from '@/lib/finance/expense-rules';
 import { DatePicker } from '@/app/components/ui/DatePicker';
+import { useListView, ListToolbar, ShowMore, CollapsibleCard } from '@/app/components/ui/ListView';
 import { todayLagos } from '@/lib/utils/date-input';
 
 export interface ExpenseRow {
@@ -36,6 +37,7 @@ export function ExpensesClient({ initialExpenses, ponds, role, userId, approvedT
   const isManager = role === 'OWNER' || role === 'MANAGER';
   const filtered = initialExpenses.filter(e => filter === 'ALL' || e.status === filter);
   const total = approvedTotal;
+  const view = useListView<ExpenseRow>(filtered, { text: e => `${e.category} ${e.note ?? ''} ${e.recordedBy} ${e.pond ? `pond ${e.pond}` : 'farm-wide'} ${e.date} ${e.amount}` });
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -73,8 +75,8 @@ export function ExpensesClient({ initialExpenses, ponds, role, userId, approvedT
         <div className="stat-card"><div className="stat-label">Awaiting approval</div><div className="stat-value">{pendingCount}</div></div>
       </div>
 
-      <form onSubmit={handleSubmit} className="card p-5 space-y-4">
-        <h2 className="font-semibold text-slate-900 text-lg">Log New Expense</h2>
+      <CollapsibleCard title="Log new expense" defaultOpen={initialExpenses.length === 0}>
+      <form onSubmit={handleSubmit} className="space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div><label className="label">Category</label><select value={form.category} onChange={e => setForm({ ...form, category: e.target.value })} className="input">{CATEGORIES.map(c => <option key={c}>{c}</option>)}</select></div>
           <div><label className="label">Amount (₦)</label><input required type="number" min="1" placeholder="0" value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })} className="input" /></div>
@@ -85,6 +87,7 @@ export function ExpensesClient({ initialExpenses, ponds, role, userId, approvedT
         <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Add Expense'}</button>
         {msg && <p className="text-sm text-rose-600">{msg}</p>}
       </form>
+      </CollapsibleCard>
 
       <div className="flex gap-2 border-b border-slate-200 pb-2 overflow-x-auto">
         <Tab id="PENDING" label={`Pending Approval${pendingCount ? ` (${pendingCount})` : ''}`} cls="bg-amber-50 text-amber-700" />
@@ -93,10 +96,12 @@ export function ExpensesClient({ initialExpenses, ponds, role, userId, approvedT
         <Tab id="ALL" label="All" cls="bg-slate-100 text-slate-900" />
       </div>
 
+      <ListToolbar view={view} items={filtered} placeholder="Search category, note, pond or person" />
+
       {filtered.length === 0 && <div className="card p-8 text-center text-sm text-slate-500">No expenses in this view.</div>}
 
       <div className="md:hidden space-y-3">
-        {filtered.map(e => (
+        {view.rows.map(e => (
           <button key={e.id} onClick={() => open(e)} className="card p-4 w-full text-left">
             <div className="flex justify-between items-start">
               <div><div className="font-semibold text-slate-900">{e.category}</div><div className="text-xs text-slate-500">{e.pond ? `Pond ${e.pond}` : 'Farm-wide'} · {e.date}</div></div>
@@ -112,7 +117,7 @@ export function ExpensesClient({ initialExpenses, ponds, role, userId, approvedT
         <div className="overflow-x-auto w-full"><table className="data-table">
           <thead><tr><th>Date</th><th>Category</th><th>Note</th><th>Allocation</th><th>Logged By</th><th>Status</th><th className="text-right">Amount</th></tr></thead>
           <tbody>
-            {filtered.map(e => (
+            {view.rows.map(e => (
               <tr key={e.id} onClick={() => open(e)} className="cursor-pointer hover:bg-slate-50">
                 <td>{e.date}</td><td className="font-medium">{e.category}</td>
                 <td className="text-xs text-slate-500 max-w-[220px] truncate">{e.note ?? '—'}</td>
@@ -124,6 +129,7 @@ export function ExpensesClient({ initialExpenses, ponds, role, userId, approvedT
           </tbody>
         </table></div>
       </div>
+      <ShowMore view={view} noun="expenses" />
 
       <Dialog isOpen={!!sel} onClose={() => setSel(null)} title={sel ? `${sel.category} · ${naira(sel.amount)}` : ''}>
         {sel && (

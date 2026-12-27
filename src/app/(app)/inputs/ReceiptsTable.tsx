@@ -7,6 +7,7 @@ import { EmptyState } from '@/app/components/EmptyState';
 import { editInputReceipt, payInputReceipt, voidInputReceipt } from '@/app/actions/receipts';
 import { fmtQty, cleanQty } from '@/lib/qty';
 import { DatePicker } from '@/app/components/ui/DatePicker';
+import { useListView, ListToolbar, ShowMore } from '@/app/components/ui/ListView';
 
 export interface ReceiptRow {
   id: string; date: string; vendor: string; itemType: string; itemName: string;
@@ -19,6 +20,13 @@ const badge = (s: string) => `badge ${s === 'PAID' ? 'badge-success' : s === 'PA
 
 export function ReceiptsTable({ receipts, today }: { receipts: ReceiptRow[]; today: string }) {
   const router = useRouter();
+  const filters = [
+    { key: 'all', label: 'All', test: () => true },
+    { key: 'unpaid', label: 'Unpaid', test: (r: ReceiptRow) => !r.voided && r.status !== 'PAID' },
+    { key: 'instock', label: 'In stock', test: (r: ReceiptRow) => !r.voided && r.remaining > 0 },
+    { key: 'voided', label: 'Voided', test: (r: ReceiptRow) => r.voided },
+  ];
+  const view = useListView<ReceiptRow>(receipts, { text: r => `${r.vendor} ${r.itemType} ${r.itemName} ${r.batch ?? ''} ${r.date}`, filters });
   const [sel, setSel] = useState<ReceiptRow | null>(null);
   const [tab, setTab] = useState<'edit' | 'pay' | 'void'>('edit');
   const [busy, setBusy] = useState(false);
@@ -46,11 +54,12 @@ export function ReceiptsTable({ receipts, today }: { receipts: ReceiptRow[]; tod
 
   return (
     <>
+      <div className="mb-3"><ListToolbar view={view} items={receipts} filters={filters} placeholder="Search vendor, item, batch or date" /></div>
       <div className="card overflow-hidden p-0">
         <div className="overflow-x-auto w-full"><table className="data-table">
           <thead><tr><th>Date</th><th>Vendor</th><th>Item</th><th className="text-right">Qty</th><th className="text-right">Left</th><th className="text-right">Total</th><th>Batch</th><th>Status</th><th></th></tr></thead>
           <tbody>
-            {receipts.map(r => (
+            {view.rows.map(r => (
               <tr key={r.id} className={r.voided ? 'opacity-50' : ''}>
                 <td>{r.date}</td><td>{r.vendor}</td>
                 <td className={r.voided ? 'line-through' : ''}>{r.itemType} — {r.itemName}{r.voided && <span className="ml-2 text-xs text-rose-600 no-underline">voided: {r.voidReason}</span>}</td>
@@ -65,6 +74,7 @@ export function ReceiptsTable({ receipts, today }: { receipts: ReceiptRow[]; tod
           </tbody>
         </table></div>
       </div>
+      <ShowMore view={view} noun="receipts" />
 
       <Dialog isOpen={!!sel} onClose={() => setSel(null)} title={sel ? `${sel.itemName} · ${sel.vendor}` : ''}>
         {sel && (

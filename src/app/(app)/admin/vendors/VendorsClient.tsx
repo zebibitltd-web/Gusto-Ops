@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { createVendor, toggleVendorActive, deleteVendor, updateVendor } from '@/app/actions/admin-vendors';
 import { useRouter } from 'next/navigation';
 import { Dialog } from '@/app/components/ui/Dialog';
+import { useListView, ListToolbar, ShowMore, CollapsibleCard } from '@/app/components/ui/ListView';
 
 export function VendorsClient({ vendors }: { vendors: any[] }) {
   const router = useRouter();
@@ -11,6 +12,13 @@ export function VendorsClient({ vendors }: { vendors: any[] }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   
+  const filters = [
+    { key: 'all', label: 'All', test: () => true },
+    { key: 'active', label: 'Active', test: (v: any) => v.active },
+    { key: 'inactive', label: 'Inactive', test: (v: any) => !v.active },
+  ];
+  const view = useListView<any>(vendors, { text: v => `${v.name} ${v.phone ?? ''} ${v.type.replace(/_/g, ' ')}`, filters });
+
   const [editingVendor, setEditingVendor] = useState<any | null>(null);
 
   async function handleCreate(e: React.FormEvent) {
@@ -33,8 +41,8 @@ export function VendorsClient({ vendors }: { vendors: any[] }) {
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto animate-fade-in">
-      <form onSubmit={handleCreate} className="card p-5 space-y-3">
-        <h2 className="font-semibold text-slate-900">Add New Vendor</h2>
+      <CollapsibleCard title="Add new vendor">
+      <form onSubmit={handleCreate} className="space-y-3">
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
           <input required placeholder="Vendor Name" value={form.name} onChange={e => setForm({...form, name: e.target.value})} className="input" />
           <select value={form.type} onChange={e => setForm({...form, type: e.target.value})} className="input">
@@ -45,12 +53,15 @@ export function VendorsClient({ vendors }: { vendors: any[] }) {
         <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Add Vendor'}</button>
         {msg && <p className="text-sm text-rose-600">{msg}</p>}
       </form>
+      </CollapsibleCard>
+
+      <ListToolbar view={view} items={vendors} filters={filters} placeholder="Search name, phone or type" />
 
       <div className="card overflow-hidden p-0">
         <div className="overflow-x-auto w-full"><table className="data-table">
           <thead><tr><th>Name</th><th>Type</th><th>Phone</th><th>Status</th><th className="text-right">Actions</th></tr></thead>
           <tbody>
-            {vendors.map(v => (
+            {view.rows.map(v => (
               <tr key={v.id}>
                 <td className="font-medium text-slate-900">{v.name}</td>
                 <td>{v.type.replace(/_/g, ' ')}</td>
@@ -66,6 +77,7 @@ export function VendorsClient({ vendors }: { vendors: any[] }) {
           </tbody>
         </table></div>
       </div>
+      <ShowMore view={view} noun="vendors" />
 
       <Dialog isOpen={!!editingVendor} onClose={() => setEditingVendor(null)} title="Edit Vendor">
         {editingVendor && (

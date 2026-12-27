@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { createBuyer, updateBuyerCredit, toggleBuyerActive, calculateCreditLimit } from '@/app/actions/buyers';
 import { useRouter } from 'next/navigation';
 import { Dialog } from '@/app/components/ui/Dialog';
+import { useListView, ListToolbar, ShowMore, CollapsibleCard } from '@/app/components/ui/ListView';
 
 export function BuyersClient({ buyers }: { buyers: any[] }) {
   const router = useRouter();
@@ -11,6 +12,22 @@ export function BuyersClient({ buyers }: { buyers: any[] }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   
+  const owed = (b: any) => b.sales.reduce((a: number, s: any) => a + (s.totalAmount - s.paidAmount), 0);
+  const spent = (b: any) => b.sales.reduce((a: number, s: any) => a + s.totalAmount, 0);
+  const filters = [
+    { key: 'all', label: 'All', test: () => true },
+    { key: 'owes', label: 'Owes money', test: (b: any) => owed(b) > 0 },
+    { key: 'active', label: 'Active', test: (b: any) => b.active },
+    { key: 'inactive', label: 'Inactive', test: (b: any) => !b.active },
+  ];
+  const sorts = [
+    { key: 'name', label: 'Name', compare: (a: any, b: any) => a.name.localeCompare(b.name) },
+    { key: 'owed', label: 'Owes most', compare: (a: any, b: any) => owed(b) - owed(a) },
+    { key: 'spent', label: 'Spent most', compare: (a: any, b: any) => spent(b) - spent(a) },
+  ];
+  const view = useListView<any>(buyers, { text: b => `${b.name} ${b.phone ?? ''} ${b.type}`, filters, sorts });
+  const totalOwed = buyers.reduce((a: number, b: any) => a + owed(b), 0);
+
   const [editingLimit, setEditingLimit] = useState<any | null>(null);
   const [newLimit, setNewLimit] = useState('');
 
@@ -33,8 +50,8 @@ export function BuyersClient({ buyers }: { buyers: any[] }) {
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto animate-fade-in">
-      <form onSubmit={handleCreate} className="card p-5 space-y-4">
-        <div><h2 className="font-semibold text-slate-900 text-lg">Add Buyer</h2><p className="text-sm text-slate-500">Register a new customer and set their initial credit limit.</p></div>
+      <CollapsibleCard title="Add buyer" subtitle="Register a new customer and set their initial credit limit.">
+      <form onSubmit={handleCreate} className="space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <div><label className="label">Business Name</label><input required placeholder="e.g. Ikeja Retail" value={form.name} onChange={e => setForm({...form, name: e.target.value})} className="input" /></div>
           <div><label className="label">Phone Number</label><input type="tel" placeholder="+234..." value={form.phone} onChange={e => setForm({...form, phone: e.target.value})} className="input" /></div>
@@ -44,15 +61,22 @@ export function BuyersClient({ buyers }: { buyers: any[] }) {
         <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Add Buyer'}</button>
         {msg && <p className="text-sm text-rose-600">{msg}</p>}
       </form>
+      </CollapsibleCard>
+
+      <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
+        <h2 className="font-semibold text-slate-900">{buyers.length} buyers</h2>
+        <span className="text-sm text-slate-500">Outstanding in total: <span className={totalOwed > 0 ? 'font-semibold text-rose-600' : ''}>₦{totalOwed.toLocaleString('en-US')}</span></span>
+      </div>
+      <ListToolbar view={view} items={buyers} filters={filters} sorts={sorts} placeholder="Search name, phone or type" />
 
       <div className="card overflow-hidden">
         <div className="overflow-x-auto">
           <div className="overflow-x-auto w-full"><table className="data-table">
             <thead><tr><th>Buyer</th><th>Type</th><th>Phone</th><th className="text-right">Spent</th><th className="text-right">Outstanding</th><th className="text-right">Credit Limit</th><th>Status</th><th className="text-right">Actions</th></tr></thead>
             <tbody>
-              {buyers.map(b => {
-                const totalSpent = b.sales.reduce((a: number, s: any) => a + s.totalAmount, 0);
-                const outstanding = b.sales.reduce((a: number, s: any) => a + (s.totalAmount - s.paidAmount), 0);
+              {view.rows.map(b => {
+                const totalSpent = spent(b);
+                const outstanding = owed(b);
                 return (
                   <tr key={b.id} className={!b.active ? 'opacity-60' : ''}>
                     <td className="font-medium text-slate-900 whitespace-nowrap">{b.name}</td>
@@ -76,6 +100,7 @@ export function BuyersClient({ buyers }: { buyers: any[] }) {
           </table></div>
         </div>
       </div>
+      <ShowMore view={view} noun="buyers" />
 
       <Dialog isOpen={!!editingLimit} onClose={() => setEditingLimit(null)} title={`Edit Credit Limit: ${editingLimit?.name}`}>
         <div className="space-y-4">
