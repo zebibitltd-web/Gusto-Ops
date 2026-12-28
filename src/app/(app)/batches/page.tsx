@@ -70,6 +70,7 @@ export default async function BatchesPage({
         </div>
         {scope.role !== 'FARM_HAND' && (
           <div className="flex flex-wrap gap-2">
+            <Link href="/batches/scorecard" className="btn-secondary">Scorecard</Link>
             <Link href="/batches/sort" className="btn-secondary">Combined sort</Link>
             <Link href="/batches/new" className="btn">+ New batch</Link>
           </div>
