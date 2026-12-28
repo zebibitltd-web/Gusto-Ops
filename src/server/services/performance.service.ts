@@ -3,7 +3,7 @@ import { dateOfBatchDay } from '@/lib/automation/survivors';
 import { windowPerformance, fcrBenchmark, classifyFcr, type WindowResult, type FcrBenchmark, type FcrClass } from '@/lib/automation/performance';
 import { faoRationPct } from '@/lib/automation/ration';
 import { expectedSgrFromRation } from '@/lib/automation/growth-estimate';
-import { fcrTargetFor } from '@/lib/automation/feed-settings';
+import { fcrTargetFor, rationFactorFor } from '@/lib/automation/feed-settings';
 import { getFeedSettings } from './feed-settings.service';
 
 const DAY = 86_400_000;
@@ -81,7 +81,7 @@ export async function getBatchPerformance(batchId: string): Promise<BatchPerform
   const sinceBaseline = points.length >= 2 ? windowBetween(points[0], last) : null;
   const lastInterval = points.length >= 2 ? windowBetween(points[points.length - 2], last) : null;
   const target = fcrTargetFor(b.stage, settings);
-  const factor = b.rationFactor ?? settings.rationFactor;
+  const factor = rationFactorFor(b.stage, b.rationFactor, settings);
   const headline = lastInterval?.fcr ?? sinceBaseline?.fcr ?? null;
 
   let note: string | null = null;

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { faoRationPct, bandKey, bandIndex, dailyRation, typicalPelletMm } from './ration';
+import { faoRationPct, bandKey, bandIndex, dailyRation, typicalPelletMm, pelletAdvice } from './ration';
 import { unionizedFraction, unionizedAmmonia } from './ammonia';
 
 describe('FAO ration table (Table 9)', () => {
@@ -56,7 +56,13 @@ describe('dailyRation', () => {
 
 describe('typicalPelletMm', () => {
   it('steps up with size', () => {
-    expect([2, 10, 30, 100, 300, 700].map(typicalPelletMm)).toEqual([1, 2, 3, 4, 6, 8]);
+    expect([2, 10, 30, 100, 300, 700].map(typicalPelletMm)).toEqual([1, 2, 3, 4, 6, 6]);
+  });
+  it('keeps 6 mm as the base and advises 9 mm from 300 g', () => {
+    expect(pelletAdvice(200)).toEqual({ baseMm: 6, recommendedMm: null });
+    expect(pelletAdvice(299)).toEqual({ baseMm: 6, recommendedMm: null });
+    expect(pelletAdvice(300)).toEqual({ baseMm: 6, recommendedMm: 9 });
+    expect(pelletAdvice(900)).toEqual({ baseMm: 6, recommendedMm: 9 });
   });
 });
 

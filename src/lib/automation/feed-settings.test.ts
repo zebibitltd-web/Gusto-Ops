@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { normalizeFeedSettings, DEFAULT_FEED_SETTINGS, fcrTargetFor } from './feed-settings';
+import { normalizeFeedSettings, DEFAULT_FEED_SETTINGS, fcrTargetFor, rationFactorFor } from './feed-settings';
 
 describe('normalizeFeedSettings', () => {
   it('returns defaults for empty or junk input', () => {
@@ -23,5 +23,20 @@ describe('normalizeFeedSettings', () => {
     const s = normalizeFeedSettings({});
     expect(fcrTargetFor('NURSERY', s)).toBe(1.1);
     expect(fcrTargetFor('GROW_OUT', s)).toBe(1.3);
+  });
+});
+
+describe('ration factor per stage', () => {
+  it('nursery follows the grow-out value until it is set separately (older saved settings)', () => {
+    expect(normalizeFeedSettings({ rationFactor: 0.9 }).rationFactorNursery).toBe(0.9);
+    expect(normalizeFeedSettings({ rationFactor: 0.9, rationFactorNursery: 0.6 }).rationFactorNursery).toBe(0.6);
+    expect(normalizeFeedSettings({ rationFactorNursery: 9 }).rationFactorNursery).toBe(1.2);
+  });
+  it('uses the batch override first, then the farm value for the batch stage', () => {
+    const s = normalizeFeedSettings({ rationFactor: 0.7, rationFactorNursery: 0.9 });
+    expect(rationFactorFor('NURSERY', null, s)).toBe(0.9);
+    expect(rationFactorFor('GROW_OUT', null, s)).toBe(0.7);
+    expect(rationFactorFor('NURSERY', 0.5, s)).toBe(0.5);
+    expect(rationFactorFor('GROW_OUT', undefined, s)).toBe(0.7);
   });
 });

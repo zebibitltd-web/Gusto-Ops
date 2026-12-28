@@ -32,7 +32,7 @@ export function BatchFeedingCard({ state, perf, canEdit, batchId, targetWeightG,
           <h2 className="font-semibold text-slate-900">Feeding & performance <span className={`badge ml-2 ${state.stage === 'NURSERY' ? 'badge-info' : 'badge-neutral'}`}>{state.stage === 'NURSERY' ? 'Nursery' : 'Grow-out'}</span></h2>
           <p className="text-xs text-slate-500">FAO reference × ration factor. SGR and FCR use measured weigh-ins.</p>
         </div>
-        {canEdit && <BatchSettingsForm batchId={batchId} stage={state.stage} targetWeightG={targetWeightG} rationFactor={rationFactor} farmFactor={state.settings.rationFactor} farmTarget={state.stage === 'NURSERY' ? state.settings.targetWeightNurseryG : state.settings.targetWeightGrowoutG} />}
+        {canEdit && <BatchSettingsForm batchId={batchId} stage={state.stage} targetWeightG={targetWeightG} rationFactor={rationFactor} farmFactor={state.stage === 'NURSERY' ? state.settings.rationFactorNursery : state.settings.rationFactor} farmTarget={state.stage === 'NURSERY' ? state.settings.targetWeightNurseryG : state.settings.targetWeightGrowoutG} />}
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-4 text-sm">

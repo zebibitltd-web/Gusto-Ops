@@ -7,8 +7,10 @@ import { parseScenarios } from './performance';
 export const FEED_SETTINGS_KEY = 'feed.settings';
 
 export interface FeedSettings {
-  /** Share of the FAO satiation ration used as the operational daily target (0.3 to 1.2). */
+  /** Share of the FAO satiation ration used as the operational daily target for GROW-OUT batches (0.3 to 1.2). */
   rationFactor: number;
+  /** Same, for NURSERY batches. Starts equal to the grow-out value; set it apart once sampling shows the difference. */
+  rationFactorNursery: number;
   /** Fed below this share of the target counts as reduced (and asks for a reason). */
   shortfallTolerance: number;
   /** Water temperature assumed when none has been logged recently. */
@@ -27,6 +29,7 @@ export interface FeedSettings {
 
 export const DEFAULT_FEED_SETTINGS: FeedSettings = {
   rationFactor: 0.75,
+  rationFactorNursery: 0.75,
   shortfallTolerance: 0.75,
   defaultTempC: 28,
   fcrTargetGrowout: 1.3,
@@ -46,8 +49,11 @@ const clamp = (n: unknown, lo: number, hi: number, d: number) => {
 export function normalizeFeedSettings(raw: unknown): FeedSettings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const d = DEFAULT_FEED_SETTINGS;
+  const rationFactor = clamp(r.rationFactor, 0.3, 1.2, d.rationFactor);
   return {
-    rationFactor: clamp(r.rationFactor, 0.3, 1.2, d.rationFactor),
+    rationFactor,
+    // Farms that saved settings before the nursery value existed keep feeding the nursery at their single ration factor.
+    rationFactorNursery: clamp(r.rationFactorNursery, 0.3, 1.2, rationFactor),
     shortfallTolerance: clamp(r.shortfallTolerance, 0.3, 1, d.shortfallTolerance),
     defaultTempC: clamp(r.defaultTempC, 16, 34, d.defaultTempC),
     fcrTargetGrowout: clamp(r.fcrTargetGrowout, 0.8, 3, d.fcrTargetGrowout),
@@ -62,4 +68,10 @@ export function normalizeFeedSettings(raw: unknown): FeedSettings {
 
 export function fcrTargetFor(stage: string, s: FeedSettings): number {
   return stage === 'NURSERY' ? s.fcrTargetNursery : s.fcrTargetGrowout;
+}
+
+/** Ration factor in force: the batch's own override, else the farm value for its stage. */
+export function rationFactorFor(stage: string, batchFactor: number | null | undefined, s: FeedSettings): number {
+  if (batchFactor != null) return batchFactor;
+  return stage === 'NURSERY' ? s.rationFactorNursery : s.rationFactor;
 }

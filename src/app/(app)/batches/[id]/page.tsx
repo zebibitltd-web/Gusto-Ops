@@ -20,6 +20,9 @@ import { getBatchPerformance } from '@/server/services/performance.service';
 import { getBatchBaseline } from '@/lib/automation/baseline';
 import { FeedPlanPanel, type FeedPlanView } from './FeedPlanPanel';
 import { WeighInBanner } from '@/app/components/WeighInBanner';
+import { DensityNote } from '@/app/components/DensityNote';
+import { FeedByPelletCard } from '@/app/components/FeedByPelletCard';
+import { feedByPellet } from '@/lib/finance/feed-by-pellet';
 import { weighInStatus } from '@/lib/automation/weigh-in-gate';
 import { hasWeighInOverride } from '@/server/services/weigh-in-gate.service';
 import { watDateKey } from '@/lib/utils/date';
@@ -68,6 +71,7 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
   const noFishLeft = !!liveBaseline && liveBaseline.survivors <= 0;
 
   const isOpen = b.status === 'ACTIVE' || b.status === 'HARVESTING';
+  const pelletLogs = await prisma.dailyLog.findMany({ where: { batchId: b.id, feedActualKg: { gt: 0 } }, select: { pelletSizeMm: true, feedActualKg: true, feedCost: true } });
   const [feedState, perf] = isOpen ? await Promise.all([getBatchFeedState(b.id), getBatchPerformance(b.id)]) : [null, null];
 
   const canSeeCosts = scope.role !== 'FARM_HAND';
@@ -101,6 +105,7 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
   return (
     <div className="space-y-6 animate-fade-in">
       <BackButton href={"/batches"} label="Batches" />
+      {feedState && (b.status === 'ACTIVE' || b.status === 'HARVESTING') && <DensityNote stage={feedState.stage} count={feedState.survivors} />}
       {weighStatus && <WeighInBanner batchId={b.id} status={weighStatus} canOverride={scope.role !== 'FARM_HAND'} overridden={weighOverridden} />}
       
       <div className="page-header flex-col sm:flex-row items-start sm:items-center gap-4">
@@ -177,6 +182,7 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
       )}
 
       {projection && <ProjectionCard projection={projection} />}
+      <FeedByPelletCard bands={feedByPellet(pelletLogs)} />
       {feedState && <BatchFeedingCard state={feedState} perf={perf} canEdit={scope.role !== 'FARM_HAND'} batchId={b.id} targetWeightG={b.targetWeightG} rationFactor={b.rationFactor} />}
 
       {(b.status === 'ACTIVE' || b.status === 'HARVESTING') && (

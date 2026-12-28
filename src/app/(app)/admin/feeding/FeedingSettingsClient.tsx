@@ -5,11 +5,11 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { saveFeedingSettings, applyScheduleToBatches, reevaluateLogs } from '@/app/actions/feed-settings';
 
-interface S { rationFactor: number; shortfallTolerance: number; defaultTempC: number; fcrTargetGrowout: number; fcrTargetNursery: number; fcrAlertMultiplier: number; fcrScenarios: string; targetWeightGrowoutG: number; targetWeightNurseryG: number; staleWeightDays: number }
+interface S { rationFactor: number; rationFactorNursery: number; shortfallTolerance: number; defaultTempC: number; fcrTargetGrowout: number; fcrTargetNursery: number; fcrAlertMultiplier: number; fcrScenarios: string; targetWeightGrowoutG: number; targetWeightNurseryG: number; staleWeightDays: number }
 
 export function FeedingSettingsClient({ settings, batches }: { settings: S; batches: { id: string; label: string; stage: string; schedule: string }[] }) {
   const router = useRouter();
-  const [s, setS] = useState({ ...settings, rationFactor: String(Math.round(settings.rationFactor * 100)), shortfallTolerance: String(Math.round(settings.shortfallTolerance * 100)), fcrAlertMultiplier: String(settings.fcrAlertMultiplier) } as unknown as Record<string, string>);
+  const [s, setS] = useState({ ...settings, rationFactor: String(Math.round(settings.rationFactor * 100)), rationFactorNursery: String(Math.round(settings.rationFactorNursery * 100)), shortfallTolerance: String(Math.round(settings.shortfallTolerance * 100)), fcrAlertMultiplier: String(settings.fcrAlertMultiplier) } as unknown as Record<string, string>);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [pick, setPick] = useState<string[]>([]);
@@ -22,7 +22,7 @@ export function FeedingSettingsClient({ settings, batches }: { settings: S; batc
   async function save(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setMsg(null);
     const r = await saveFeedingSettings({
-      rationFactor: num('rationFactor') / 100, shortfallTolerance: num('shortfallTolerance') / 100, defaultTempC: num('defaultTempC'),
+      rationFactor: num('rationFactor') / 100, rationFactorNursery: num('rationFactorNursery') / 100, shortfallTolerance: num('shortfallTolerance') / 100, defaultTempC: num('defaultTempC'),
       fcrTargetGrowout: num('fcrTargetGrowout'), fcrTargetNursery: num('fcrTargetNursery'), fcrAlertMultiplier: num('fcrAlertMultiplier'),
       fcrScenarios: s.fcrScenarios, targetWeightGrowoutG: num('targetWeightGrowoutG'), targetWeightNurseryG: num('targetWeightNurseryG'), staleWeightDays: num('staleWeightDays'),
     });
@@ -54,7 +54,8 @@ export function FeedingSettingsClient({ settings, batches }: { settings: S; batc
       <form onSubmit={save} className="card p-5 space-y-4">
         <div><h2 className="font-semibold text-slate-900">Farm defaults</h2><p className="text-xs text-slate-500">Ration factor scales the FAO reference. Calibrate against measured FCR.</p></div>
         <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-          <F k="rationFactor" label="Ration (% of FAO)" hint="Default 75. Raise it if FCR is good but growth is slow." />
+          <F k="rationFactor" label="Ration, grow-out (% of FAO)" hint="Default 75. Raise it if FCR is good but growth is slow." />
+          <F k="rationFactorNursery" label="Ration, nursery (% of FAO)" hint="Default 75. Bulk sampling confirms it. A batch can override it." />
           <F k="shortfallTolerance" label="Reduced-feed threshold (%)" hint="Feeding below this share of target asks for a reason." />
           <F k="defaultTempC" label="Assumed water temp (°C)" hint="Used until a temperature is logged." step="0.5" />
           <F k="fcrTargetGrowout" label="FCR target: grow-out" hint="FAO: about 1.2 achievable, typical 1.1–1.6." step="0.05" />

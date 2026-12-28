@@ -74,12 +74,24 @@ export function dailyRation(o: { biomassKg: number; weightG: number; tempC: numb
   };
 }
 
-/** Typical manufacturer pellet size by fish weight (guide only: the feed product label is the authority). */
+/**
+ * Pellet size by fish weight (guide only: the feed product label is the authority).
+ * Above 150 g the farm feeds Aqua G on the 6 mm pellet as its base; from 300 g a 9 mm pellet is recommended.
+ */
+export const PELLET_BASE_LARGE_MM = 6;
+export const PELLET_RECOMMEND_FROM_G = 300;
+export const PELLET_RECOMMENDED_LARGE_MM = 9;
+
 export function typicalPelletMm(weightG: number): number {
   if (weightG <= 5) return 1;
   if (weightG <= 15) return 2;
   if (weightG <= 50) return 3;
   if (weightG <= 150) return 4;
-  if (weightG <= 400) return 6;
-  return 8;
+  return PELLET_BASE_LARGE_MM;
+}
+
+/** The pellet the farm feeds as its base and the larger one advised at this weight (null while there is no advice). */
+export function pelletAdvice(weightG: number): { baseMm: number; recommendedMm: number | null } {
+  const baseMm = typicalPelletMm(weightG);
+  return { baseMm, recommendedMm: weightG >= PELLET_RECOMMEND_FROM_G ? PELLET_RECOMMENDED_LARGE_MM : null };
 }

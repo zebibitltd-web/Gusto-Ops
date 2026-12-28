@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import { DensityNote } from '@/app/components/DensityNote';
 import { useRouter } from 'next/navigation';
 import { transferFish } from '@/app/actions/batch-transfer';
 import { DatePicker } from '@/app/components/ui/DatePicker';
@@ -77,6 +78,7 @@ export function TransferClient({
         <div>
           <label className="label">Fish count (max {available})</label>
           <input type="number" min={1} max={available} value={form.fishCount} onChange={e => setForm({ ...form, fishCount: e.target.value })} className="input" required />
+          <DensityNote stage={Number(form.avgWeightG) >= 25 ? 'GROW_OUT' : (nursery ? 'NURSERY' : 'GROW_OUT')} count={Number(form.fishCount)} className="mt-2" />
         </div>
         <div>
           <label className="label">Average weight (g)</label>

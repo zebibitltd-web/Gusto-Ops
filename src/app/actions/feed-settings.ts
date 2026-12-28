@@ -20,7 +20,7 @@ async function manager() {
 const done = () => { revalidatePath('/admin/feeding'); revalidatePath('/dashboard'); revalidatePath('/batches'); };
 
 const settingsSchema = z.object({
-  rationFactor: z.number(), shortfallTolerance: z.number(), defaultTempC: z.number(),
+  rationFactor: z.number(), rationFactorNursery: z.number().optional(), shortfallTolerance: z.number(), defaultTempC: z.number(),
   fcrTargetGrowout: z.number(), fcrTargetNursery: z.number(), fcrAlertMultiplier: z.number(),
   fcrScenarios: z.string().max(60), targetWeightGrowoutG: z.number(), targetWeightNurseryG: z.number(), staleWeightDays: z.number(),
 });

@@ -7,6 +7,7 @@ import { DatePicker } from '@/app/components/ui/DatePicker';
 import { todayLagos } from '@/lib/utils/date-input';
 import Link from 'next/link';
 import { WeighInOverride } from '@/app/components/WeighInOverride';
+import { pelletAdvice } from '@/lib/automation/ration';
 
 interface FeedProduct {
   id: string;
@@ -112,7 +113,7 @@ export function LogForm({ batchId, feeds, plan, canOverride = false }: { batchId
             <div><dt className="text-slate-500">Avg weight</dt><dd className="font-semibold text-slate-900">{plan.info.weightG} g{plan.info.weightEstimated && <span className="font-normal text-slate-500"> est.</span>}</dd></div>
             <div><dt className="text-slate-500">Water</dt><dd className="font-semibold text-slate-900">{plan.info.tempC} °C{plan.info.tempSource === 'DEFAULT' && <span className="font-normal text-slate-500"> default</span>}</dd></div>
             <div><dt className="text-slate-500">Daily target</dt><dd className="font-semibold text-slate-900">{plan.info.targetDailyKg} kg <span className="font-normal text-slate-500">· FAO {plan.info.referenceDailyKg}</span></dd></div>
-            <div><dt className="text-slate-500">Pellet</dt><dd className="font-semibold text-slate-900">~{plan.info.pelletMm} mm</dd></div>
+            <div><dt className="text-slate-500">Pellet</dt><dd className="font-semibold text-slate-900">~{plan.info.pelletMm} mm{pelletAdvice(plan.info.weightG).recommendedMm != null && plan.info.pelletMm < (pelletAdvice(plan.info.weightG).recommendedMm as number) && <span className="font-normal text-slate-500"> · {pelletAdvice(plan.info.weightG).recommendedMm} mm advised</span>}</dd></div>
             {mp && mp.scheduled && (
               <div className="col-span-2 sm:col-span-4 border-t border-slate-200 pt-2 flex flex-wrap items-baseline gap-x-3">
                 <dt className="text-slate-500">{SHIFT_LABEL[form.meal]} shift</dt>

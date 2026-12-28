@@ -3,7 +3,7 @@ import { getBatchBaseline } from '@/lib/automation/baseline';
 import { daysBetween } from '@/lib/utils/date';
 import { dailyRation, faoRationPct, bandKey, typicalPelletMm, type Ration } from '@/lib/automation/ration';
 import { estimateWeightNow, expectedSgrFromRation, type WeightEstimate, type WeightPoint } from '@/lib/automation/growth-estimate';
-import { fcrTargetFor, type FeedSettings } from '@/lib/automation/feed-settings';
+import { fcrTargetFor, rationFactorFor, type FeedSettings } from '@/lib/automation/feed-settings';
 import { getFeedSettings } from './feed-settings.service';
 
 const DAY = 86_400_000;
@@ -61,7 +61,7 @@ export async function getBatchFeedState(batchId: string, date: Date = new Date()
   const logged = b.logs[0];
   const tempFresh = !!logged && logged.waterTempC != null && Math.abs(date.getTime() - logged.date.getTime()) <= 3 * DAY;
   const tempC = tempFresh ? (logged!.waterTempC as number) : settings.defaultTempC;
-  const factor = b.rationFactor ?? settings.rationFactor;
+  const factor = rationFactorFor(b.stage, b.rationFactor, settings);
 
   const expectedSgr = expectedSgrFromRation(faoRationPct(last.weightG, tempC) * factor, fcrTargetFor(b.stage, settings));
   const weight = estimateWeightNow({ points, todayDay: dayNumber, expectedSgrPct: expectedSgr, freshDays: settings.staleWeightDays });

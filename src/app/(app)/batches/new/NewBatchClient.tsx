@@ -1,6 +1,7 @@
 'use client';
 import { confirmAction, promptText, notify } from '@/lib/ui/dialogs';
 import { useState } from 'react';
+import { DensityNote } from '@/app/components/DensityNote';
 import { useRouter } from 'next/navigation';
 import { useOnlineMutation } from '@/lib/offline/useMutation';
 import { DatePicker } from '@/app/components/ui/DatePicker';
@@ -76,7 +77,7 @@ export function NewBatchClient({ ponds, feedProducts }: { ponds: PondOpt[], feed
         {isResting && <p className="text-xs text-amber-600 mt-1 font-medium">⚠️ This pond is resting. You will be prompted to override.</p>}
       </div>
       <div><label className="label">Stocking date</label><DatePicker value={form.stockingDate} className="input" required onChange={(v) => setForm({ ...form, stockingDate: v })} /></div>
-      <div><label className="label">Fingerlings stocked</label><input type="number" value={form.fingerlingsStocked} onChange={e => setForm({ ...form, fingerlingsStocked: e.target.value })} className="input" required min={1} /></div>
+      <div><label className="label">Fingerlings stocked</label><input type="number" value={form.fingerlingsStocked} onChange={e => setForm({ ...form, fingerlingsStocked: e.target.value })} className="input" required min={1} /><DensityNote stage={form.stage === 'AUTO' ? (Number(form.avgStartWeightG) >= 25 ? 'GROW_OUT' : 'NURSERY') : form.stage} count={Number(form.fingerlingsStocked)} className="mt-2" /></div>
       <div><label className="label">Average start weight (g)</label><input type="number" step="0.1" value={form.avgStartWeightG} onChange={e => setForm({ ...form, avgStartWeightG: e.target.value })} className="input" required /></div>
       <div>
         <label className="label">Stage</label>
