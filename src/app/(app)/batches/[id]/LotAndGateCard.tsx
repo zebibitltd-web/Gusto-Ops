@@ -1,4 +1,5 @@
 import { LotForm } from './LotForm';
+import { StockedCountForm } from './StockedCountForm';
 import { lotAgeDays } from '@/lib/automation/lot';
 import { nurseryGate, growOutSortGate, juvenileCost } from '@/lib/automation/stage-gates';
 
@@ -7,6 +8,8 @@ const fmtDate = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', mon
 /** Origin and age of the fish, the next stage gate, and (for nursery batches) what one fish costs against a bought-in juvenile. */
 export function LotAndGateCard(p: {
   batchId: string; stage: string; open: boolean; canEdit: boolean; showCosts: boolean;
+  /** Stocked count, and whether it can be corrected here (open batch not created by a transfer). */
+  stocked: number; canCorrectStocked: boolean;
   lotId: string | null; hatchDate: Date | null; supplierName: string | null; purchasePricePerFish: number | null; stockingDate: Date;
   meanWeightG: number | null; survivors: number | null; totalCost: number | null; dayNumber: number;
   graduationG: number; nurseryExpectedDays: number; sortTriggerG: number; juvenileBenchmark: number;
@@ -29,7 +32,10 @@ export function LotAndGateCard(p: {
           <h3 className="font-semibold text-slate-900">Origin and stage</h3>
           <p className="text-xs text-slate-500">Where these fish came from, how old they are, and when they move on.</p>
         </div>
+        <div className="flex flex-wrap gap-2 justify-end">
+        {p.canEdit && p.canCorrectStocked && <StockedCountForm batchId={p.batchId} stocked={p.stocked} />}
         {p.canEdit && <LotForm batchId={p.batchId} lotId={p.lotId} hatchDate={p.hatchDate ? p.hatchDate.toISOString().slice(0, 10) : null} supplierName={p.supplierName} purchasePricePerFish={p.purchasePricePerFish} />}
+        </div>
       </div>
 
       <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-3 text-sm">
