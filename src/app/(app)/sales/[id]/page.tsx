@@ -10,6 +10,7 @@ import { LinkHarvestForm } from './LinkHarvestForm';
 import { CorrectFishCount } from './CorrectFishCount';
 import { BackButton } from '@/app/components/ui/BackButton';
 import { TraceabilityTimeline } from '@/app/components/TraceabilityTimeline';
+import { describeLine } from '@/lib/finance/juvenile-sale';
 
 export default async function SaleDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -59,7 +60,7 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
       source: `${s.batch ? `Pond ${s.batch.pond.code}` : (s.referralSite ? s.referralSite.name : 'Trading')} (${s.saleType.replace('_', ' ').toLowerCase()})`,
       totalAmount: s.totalAmount, paidAmount: s.paidAmount,
       buyer: { name: s.buyer.name, phone: s.buyer.phone },
-      lines: s.lines.map(l => ({ gradeCode: l.gradeCode, weightKg: l.weightKg, unitPrice: l.unitPrice, lineTotal: l.lineTotal })),
+      lines: s.lines.map(l => ({ gradeCode: l.gradeCode, weightKg: l.weightKg, unitPrice: l.unitPrice, lineTotal: l.lineTotal, priceBasis: l.priceBasis, fishCount: l.fishCount })),
       trace,
     },
     payments: s.payments.map(p => ({ id: p.id, date: iso(p.date), amount: p.amount, method: p.method, reference: p.reference })),
@@ -140,10 +141,10 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
       <section className="card p-6">
         <h2 className="font-semibold text-slate-900 mb-3">Line items</h2>
         <div className="overflow-x-auto w-full"><table className="data-table">
-          <thead><tr><th>Grade</th><th className="text-right">Weight</th><th className="text-right">₦/kg</th><th className="text-right">Total</th></tr></thead>
+          <thead><tr><th>Grade</th><th className="text-right">Quantity</th><th className="text-right">Price</th><th className="text-right">Total</th></tr></thead>
           <tbody>
             {s.lines.map(l => (
-              <tr key={l.id}><td>{l.gradeCode}</td><td className="text-right">{l.weightKg} kg</td><td className="text-right">₦{l.unitPrice.toLocaleString('en-US')}</td><td className="text-right font-medium">₦{l.lineTotal.toLocaleString('en-US')}</td></tr>
+              <tr key={l.id}><td>{l.gradeCode === 'JUVENILE' ? 'Juveniles' : l.gradeCode}</td><td className="text-right">{describeLine(l).qty}{l.priceBasis === 'FISH' && <div className="text-xs text-slate-500">{l.weightKg} kg</div>}</td><td className="text-right">{describeLine(l).price}</td><td className="text-right font-medium">₦{l.lineTotal.toLocaleString('en-US')}</td></tr>
             ))}
           </tbody>
         </table></div>

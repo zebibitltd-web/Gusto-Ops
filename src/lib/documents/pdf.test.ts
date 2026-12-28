@@ -42,6 +42,14 @@ describe('pdf documents', () => {
     expect(buildReceiptPdf(gap, 'p1', null)).not.toBeNull();
     if (process.env.PDF_OUT) writeFileSync(`${process.env.PDF_OUT}/invoice-gap.pdf`, Buffer.from(buildInvoicePdf(gap, logo).output('arraybuffer')));
   });
+  it('prints a juvenile sale by fish count with the price per fish', () => {
+    const juvenile = { ...data, sale: { ...data.sale, totalAmount: 300000, lines: [{ gradeCode: 'JUVENILE', weightKg: 60, unitPrice: 300, lineTotal: 300000, priceBasis: 'FISH', fishCount: 1000 }] } };
+    const doc = buildInvoicePdf(juvenile, null);
+    expect(doc.getNumberOfPages()).toBe(1);
+    const text = Buffer.from(doc.output('arraybuffer')).toString('latin1');
+    expect(text).toContain('1,000 fish');
+    expect(text).toContain('per fish');
+  });
   it('handles many lines across pages', () => {
     const many = { ...data, sale: { ...data.sale, lines: Array.from({ length: 60 }, (_, i) => ({ gradeCode: `G${i}`, weightKg: 10, unitPrice: 100, lineTotal: 1000 })) } };
     expect(buildInvoicePdf(many, null).getNumberOfPages()).toBeGreaterThan(1);

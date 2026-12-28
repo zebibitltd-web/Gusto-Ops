@@ -1,5 +1,6 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { describeLine } from '@/lib/finance/juvenile-sale';
 import { formatNgn, amountInWords, paymentsWithBalance, receiptNo, type PaymentLike } from './money';
 
 export interface DocFarm { name: string; location: string | null; logoUrl: string | null }
@@ -7,7 +8,7 @@ export interface DocSale {
   invoiceNo: string; date: string; dueDate: string; paymentTermsDays: number; status: string; source: string;
   totalAmount: number; paidAmount: number;
   buyer: { name: string; phone: string | null };
-  lines: { gradeCode: string; weightKg: number; unitPrice: number; lineTotal: number }[];
+  lines: { gradeCode: string; weightKg: number; unitPrice: number; lineTotal: number; priceBasis?: string | null; fishCount?: number | null }[];
   trace: DocTrace;
 }
 /** Where the fish came from. `null` fields mean "not recorded" and are printed as such, never left blank. */
@@ -162,8 +163,11 @@ export function buildInvoicePdf(d: DocData, logo: Logo | null): jsPDF {
 
   autoTable(doc, {
     startY: y + 26,
-    head: [['#', 'Description', 'Qty (kg)', 'Unit price', 'Amount']],
-    body: sale.lines.map((l, i) => [String(i + 1), `Live fish, grade ${l.gradeCode}`, kg(l.weightKg), formatNgn(l.unitPrice), formatNgn(l.lineTotal)]),
+    head: [['#', 'Description', 'Quantity', 'Unit price', 'Amount']],
+    body: sale.lines.map((l, i) => {
+      const byFish = l.priceBasis === 'FISH' && !!l.fishCount;
+      return [String(i + 1), byFish ? `Live juvenile fish, average ${kg((l.weightKg * 1000) / (l.fishCount as number))} g` : `Live fish, grade ${l.gradeCode}`, byFish ? describeLine(l).qty : `${kg(l.weightKg)} kg`, byFish ? `${formatNgn(l.unitPrice)} per fish` : formatNgn(l.unitPrice), formatNgn(l.lineTotal)];
+    }),
     theme: 'plain', margin: { left: M, right: M },
     styles: { fontSize: 9, cellPadding: { top: 3, bottom: 3, left: 2, right: 2 }, textColor: INK, lineColor: LINE, lineWidth: { bottom: 0.2 } },
     headStyles: { fillColor: TEAL, textColor: 255, fontStyle: 'bold', lineWidth: 0 },

@@ -425,6 +425,9 @@ model SaleLine {
   weightKg  Float
   unitPrice Float
   lineTotal Float
+  /// KG: unitPrice is naira per kg of weightKg. FISH: unitPrice is naira per fish and fishCount is the number sold (weightKg is then the count x average weight, kept for stock and harvest totals).
+  priceBasis String @default("KG")
+  fishCount  Int?
 }
 
 model Payment {

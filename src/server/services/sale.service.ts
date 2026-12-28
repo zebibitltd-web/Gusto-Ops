@@ -5,6 +5,7 @@ import { appError } from '@/lib/api-error';
 import { checkSaleStock, isLikelyDuplicateSale, isLikelyDuplicatePayment, checkHarvestCount, creditCheck, harvestWeightCheck } from '@/lib/finance/sale-guards';
 import { getBatchBaseline } from '@/lib/automation/baseline';
 import { round2, lineAmount, sumAmounts, formatInvoiceNo } from '@/lib/finance/money';
+import { planJuvenileSale, JUVENILE_GRADE } from '@/lib/finance/juvenile-sale';
 import { watDateKey } from '@/lib/utils/date';
 import { getBatchFeedState } from './batch-state.service';
 import { resolveFishCount, ESTIMATED_COUNT_NOTE } from './fish-count';
@@ -19,7 +20,8 @@ export interface SaleInput {
   harvestId?: string;
   date: string; 
   paymentTermsDays: number;
-  lines: { gradeCode: string; weightKg: number; unitPrice: number }[];
+  /** Priced per kg by default. A line with priceBasis FISH is priced per fish (see `juvenile`). */
+  lines: { gradeCode: string; weightKg: number; unitPrice: number; priceBasis?: 'KG' | 'FISH'; fishCount?: number }[];
   /** The user confirmed this is a different sale from a similar one already recorded. */
   confirmDuplicate?: boolean;
   /** The person confirmed the average fish weight of a pond-side sale, although it is far from the latest weigh-in. */
@@ -31,13 +33,38 @@ export interface SaleInput {
    * recorded together with the sale (managers and owners only). Removes the need to enter the harvest first.
    */
   pondSide?: { fishCount?: number; harvestMortalityCount?: number };
+  /**
+   * Juveniles sold by count, from a nursery batch (managers and owners only). Records one per-fish line and a partial harvest
+   * of exactly those fish, so they leave the pond's headcount. Use instead of `lines`.
+   */
+  juvenile?: { fishCount: number; avgWeightG: number; pricePerFish: number; harvestMortalityCount?: number };
 }
+
+const lineOf = (l: { weightKg: number; unitPrice: number; priceBasis?: string; fishCount?: number }) =>
+  l.priceBasis === 'FISH' ? lineAmount(l.fishCount ?? 0, l.unitPrice) : lineAmount(l.weightKg, l.unitPrice);
 
 export async function createSale(input: SaleInput, userId: string, siteIds: string[], userRole: string) {
   let pondFish: { count: number; estimated: boolean } | null = null;
+
+  // Juveniles by count become one per-fish line, recorded with a partial harvest of exactly those fish.
+  let lines = input.lines;
+  let ps = input.pondSide;
+  let juvenileKgPrice = 0;
+  if (input.juvenile) {
+    if (input.saleType !== 'OWN_FARM') throw Object.assign(new Error('Juvenile sales are for own-farm sales only'), { status: 400 });
+    if (userRole === 'FARM_HAND') throw Object.assign(new Error('Ask a manager or the owner to record a juvenile sale.'), { status: 403 });
+    if (input.pondSide || input.harvestId || input.lines.length > 0) throw Object.assign(new Error('A juvenile sale is priced by count. Do not add weight lines, a harvest or a pond-side sale to it.'), { status: 400 });
+    const plan = planJuvenileSale(input.juvenile);
+    if (!plan.ok) throw Object.assign(new Error(plan.message), { status: 400 });
+    lines = [{ gradeCode: JUVENILE_GRADE, weightKg: plan.weightKg, unitPrice: plan.pricePerFish, priceBasis: 'FISH', fishCount: plan.fishCount }];
+    ps = { fishCount: plan.fishCount, harvestMortalityCount: input.juvenile.harvestMortalityCount };
+    juvenileKgPrice = plan.pricePerKgEquivalent;
+  } else if (input.lines.length === 0) {
+    throw Object.assign(new Error('Add at least one sale line.'), { status: 400 });
+  }
   // 1. Validate Batch for Own Farm sales
-  if (input.pondSide && input.saleType !== 'OWN_FARM') throw Object.assign(new Error('Pond-side harvest sales are for own-farm sales only'), { status: 400 });
-  if (input.pondSide && userRole === 'FARM_HAND') throw Object.assign(new Error('Ask a manager or the owner to record a pond-side sale.'), { status: 403 });
+  if (ps && input.saleType !== 'OWN_FARM') throw Object.assign(new Error('Pond-side harvest sales are for own-farm sales only'), { status: 400 });
+  if (ps && userRole === 'FARM_HAND') throw Object.assign(new Error('Ask a manager or the owner to record a pond-side sale.'), { status: 403 });
 
   if (input.saleType === 'OWN_FARM') {
     if (!input.batchId) throw Object.assign(new Error('Batch is required for own farm sales'), { status: 400 });
@@ -46,11 +73,13 @@ export async function createSale(input: SaleInput, userId: string, siteIds: stri
     if (!batch) throw Object.assign(new Error('Batch not found'), { status: 404 });
     if (!siteIds.includes(batch.pond.siteId)) throw Object.assign(new Error('Forbidden'), { status: 403 });
 
-    if (input.pondSide) {
+    if (input.juvenile && batch.stage !== 'NURSERY') throw Object.assign(new Error('Juveniles are sold from a nursery batch. Sell grow-out fish by weight.'), { status: 400 });
+
+    if (ps) {
       if (input.harvestId) throw Object.assign(new Error('Choose either an existing harvest or a pond-side sale, not both.'), { status: 400 });
       if (batch.status === 'CLOSED' || batch.status === 'ARCHIVED') throw Object.assign(new Error('This batch is closed and no longer accepts new records.'), { status: 409 });
-      const kgNow = input.lines.reduce((a, l) => a + l.weightKg, 0);
-      const fc = await resolveFishCount(input.batchId, kgNow, input.pondSide.fishCount);
+      const kgNow = lines.reduce((a, l) => a + l.weightKg, 0);
+      const fc = input.juvenile ? { count: input.juvenile.fishCount, estimated: false } : await resolveFishCount(input.batchId, kgNow, ps.fishCount);
       pondFish = fc;
       if (!fc.estimated && !input.confirmWeight) {
         const st = await getBatchFeedState(input.batchId).catch(() => null);
@@ -60,7 +89,7 @@ export async function createSale(input: SaleInput, userId: string, siteIds: stri
       if (!fc.estimated && !input.confirmDuplicate) {
         const baseline = await getBatchBaseline(input.batchId);
         if (baseline) {
-          const c = checkHarvestCount(baseline.survivors, fc.count, input.pondSide.harvestMortalityCount ?? 0);
+          const c = checkHarvestCount(baseline.survivors, fc.count, ps.harvestMortalityCount ?? 0);
           if (!c.ok) throw appError(409, 'OVERCOUNT', c.message ?? 'Fish count is higher than the fish remaining.');
         }
       }
@@ -96,7 +125,7 @@ export async function createSale(input: SaleInput, userId: string, siteIds: stri
   }
 
   // 4. Setup totals and dates
-  const total = sumAmounts(input.lines.map(l => lineAmount(l.weightKg, l.unitPrice)));
+  const total = sumAmounts(lines.map(lineOf));
   const dueDate = new Date(input.date);
   dueDate.setDate(dueDate.getDate() + input.paymentTermsDays);
 
@@ -128,8 +157,8 @@ export async function createSale(input: SaleInput, userId: string, siteIds: stri
       }
 
       // Overselling guard (own-farm sales only): sold weight can never exceed what was harvested.
-      if (input.saleType === 'OWN_FARM' && !input.pondSide) {
-        const newKg = input.lines.reduce((a, l) => a + l.weightKg, 0);
+      if (input.saleType === 'OWN_FARM' && !ps) {
+        const newKg = lines.reduce((a, l) => a + l.weightKg, 0);
         const live = { not: 'REJECTED' as const };
         const [harvested, sold] = await Promise.all([
           tx.harvestEvent.aggregate({ where: { batchId: input.batchId }, _sum: { liveWeightKg: true } }),
@@ -156,16 +185,16 @@ export async function createSale(input: SaleInput, userId: string, siteIds: stri
 
       // Pond-side sale: record the partial harvest in the same transaction, then link the sale to it.
       let linkedHarvestId = input.harvestId ?? null;
-      if (input.pondSide && input.batchId) {
-        const kg = input.lines.reduce((a, l) => a + l.weightKg, 0);
+      if (ps && input.batchId) {
+        const kg = lines.reduce((a, l) => a + l.weightKg, 0);
         const h = await tx.harvestEvent.create({
           data: {
             batchId: input.batchId, date: new Date(input.date), type: 'PARTIAL', method: 'pond-side',
             fishCount: pondFish!.count, liveWeightKg: kg,
             avgWeightG: (kg * 1000) / Math.max(pondFish!.count, 1),
-            harvestMortalityCount: input.pondSide.harvestMortalityCount ?? 0,
-            notes: pondFish!.estimated ? `Recorded together with a pond-side sale. ${ESTIMATED_COUNT_NOTE}` : 'Recorded together with a pond-side sale', enteredById: userId,
-            lines: { create: input.lines.map((l, i) => ({ gradeCode: l.gradeCode, count: i === 0 ? pondFish!.count : 0, weightKg: l.weightKg, unitPrice: l.unitPrice, lineTotal: lineAmount(l.weightKg, l.unitPrice) })) },
+            harvestMortalityCount: ps.harvestMortalityCount ?? 0,
+            notes: input.juvenile ? 'Juveniles sold by count' : pondFish!.estimated ? `Recorded together with a pond-side sale. ${ESTIMATED_COUNT_NOTE}` : 'Recorded together with a pond-side sale', enteredById: userId,
+            lines: { create: lines.map((l, i) => ({ gradeCode: l.gradeCode, count: i === 0 ? pondFish!.count : 0, weightKg: l.weightKg, unitPrice: l.priceBasis === 'FISH' ? juvenileKgPrice : l.unitPrice, lineTotal: lineOf(l) })) },
           },
         });
         await tx.batch.updateMany({ where: { id: input.batchId, status: 'ACTIVE' }, data: { status: 'HARVESTING' } });
@@ -207,7 +236,7 @@ export async function createSale(input: SaleInput, userId: string, siteIds: stri
           harvestId: linkedHarvestId,
           buyerId: input.buyerId, invoiceNo, date: new Date(input.date), dueDate, totalAmount: total,
           paidAmount: initialPaid, paymentTermsDays: input.paymentTermsDays, status: initialStatus,
-          lines: { create: input.lines.map(l => ({ ...l, lineTotal: lineAmount(l.weightKg, l.unitPrice) })) },
+          lines: { create: lines.map(l => ({ ...l, lineTotal: lineOf(l) })) },
         },
       });
       

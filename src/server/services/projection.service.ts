@@ -6,6 +6,7 @@ import { getBatchPerformance } from './performance.service';
 import { getBatchBaseline } from '@/lib/automation/baseline';
 import { computeSurvivors, onboardingLoss } from '@/lib/automation/survivors';
 import { getBatchCost } from './cost.service';
+import { pricePerKgOfSale } from '@/lib/finance/juvenile-sale';
 import { projectFinance } from '@/lib/finance/projection-finance';
 import { holdState, REASON_LABEL, type FeedReason } from '@/lib/automation/feed-plan';
 
@@ -274,11 +275,9 @@ export async function getProjection(batchId: string, targetWeightOverrideG?: num
     const totalCostSoFar = (await getBatchCost(batchId)).total;
     
     const feedUnitPrice = feedProduct?.costPerKg ?? 0;
-    const lastSaleWithLines = batch.sales.find(s => s.lines.length > 0);
-    const priceUsedPerKg = lastSaleWithLines
-      ? lastSaleWithLines.lines.reduce((a, l) => a + l.weightKg * l.unitPrice, 0)
-        / Math.max(lastSaleWithLines.lines.reduce((a, l) => a + l.weightKg, 0), 1)
-      : null;
+    // Latest sale priced by weight. A juvenile sale is priced per fish, so it says nothing about the price of a kilogram of grow-out fish.
+    const lastKgSale = batch.sales.find(s => pricePerKgOfSale(s.lines) !== null);
+    const priceUsedPerKg = lastKgSale ? pricePerKgOfSale(lastKgSale.lines) : null;
     // Money and weight from earlier partial harvests count too: cost so far covers the whole batch.
     const soldAgg = await prisma.sale.aggregate({ where: { batchId, status: { notIn: ['PENDING_APPROVAL', 'REJECTED'] } }, _sum: { totalAmount: true } });
     const revenueSoFar = (soldAgg._sum.totalAmount ?? 0) + (batch.onboarding?.priorRevenue ?? 0);

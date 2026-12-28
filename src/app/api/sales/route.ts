@@ -19,11 +19,18 @@ const schema = z.object({
   confirmWeight: z.boolean().optional(),
   oversellReason: z.string().max(300).optional(),
   pondSide: z.object({ fishCount: z.number().int().positive().optional(), harvestMortalityCount: z.number().int().nonnegative().optional() }).optional(),
+  juvenile: z.object({
+    fishCount: z.number().int().positive(),
+    avgWeightG: z.number().positive(),
+    pricePerFish: z.number().positive(),
+    harvestMortalityCount: z.number().int().nonnegative().optional(),
+  }).optional(),
+  // Weight lines are priced per kg. Per-fish pricing is only reachable through `juvenile`, so a caller cannot send a forged per-fish line.
   lines: z.array(z.object({
     gradeCode: z.string(),
     weightKg: z.number().positive(),
     unitPrice: z.number().positive(),
-  })).min(1),
+  })),
 });
 
 export async function POST(req: Request) {

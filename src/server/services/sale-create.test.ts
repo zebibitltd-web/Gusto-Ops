@@ -183,3 +183,61 @@ describe('createSale: pond-side sales', () => {
     await expect(createSale(input({ pondSide: { fishCount: 20 } }), 'u1', ['s1'], 'MANAGER')).rejects.toMatchObject({ appCode: 'WEIGHT_CHECK' });
   });
 });
+
+describe('createSale: juveniles sold by count', () => {
+  const nursery = { ...batch, stage: 'NURSERY' };
+  const juv = (o: Record<string, unknown> = {}) => input({ lines: [], juvenile: { fishCount: 1000, avgWeightG: 60, pricePerFish: 300, ...o } });
+  beforeEach(() => {
+    prisma.batch.findUnique.mockResolvedValue(nursery);
+    m.feedState.mockResolvedValue({ weight: { weightG: 55 } });
+  });
+
+  it('records one per-fish line, the sale total is count x price, and no weight price is involved', async () => {
+    await createSale(juv(), 'u1', ['s1'], 'MANAGER');
+    expect(created()).toMatchObject({ totalAmount: 300000, status: 'PAID', paidAmount: 300000 });
+    expect(created().lines).toEqual({ create: [{ gradeCode: 'JUVENILE', weightKg: 60, unitPrice: 300, priceBasis: 'FISH', fishCount: 1000, lineTotal: 300000 }] });
+  });
+  it('takes those fish out of the pond with a partial harvest of the same count and weight', async () => {
+    await createSale(juv(), 'u1', ['s1'], 'MANAGER');
+    const h = tx.harvestEvent.create.mock.calls[0][0].data;
+    expect(h).toMatchObject({ batchId: 'b1', type: 'PARTIAL', fishCount: 1000, liveWeightKg: 60, avgWeightG: 60, notes: 'Juveniles sold by count' });
+    expect(h.lines.create[0]).toMatchObject({ gradeCode: 'JUVENILE', count: 1000, weightKg: 60, unitPrice: 5000, lineTotal: 300000 });
+    expect(created().harvestId).toBe('h1');
+    expect(m.fishCount).not.toHaveBeenCalled(); // the count is given, never estimated
+  });
+  it('is for managers and owners, own-farm sales and nursery batches only', async () => {
+    await expect(createSale(juv(), 'u1', ['s1'], 'FARM_HAND')).rejects.toMatchObject({ status: 403 });
+    await expect(createSale({ ...juv(), saleType: 'AGGREGATED' }, 'u1', ['s1'], 'MANAGER')).rejects.toMatchObject({ status: 400 });
+    prisma.batch.findUnique.mockResolvedValue({ ...batch, stage: 'GROW_OUT' });
+    await expect(createSale(juv(), 'u1', ['s1'], 'MANAGER')).rejects.toThrow(/nursery/);
+    expect(tx.sale.create).not.toHaveBeenCalled();
+  });
+  it('cannot be mixed with weight lines, a harvest or a pond-side sale', async () => {
+    await expect(createSale({ ...juv(), lines: [{ gradeCode: 'A', weightKg: 1, unitPrice: 1 }] }, 'u1', ['s1'], 'MANAGER')).rejects.toMatchObject({ status: 400 });
+    await expect(createSale({ ...juv(), pondSide: {} }, 'u1', ['s1'], 'MANAGER')).rejects.toMatchObject({ status: 400 });
+    await expect(createSale({ ...juv(), harvestId: 'h9' }, 'u1', ['s1'], 'MANAGER')).rejects.toMatchObject({ status: 400 });
+  });
+  it('refuses bad counts, weights and prices before any record is made', async () => {
+    for (const bad of [{ fishCount: 0 }, { avgWeightG: 900 }, { pricePerFish: 0 }]) {
+      await expect(createSale(juv(bad), 'u1', ['s1'], 'MANAGER')).rejects.toMatchObject({ status: 400 });
+    }
+    expect(tx.sale.create).not.toHaveBeenCalled();
+    expect(tx.harvestEvent.create).not.toHaveBeenCalled();
+  });
+  it('refuses more fish than the pond holds unless the count is confirmed, and asks about a weight far from the last weigh-in', async () => {
+    m.baseline.mockResolvedValue({ survivors: 800 });
+    await expect(createSale(juv(), 'u1', ['s1'], 'MANAGER')).rejects.toMatchObject({ appCode: 'OVERCOUNT' });
+    m.baseline.mockResolvedValue({ survivors: 4000 });
+    m.feedState.mockResolvedValue({ weight: { weightG: 10 } }); // sold at 60 g, pond mean 10 g
+    await expect(createSale(juv(), 'u1', ['s1'], 'MANAGER')).rejects.toMatchObject({ appCode: 'WEIGHT_CHECK' });
+    expect(tx.sale.create).not.toHaveBeenCalled();
+  });
+  it('a sale with no lines and no juvenile is refused', async () => {
+    await expect(createSale(input({ lines: [] }), 'u1', ['s1'], 'MANAGER')).rejects.toMatchObject({ status: 400 });
+  });
+  it('a kg sale still records exactly what it did before', async () => {
+    prisma.batch.findUnique.mockResolvedValue(batch);
+    await createSale(input(), 'u1', ['s1'], 'MANAGER');
+    expect(created().lines).toEqual({ create: [{ gradeCode: 'A', weightKg: 100, unitPrice: 2000, lineTotal: 200000 }] });
+  });
+});

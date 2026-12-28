@@ -6,10 +6,10 @@ import { todayLagos } from '@/lib/utils/date-input';
 
 interface Line { gradeCode: string; weightKg: number; unitPrice: number; }
 interface Buyer { id: string; name: string; creditLimit?: number; }
-interface BatchOpt { id: string; label: string; }
+interface BatchOpt { id: string; label: string; stage?: string; lastWeightG?: number | null; }
 interface SiteOpt { id: string; name: string; }
 
-export function SaleForm({ batches, buyers, sites, canOverride = false }: { batches: BatchOpt[], buyers: Buyer[], sites: SiteOpt[], canOverride?: boolean }) {
+export function SaleForm({ batches, buyers, sites, canOverride = false, juvenilePriceHint = null }: { batches: BatchOpt[], buyers: Buyer[], sites: SiteOpt[], canOverride?: boolean, juvenilePriceHint?: number | null }) {
   const { submit, online, pending } = useOnlineMutation<{ id: string; invoiceNo: string }>('/api/sales');
   
   const [form, setForm] = useState({ 
@@ -33,12 +33,19 @@ export function SaleForm({ batches, buyers, sites, canOverride = false }: { batc
   const [fishCount, setFishCount] = useState('');
   const [reason, setReason] = useState('');
   const [okWeight, setOkWeight] = useState(false);
+  // Juveniles sold by the fish from a nursery batch (managers and owners).
+  const [byCount, setByCount] = useState(false);
+  const [juv, setJuv] = useState({ fishCount: '', avgWeightG: '', pricePerFish: '' });
 
   const updateLine = (i: number, patch: Partial<Line>) => setLines(ls => ls.map((l, j) => j === i ? { ...l, ...patch } : l));
-  const total = lines.reduce((a, l) => a + l.weightKg * l.unitPrice, 0);
+  const juvTotal = Math.round(Number(juv.fishCount) * Number(juv.pricePerFish) * 100) / 100;
+  const total = byCount ? (juvTotal > 0 ? juvTotal : 0) : lines.reduce((a, l) => a + l.weightKg * l.unitPrice, 0);
 
   const isOwnFarm = form.saleType === 'OWN_FARM';
   const isBrokered = form.saleType === 'BROKERED';
+  const chosen = batches.find(b => b.id === form.batchId);
+  const canSellJuveniles = isOwnFarm && canOverride && chosen?.stage === 'NURSERY';
+  const juvenileMode = byCount && canSellJuveniles;
 
   async function onSubmit(e: React.FormEvent, confirm?: { duplicate?: boolean; oversell?: boolean; weight?: boolean }) {
     e.preventDefault();
@@ -54,16 +61,23 @@ export function SaleForm({ batches, buyers, sites, canOverride = false }: { batc
       return;
     }
 
+    if (juvenileMode && !(Number(juv.fishCount) > 0 && Number(juv.avgWeightG) > 0 && Number(juv.pricePerFish) > 0)) {
+      setMsg('Enter the number of fish, their average weight in grams and the price per fish.');
+      setBusy(false);
+      return;
+    }
+
     const res = await submit({ 
       ...form,
       paymentTermsDays: Math.max(0, Math.floor(Number(form.paymentTermsDays))),
       batchId: isOwnFarm ? form.batchId : undefined,
       referralSiteId: !isOwnFarm ? form.referralSiteId : undefined,
       brokerageFee: isBrokered ? Number(form.brokerageFee) : undefined,
-      lines: lines.filter(l => l.weightKg > 0),
+      lines: juvenileMode ? [] : lines.filter(l => l.weightKg > 0),
+      juvenile: juvenileMode ? { fishCount: Math.floor(Number(juv.fishCount)), avgWeightG: Number(juv.avgWeightG), pricePerFish: Number(juv.pricePerFish) } : undefined,
       confirmDuplicate: confirm?.duplicate ? true : undefined,
       confirmWeight: weightOk ? true : undefined,
-      pondSide: isOwnFarm && pondSide ? { fishCount: Number(fishCount) > 0 ? Math.floor(Number(fishCount)) : undefined } : undefined,
+      pondSide: isOwnFarm && !juvenileMode && pondSide ? { fishCount: Number(fishCount) > 0 ? Math.floor(Number(fishCount)) : undefined } : undefined,
       oversellReason: confirm?.oversell ? reason.trim() : undefined,
     });
     setBusy(false);
@@ -99,7 +113,7 @@ export function SaleForm({ batches, buyers, sites, canOverride = false }: { batc
         {isOwnFarm ? (
           <div>
             <label className="label">Batch</label>
-            <select value={form.batchId} onChange={e => setForm({ ...form, batchId: e.target.value })} className="input" required>
+            <select value={form.batchId} onChange={e => { setForm({ ...form, batchId: e.target.value }); setByCount(false); setNeeds(null); }} className="input" required>
               <option value="">Select batch…</option>
               {batches.map(b => <option key={b.id} value={b.id}>{b.label}</option>)}
             </select>
@@ -137,6 +151,25 @@ export function SaleForm({ batches, buyers, sites, canOverride = false }: { batc
         )}
       </div>
 
+      {canSellJuveniles && (
+        <label className="flex items-start gap-2 rounded-xl border border-teal-200 bg-teal-50/50 p-4 text-sm text-slate-800 cursor-pointer">
+          <input type="checkbox" checked={byCount} onChange={e => { setByCount(e.target.checked); setNeeds(null); }} className="mt-1" />
+          <span><strong>Sell juveniles by count</strong> (priced per fish, not per kg). Records the sale and takes exactly those fish out of the pond.</span>
+        </label>
+      )}
+
+      {juvenileMode ? (
+        <div className="border-t border-slate-100 pt-4 space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div><label className="label">Fish sold (count)</label><input type="number" min={1} step={1} inputMode="numeric" value={juv.fishCount} onChange={e => setJuv({ ...juv, fishCount: e.target.value })} className="input" /></div>
+            <div><label className="label">Average weight (g)</label><input type="number" min={0.1} step="0.1" inputMode="decimal" value={juv.avgWeightG} onChange={e => setJuv({ ...juv, avgWeightG: e.target.value })} className="input" placeholder={chosen?.lastWeightG ? `Last weigh-in ${Math.round(chosen.lastWeightG)} g` : 'grams'} /></div>
+            <div><label className="label">Price per fish (₦)</label><input type="number" min={0} step="0.5" inputMode="decimal" value={juv.pricePerFish} onChange={e => setJuv({ ...juv, pricePerFish: e.target.value })} className="input" placeholder={juvenilePriceHint ? `Benchmark ₦${juvenilePriceHint}` : '₦'} /></div>
+          </div>
+          <p className="text-xs text-slate-500">Weigh a sample of the fish being sold and enter their average. Sold juveniles are removed from the pond&apos;s headcount, and the batch is due a re-weigh within 2 days.</p>
+          <div className="text-right"><p className="text-sm font-medium text-slate-900">Invoice Total: <strong className="text-lg text-teal-700">₦{total.toLocaleString('en-US')}</strong></p></div>
+        </div>
+      ) : (
+      <>
       <div className="border-t border-slate-100 pt-4">
         <div className="flex justify-between items-center mb-3">
           <span className="text-sm font-semibold text-slate-900">Grade lines</span>
@@ -187,6 +220,9 @@ export function SaleForm({ batches, buyers, sites, canOverride = false }: { batc
             </div>
           )}
         </div>
+      )}
+
+      </>
       )}
 
       {needs && (
