@@ -2,7 +2,7 @@
 import { memoThreadWhere } from '@/lib/memo-access';
 import { getSessionScope } from '@/lib/sites';
 import { prisma } from '@/lib/prisma';
-import { weighInStatus } from '@/lib/automation/weigh-in-gate';
+import { weighInStatus, harvestDayNumber } from '@/lib/automation/weigh-in-gate';
 import { daysBetween, todayFarm } from '@/lib/utils/date';
 
 export async function getNotifications() {
@@ -46,12 +46,12 @@ export async function getNotifications() {
     }),
     prisma.batch.findMany({
       where: { status: { in: ['ACTIVE', 'HARVESTING'] }, pond: { siteId: { in: scope.siteIds } } },
-      select: { stage: true, stockingDate: true, checks: { orderBy: { dayNumber: 'desc' }, take: 1, select: { dayNumber: true } } },
+      select: { stage: true, stockingDate: true, checks: { orderBy: { dayNumber: 'desc' }, take: 1, select: { dayNumber: true } }, harvests: { where: { type: 'PARTIAL' }, orderBy: { date: 'desc' }, take: 1, select: { date: true } } },
     }),
   ]);
 
   const today = todayFarm();
-  const weighIns = weighBatches.filter(b => weighInStatus({ stage: b.stage, dayNumber: Math.max(1, daysBetween(b.stockingDate, today) + 1), lastCheckDay: b.checks[0]?.dayNumber ?? null }).state !== 'OK').length;
+  const weighIns = weighBatches.filter(b => weighInStatus({ stage: b.stage, dayNumber: Math.max(1, daysBetween(b.stockingDate, today) + 1), lastCheckDay: b.checks[0]?.dayNumber ?? null, partialHarvestDay: b.harvests[0] ? harvestDayNumber(b.stockingDate, b.harvests[0].date) : null }).state !== 'OK').length;
 
   return { alerts, memos, pendingSales, tasks, weighIns };
 }

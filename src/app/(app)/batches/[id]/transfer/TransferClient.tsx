@@ -10,13 +10,15 @@ import { todayLagos } from '@/lib/utils/date-input';
 interface PondOpt { id: string; code: string; siteCode: string; restingUntil: string | null; }
 
 export function TransferClient({
-  fromBatchId, available, defaultAvgWeightG, ponds, nursery,
+  fromBatchId, available, defaultAvgWeightG, ponds, nursery, graduationG,
 }: {
   fromBatchId: string;
   available: number;
   defaultAvgWeightG: number;
   ponds: PondOpt[];
   nursery: boolean;
+  /** Mean weight at which nursery fish move on to grow-out (farm setting). */
+  graduationG: number;
 }) {
   const router = useRouter();
   const [form, setForm] = useState({
@@ -78,11 +80,14 @@ export function TransferClient({
         <div>
           <label className="label">Fish count (max {available})</label>
           <input type="number" min={1} max={available} value={form.fishCount} onChange={e => setForm({ ...form, fishCount: e.target.value })} className="input" required />
-          <DensityNote stage={Number(form.avgWeightG) >= 25 ? 'GROW_OUT' : (nursery ? 'NURSERY' : 'GROW_OUT')} count={Number(form.fishCount)} className="mt-2" />
+          <DensityNote stage={Number(form.avgWeightG) >= graduationG ? 'GROW_OUT' : (nursery ? 'NURSERY' : 'GROW_OUT')} count={Number(form.fishCount)} className="mt-2" />
         </div>
         <div>
           <label className="label">Average weight (g)</label>
           <input type="number" step="0.1" value={form.avgWeightG} onChange={e => setForm({ ...form, avgWeightG: e.target.value })} className="input" required />
+          {nursery && Number(form.avgWeightG) > 0 && (Number(form.avgWeightG) >= graduationG
+            ? <p className="mt-2 text-xs text-teal-700">At or above {graduationG} g: the new batch starts as grow-out.</p>
+            : <p className="mt-2 text-xs text-slate-500">Below the {graduationG} g graduation weight: the new batch stays in the nursery stage.</p>)}
         </div>
         <div>
           <label className="label">Transfer date</label>

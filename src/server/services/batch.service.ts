@@ -15,6 +15,8 @@ export async function createBatch(
     restingOverrideReason?: string;
     /** NURSERY (fry/fingerlings) or GROW_OUT. Inferred from the start weight when omitted. */
     stage?: 'NURSERY' | 'GROW_OUT'; targetWeightG?: number; targetCycleDays?: number;
+    /** Where the fish came from: hatchery lot, hatch date (YYYY-MM-DD), supplier and price paid per fish. */
+    lotId?: string; hatchDate?: string; supplierName?: string; purchasePricePerFish?: number;
   },
   userId: string,
   siteIds: string[],
@@ -62,6 +64,10 @@ export async function createBatch(
         stage, targetWeightG: input.targetWeightG ?? null,
         ...(input.targetCycleDays ? { targetCycleDays: input.targetCycleDays } : stage === 'NURSERY' ? { targetCycleDays: 42 } : {}),
         cohortCode,
+        lotId: input.lotId || null,
+        hatchDate: input.hatchDate ? new Date(`${input.hatchDate}T00:00:00.000Z`) : null,
+        supplierName: input.supplierName || null,
+        purchasePricePerFish: input.purchasePricePerFish ?? null,
       },
     });
 

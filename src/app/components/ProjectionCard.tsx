@@ -95,6 +95,7 @@ export function ProjectionCard({ projection }: { projection: Projection }) {
               <dl className="text-sm space-y-1.5 mt-4 pt-4 border-t border-slate-200">
                 <div className="flex justify-between"><dt className="text-slate-600">Cost so far</dt><dd className="text-slate-900">₦{(finance.totalCostSoFar ?? 0).toLocaleString()}</dd></div>
                 <div className="flex justify-between"><dt className="text-slate-600">Projected cost</dt><dd className="text-slate-900">₦{(finance.projectedTotalCost ?? 0).toLocaleString()}</dd></div>
+                {finance.revenueSoFar > 0 && <div className="flex justify-between"><dt className="text-slate-600">Sold so far{finance.harvestedKg > 0 ? ` (${Math.round(finance.harvestedKg).toLocaleString()} kg)` : ''}</dt><dd className="text-slate-900">₦{finance.revenueSoFar.toLocaleString()}</dd></div>}
                 <div className="flex justify-between"><dt className="text-slate-600">Cost/kg</dt><dd className="text-slate-900">₦{(finance.projectedCostPerKg ?? 0).toLocaleString()}</dd></div>
                 {finance.projectedProfit != null && (
                   <div className="flex justify-between"><dt className="text-slate-600">Projected profit</dt><dd className={`font-semibold ${finance.projectedProfit < 0 ? 'text-rose-600' : 'text-emerald-600'}`}>₦{finance.projectedProfit.toLocaleString()}</dd></div>

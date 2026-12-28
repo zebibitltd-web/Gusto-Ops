@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { computeSurvivors, onboardingLoss } from '@/lib/automation/survivors';
 import { pondDisplayStatus } from '@/lib/pond-status';
 import { TransferClient } from './TransferClient';
+import { getFeedSettings } from '@/server/services/feed-settings.service';
 import { BackButton } from '@/app/components/ui/BackButton';
 
 export const dynamic = 'force-dynamic';
@@ -64,6 +65,7 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
         defaultAvgWeightG={avgWeight}
         ponds={emptyPonds.map(p => ({ id: p.id, code: p.code, siteCode: p.site.code, restingUntil: pondDisplayStatus(p, 0) === 'RESTING' ? p.restingUntil!.toISOString().slice(0, 10) : null }))}
         nursery={batch.stage === 'NURSERY'}
+        graduationG={(await getFeedSettings(scope.farmId)).targetWeightNurseryG}
       />
     </div>
   );

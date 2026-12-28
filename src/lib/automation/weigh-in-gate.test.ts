@@ -37,3 +37,29 @@ describe('weighInStatus', () => {
     expect(weighInMessage(weighInStatus({ stage: 'GROW_OUT', dayNumber: 24, lastCheckDay: 10 }))).toBe('Weigh-in due today.');
   });
 });
+
+describe('weigh-in after a partial harvest', () => {
+  it('brings the due day forward to 2 days after the harvest when no check followed it', () => {
+    const s = weighInStatus({ stage: 'GROW_OUT', dayNumber: 40, lastCheckDay: 30, partialHarvestDay: 38 });
+    expect(s.afterHarvest).toBe(true);
+    expect(s.dueDay).toBe(40);
+    expect(s.state).toBe('DUE_TODAY');
+  });
+  it('turns overdue and then blocks like any other missed weigh-in', () => {
+    expect(weighInStatus({ stage: 'GROW_OUT', dayNumber: 41, lastCheckDay: 30, partialHarvestDay: 38 }).state).toBe('OVERDUE');
+    expect(weighInStatus({ stage: 'GROW_OUT', dayNumber: 42, lastCheckDay: 30, partialHarvestDay: 38 }).blocksFeedLog).toBe(true);
+  });
+  it('is satisfied by a check on or after the harvest day', () => {
+    const s = weighInStatus({ stage: 'GROW_OUT', dayNumber: 41, lastCheckDay: 38, partialHarvestDay: 38 });
+    expect(s.afterHarvest).toBe(false);
+    expect(s.dueDay).toBe(52);
+  });
+  it('keeps the regular due day when it falls sooner than the harvest rule', () => {
+    const s = weighInStatus({ stage: 'GROW_OUT', dayNumber: 41, lastCheckDay: 29, partialHarvestDay: 41 });
+    expect(s.afterHarvest).toBe(false);
+    expect(s.dueDay).toBe(43);
+  });
+  it('explains itself in the message', () => {
+    expect(weighInMessage(weighInStatus({ stage: 'GROW_OUT', dayNumber: 40, lastCheckDay: 30, partialHarvestDay: 38 }))).toMatch(/harvested/);
+  });
+});

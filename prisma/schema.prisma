@@ -181,6 +181,7 @@ model Batch {
   targetCycleDays Int @default(133)
 
   @@index([cohortCode])
+  @@index([lotId])
   @@index([pondId, status])
   /// Test/demo batch: excluded from analytics, averages and lists, but kept for history.
   isTest    Boolean  @default(false)
@@ -192,6 +193,12 @@ model Batch {
   targetWeightG Float?
   /// Per-batch override of the farm ration factor (share of the FAO ration).
   rationFactor  Float?
+  /// Traceability: the hatchery lot these fish came from, when it hatched, who supplied it and the price paid per fish.
+  /// Transfers pass these on to the batch they create, so age is known at every stage.
+  lotId              String?
+  hatchDate          DateTime?
+  supplierName       String?
+  purchasePricePerFish Float?
 }
 
 model BatchOnboarding {

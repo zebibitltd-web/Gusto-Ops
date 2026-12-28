@@ -6,6 +6,7 @@ import { getBatchPerformance } from './performance.service';
 import { getBatchBaseline } from '@/lib/automation/baseline';
 import { computeSurvivors, onboardingLoss } from '@/lib/automation/survivors';
 import { getBatchCost } from './cost.service';
+import { projectFinance } from '@/lib/finance/projection-finance';
 import { holdState, REASON_LABEL, type FeedReason } from '@/lib/automation/feed-plan';
 
 export type Confidence = 'INSUFFICIENT' | 'LOW' | 'MEDIUM' | 'HIGH';
@@ -33,6 +34,8 @@ export interface Projection {
     scenarios: { fcr: number; kgRequired: number; feedCost: number | null; costPerKg: number | null }[];
   } | null;
   finance: {
+    /** Approved sales so far (plus revenue brought in at onboarding), the live weight already harvested, and the revenue still expected from the fish left. */
+    revenueSoFar: number; harvestedKg: number; remainingRevenue: number | null;
     projectedTotalCost: number | null; projectedCostPerKg: number | null;
     projectedRevenue: number | null; projectedProfit: number | null;
     priceUsedPerKg: number | null; totalCostSoFar: number | null;
@@ -271,20 +274,24 @@ export async function getProjection(batchId: string, targetWeightOverrideG?: num
     const totalCostSoFar = (await getBatchCost(batchId)).total;
     
     const feedUnitPrice = feedProduct?.costPerKg ?? 0;
-    const projectedTotalCost = totalCostSoFar + feed.kgRequiredToHarvest.point * feedUnitPrice;
     const lastSaleWithLines = batch.sales.find(s => s.lines.length > 0);
     const priceUsedPerKg = lastSaleWithLines
       ? lastSaleWithLines.lines.reduce((a, l) => a + l.weightKg * l.unitPrice, 0)
         / Math.max(lastSaleWithLines.lines.reduce((a, l) => a + l.weightKg, 0), 1)
       : null;
-    const projectedRevenue = priceUsedPerKg ? harvest.finalBiomassKg.point * priceUsedPerKg : null;
+    // Money and weight from earlier partial harvests count too: cost so far covers the whole batch.
+    const soldAgg = await prisma.sale.aggregate({ where: { batchId, status: { notIn: ['PENDING_APPROVAL', 'REJECTED'] } }, _sum: { totalAmount: true } });
+    const revenueSoFar = (soldAgg._sum.totalAmount ?? 0) + (batch.onboarding?.priorRevenue ?? 0);
+    const harvestedKg = batch.harvests.reduce((a, h) => a + h.liveWeightKg, 0);
+    const pf = projectFinance({
+      totalCostSoFar, remainingFeedCost: feed.kgRequiredToHarvest.point * feedUnitPrice, revenueSoFar, harvestedKg,
+      remainingBiomassKg: harvest.finalBiomassKg.point, pricePerKg: priceUsedPerKg,
+    });
 
     finance = {
-      totalCostSoFar, projectedTotalCost,
-      projectedCostPerKg: harvest.finalBiomassKg.point > 0 ? Math.round(projectedTotalCost / harvest.finalBiomassKg.point) : 0,
-      projectedRevenue,
-      projectedProfit: projectedRevenue != null ? Math.round(projectedRevenue - projectedTotalCost) : null,
-      priceUsedPerKg,
+      revenueSoFar: pf.revenueSoFar, harvestedKg: pf.harvestedKg, remainingRevenue: pf.remainingRevenue,
+      totalCostSoFar, projectedTotalCost: pf.projectedTotalCost, projectedCostPerKg: pf.projectedCostPerKg,
+      projectedRevenue: pf.projectedRevenue, projectedProfit: pf.projectedProfit, priceUsedPerKg,
     };
   }
 

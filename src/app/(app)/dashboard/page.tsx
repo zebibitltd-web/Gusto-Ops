@@ -13,7 +13,7 @@ import { Card } from '@/app/components/Card';
 import { Stat } from '@/app/components/Stat';
 import { AlertsList } from '@/app/components/AlertsList';
 import { WeighInPanel } from '@/app/components/WeighInPanel';
-import { weighInStatus } from '@/lib/automation/weigh-in-gate';
+import { weighInStatus, harvestDayNumber } from '@/lib/automation/weigh-in-gate';
 import { CheckInButton } from '@/app/components/CheckInButton';
 import { DismissibleBanner } from '@/app/components/DismissibleBanner';
 import { SiteFilter } from '@/app/components/SiteFilter';
@@ -52,7 +52,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       pond: { include: { site: true } },
       checks: { orderBy: { dayNumber: 'desc' }, take: 2 },
       logs: { select: { deaths: true, feedActualKg: true } },
-      harvests: { select: { fishCount: true, harvestMortalityCount: true } },
+      harvests: { select: { fishCount: true, harvestMortalityCount: true, date: true, type: true } },
       onboarding: { select: { priorDeaths: true } },
       feedSchedules: true,
       feedHolds: true,
@@ -90,7 +90,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
   const weighRows = batchStats.map(({ batch, day }) => ({
     batchId: batch.id, pondCode: batch.pond.code,
-    status: weighInStatus({ stage: batch.stage, dayNumber: day, lastCheckDay: batch.checks[0]?.dayNumber ?? null }),
+    status: weighInStatus({ stage: batch.stage, dayNumber: day, lastCheckDay: batch.checks[0]?.dayNumber ?? null, partialHarvestDay: latestPartialDay(batch) }),
   }));
 
   return (
@@ -204,4 +204,9 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       )}
     </div>
   );
+}
+
+function latestPartialDay(batch: { stockingDate: Date; harvests: { date: Date; type: string }[] }): number | null {
+  const partial = batch.harvests.filter(h => h.type === 'PARTIAL').sort((a, b) => b.date.getTime() - a.date.getTime())[0];
+  return partial ? harvestDayNumber(batch.stockingDate, partial.date) : null;
 }

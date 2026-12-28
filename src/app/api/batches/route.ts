@@ -17,6 +17,10 @@ const schema = z.object({
   stage: z.enum(['NURSERY', 'GROW_OUT']).optional(),
   targetWeightG: z.number().positive().max(5000).optional(),
   targetCycleDays: z.number().int().min(7).max(400).optional(),
+  lotId: z.string().trim().max(60).optional(),
+  hatchDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  supplierName: z.string().trim().max(80).optional(),
+  purchasePricePerFish: z.number().min(0).max(100000).optional(),
 });
 
 export async function POST(req: Request) {

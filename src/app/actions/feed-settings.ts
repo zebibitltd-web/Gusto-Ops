@@ -23,6 +23,7 @@ const settingsSchema = z.object({
   rationFactor: z.number(), rationFactorNursery: z.number().optional(), shortfallTolerance: z.number(), defaultTempC: z.number(),
   fcrTargetGrowout: z.number(), fcrTargetNursery: z.number(), fcrAlertMultiplier: z.number(),
   fcrScenarios: z.string().max(60), targetWeightGrowoutG: z.number(), targetWeightNurseryG: z.number(), staleWeightDays: z.number(),
+  sortTriggerWeightG: z.number().optional(), nurseryExpectedDays: z.number().optional(), juvenilePriceBenchmark: z.number().optional(),
 });
 
 /** Save the farm's feeding defaults (values are clamped to safe ranges). */

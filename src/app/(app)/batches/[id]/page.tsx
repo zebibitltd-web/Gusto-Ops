@@ -21,9 +21,10 @@ import { getBatchBaseline } from '@/lib/automation/baseline';
 import { FeedPlanPanel, type FeedPlanView } from './FeedPlanPanel';
 import { WeighInBanner } from '@/app/components/WeighInBanner';
 import { DensityNote } from '@/app/components/DensityNote';
+import { LotAndGateCard } from './LotAndGateCard';
 import { FeedByPelletCard } from '@/app/components/FeedByPelletCard';
 import { feedByPellet } from '@/lib/finance/feed-by-pellet';
-import { weighInStatus } from '@/lib/automation/weigh-in-gate';
+import { weighInStatus, harvestDayNumber } from '@/lib/automation/weigh-in-gate';
 import { hasWeighInOverride } from '@/server/services/weigh-in-gate.service';
 import { watDateKey } from '@/lib/utils/date';
 import { scheduleInForce, holdState, REASON_LABEL, type FeedReason } from '@/lib/automation/feed-plan';
@@ -98,7 +99,8 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
   const cycleDays = b.targetCycleDays || (nurseryBatch ? 42 : 133);
   const standardPlan = !nurseryBatch && cycleDays === 133;
   const progressPct = Math.min((day / cycleDays) * 100, 100);
-  const weighStatus = isOpen ? weighInStatus({ stage: b.stage, dayNumber: day, lastCheckDay: latestCheck?.dayNumber ?? null }) : null;
+  const latestPartial = b.harvests.filter(h => h.type === 'PARTIAL').sort((x, y) => y.date.getTime() - x.date.getTime())[0];
+  const weighStatus = isOpen ? weighInStatus({ stage: b.stage, dayNumber: day, lastCheckDay: latestCheck?.dayNumber ?? null, partialHarvestDay: latestPartial ? harvestDayNumber(b.stockingDate, latestPartial.date) : null }) : null;
   const weighOverridden = weighStatus?.blocksFeedLog ? await hasWeighInOverride(b.id, watDateKey()) : false;
   const daysRemaining = Math.max(cycleDays - day, 0);
 
@@ -182,6 +184,13 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
       )}
 
       {projection && <ProjectionCard projection={projection} />}
+      <LotAndGateCard
+        batchId={b.id} stage={b.stage} open={!!isOpen} canEdit={scope.role !== 'FARM_HAND'} showCosts={canSeeCosts}
+        lotId={b.lotId} hatchDate={b.hatchDate} supplierName={b.supplierName} purchasePricePerFish={b.purchasePricePerFish} stockingDate={b.stockingDate}
+        meanWeightG={feedState?.weight.weightG ?? null} survivors={feedState?.survivors ?? null} totalCost={cost?.total ?? null} dayNumber={day}
+        graduationG={feedState?.settings.targetWeightNurseryG ?? 60} nurseryExpectedDays={feedState?.settings.nurseryExpectedDays ?? 60}
+        sortTriggerG={feedState?.settings.sortTriggerWeightG ?? 300} juvenileBenchmark={feedState?.settings.juvenilePriceBenchmark ?? 300}
+      />
       <FeedByPelletCard bands={feedByPellet(pelletLogs)} />
       {feedState && <BatchFeedingCard state={feedState} perf={perf} canEdit={scope.role !== 'FARM_HAND'} batchId={b.id} targetWeightG={b.targetWeightG} rationFactor={b.rationFactor} />}
 

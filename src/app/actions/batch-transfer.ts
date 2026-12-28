@@ -11,6 +11,8 @@ import { computeCloseOut } from '@/server/services/closeout.service';
 import { audit } from '@/lib/audit';
 import { ok, err, type ActionResult } from '@/lib/types/action-result';
 import { generateBatchTasks } from '@/server/services/task.service';
+import { inheritLot } from '@/lib/automation/lot';
+import { getFeedSettings } from '@/server/services/feed-settings.service';
 import { revalidatePath } from 'next/cache';
 
 async function requireManagerOrOwner() {
@@ -85,6 +87,7 @@ export async function transferFish(input: unknown): Promise<ActionResult<{ newBa
       return err('weight_check', `Average weight ${p.data.avgWeightG} g is far from the source's estimated ${estG.toFixed(estG < 10 ? 1 : 0)} g. Confirm if the fish were graded by size.`);
     }
   }
+  const graduationG = (await getFeedSettings(g.scope.farmId)).targetWeightNurseryG;
   const splitMethod: CostSplit = source.stage === 'NURSERY' ? 'COUNT' : (p.data.costSplit ?? 'BIOMASS');
 
   // Fish-linked cost accumulated so far (feed, fingerlings, inputs, earlier transfers). Pond utilities are
@@ -133,8 +136,10 @@ export async function transferFish(input: unknown): Promise<ActionResult<{ newBa
           fingerlingsStocked: p.data.fishCount,
           avgStartWeightG: p.data.avgWeightG,
           // The branched batch starts from the weight it was moved at, so growth and FCR are measured from the transfer.
-          stage: p.data.avgWeightG >= 25 ? 'GROW_OUT' : source.stage,
-          targetWeightG: p.data.avgWeightG >= 25 && source.stage === 'NURSERY' ? null : source.targetWeightG,
+          // Fish that reach the graduation weight (the farm's nursery target, about 60 g) move on to grow-out.
+          stage: p.data.avgWeightG >= graduationG ? 'GROW_OUT' : source.stage,
+          targetWeightG: p.data.avgWeightG >= graduationG && source.stage === 'NURSERY' ? null : source.targetWeightG,
+          ...inheritLot(source),
           feedBrand: source.feedBrand,
           proteinPct: source.proteinPct,
           feedProductId: source.feedProductId,

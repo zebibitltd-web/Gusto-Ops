@@ -23,6 +23,12 @@ export interface FeedSettings {
   fcrScenarios: number[];
   targetWeightGrowoutG: number;
   targetWeightNurseryG: number;
+  /** Grow-out pond mean weight (g) at which a sort and first partial harvest is advised. */
+  sortTriggerWeightG: number;
+  /** Days the nursery is expected to take to reach the graduation weight. */
+  nurseryExpectedDays: number;
+  /** What a supplier charges for one bought-in juvenile at the graduation weight (naira). The nursery's cost per fish is compared with it. */
+  juvenilePriceBenchmark: number;
   /** A weight older than this many days is treated as stale and estimated forward. */
   staleWeightDays: number;
 }
@@ -37,7 +43,10 @@ export const DEFAULT_FEED_SETTINGS: FeedSettings = {
   fcrAlertMultiplier: 1.25,
   fcrScenarios: [1.2, 1.4, 1.6],
   targetWeightGrowoutG: 960,
-  targetWeightNurseryG: 15,
+  targetWeightNurseryG: 60,
+  sortTriggerWeightG: 300,
+  nurseryExpectedDays: 60,
+  juvenilePriceBenchmark: 300,
   staleWeightDays: 3,
 };
 
@@ -62,6 +71,9 @@ export function normalizeFeedSettings(raw: unknown): FeedSettings {
     fcrScenarios: parseScenarios(r.fcrScenarios as string | number[] | undefined, d.fcrScenarios),
     targetWeightGrowoutG: clamp(r.targetWeightGrowoutG, 100, 3000, d.targetWeightGrowoutG),
     targetWeightNurseryG: clamp(r.targetWeightNurseryG, 3, 100, d.targetWeightNurseryG),
+    sortTriggerWeightG: clamp(r.sortTriggerWeightG, 100, 2000, d.sortTriggerWeightG),
+    nurseryExpectedDays: clamp(r.nurseryExpectedDays, 14, 200, d.nurseryExpectedDays),
+    juvenilePriceBenchmark: clamp(r.juvenilePriceBenchmark, 1, 10000, d.juvenilePriceBenchmark),
     staleWeightDays: clamp(r.staleWeightDays, 1, 21, d.staleWeightDays),
   };
 }

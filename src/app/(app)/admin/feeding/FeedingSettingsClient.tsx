@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { saveFeedingSettings, applyScheduleToBatches, reevaluateLogs } from '@/app/actions/feed-settings';
 
-interface S { rationFactor: number; rationFactorNursery: number; shortfallTolerance: number; defaultTempC: number; fcrTargetGrowout: number; fcrTargetNursery: number; fcrAlertMultiplier: number; fcrScenarios: string; targetWeightGrowoutG: number; targetWeightNurseryG: number; staleWeightDays: number }
+interface S { sortTriggerWeightG: number; nurseryExpectedDays: number; juvenilePriceBenchmark: number; rationFactor: number; rationFactorNursery: number; shortfallTolerance: number; defaultTempC: number; fcrTargetGrowout: number; fcrTargetNursery: number; fcrAlertMultiplier: number; fcrScenarios: string; targetWeightGrowoutG: number; targetWeightNurseryG: number; staleWeightDays: number }
 
 export function FeedingSettingsClient({ settings, batches }: { settings: S; batches: { id: string; label: string; stage: string; schedule: string }[] }) {
   const router = useRouter();
@@ -25,6 +25,7 @@ export function FeedingSettingsClient({ settings, batches }: { settings: S; batc
       rationFactor: num('rationFactor') / 100, rationFactorNursery: num('rationFactorNursery') / 100, shortfallTolerance: num('shortfallTolerance') / 100, defaultTempC: num('defaultTempC'),
       fcrTargetGrowout: num('fcrTargetGrowout'), fcrTargetNursery: num('fcrTargetNursery'), fcrAlertMultiplier: num('fcrAlertMultiplier'),
       fcrScenarios: s.fcrScenarios, targetWeightGrowoutG: num('targetWeightGrowoutG'), targetWeightNurseryG: num('targetWeightNurseryG'), staleWeightDays: num('staleWeightDays'),
+      sortTriggerWeightG: num('sortTriggerWeightG'), nurseryExpectedDays: num('nurseryExpectedDays'), juvenilePriceBenchmark: num('juvenilePriceBenchmark'),
     });
     setBusy(false);
     if (r.ok) { say(true, 'Settings saved. Values outside safe ranges were adjusted.'); router.refresh(); } else say(false, r.message);
@@ -64,6 +65,9 @@ export function FeedingSettingsClient({ settings, batches }: { settings: S; batc
           <F k="fcrScenarios" label="FCR scenarios (projections)" hint="Comma-separated, e.g. 1.2, 1.4, 1.6." />
           <F k="targetWeightGrowoutG" label="Grow-out target weight (g)" hint="Default harvest weight." />
           <F k="targetWeightNurseryG" label="Nursery target weight (g)" hint="Weight at which fish graduate to grow-out." />
+           <F k="sortTriggerWeightG" label="Sort and first harvest at (g)" hint="Pond mean weight that triggers a sort. Default 300." />
+          <F k="nurseryExpectedDays" label="Nursery expected days" hint="Days to reach the graduation weight. Default 60." />
+          <F k="juvenilePriceBenchmark" label="Bought-in juvenile price (₦)" hint="Supplier price per fish at the graduation weight. Default 300." step="1" />
           <F k="staleWeightDays" label="Weight 'stale' after (days)" hint="Older weights are estimated forward and marked." />
         </div>
         <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Save settings'}</button>

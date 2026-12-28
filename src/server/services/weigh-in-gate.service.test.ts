@@ -4,6 +4,7 @@ const db = vi.hoisted(() => ({
   growthCheck: { findFirst: vi.fn() },
   auditLog: { findFirst: vi.fn() },
   dailyLog: { findUnique: vi.fn() },
+  harvestEvent: { findFirst: vi.fn() },
 }));
 vi.mock('@/lib/prisma', () => ({ prisma: db }));
 
@@ -17,6 +18,7 @@ beforeEach(() => {
   db.growthCheck.findFirst.mockResolvedValue({ dayNumber: 28 }); // due day 42
   db.auditLog.findFirst.mockResolvedValue(null);
   db.dailyLog.findUnique.mockResolvedValue(null);
+  db.harvestEvent.findFirst.mockResolvedValue(null);
 });
 
 describe('assertWeighInGate', () => {
@@ -64,5 +66,20 @@ describe('getWeighInStatus', () => {
     db.growthCheck.findFirst.mockResolvedValue({ dayNumber: 28 });
     const s = await getWeighInStatus({ ...batch, stage: 'NURSERY' }, at('2026-12-27'));
     expect(s).toMatchObject({ intervalDays: 7, dueDay: 35, state: 'BLOCKED' });
+  });
+});
+
+describe('after a partial harvest', () => {
+  it('asks for a weigh-in 2 days after the harvest, ahead of the regular due day', async () => {
+    // last check day 28 (due day 42). Harvest on 2026-12-12 = day 32, so the weigh-in is due day 34 = 2026-12-14.
+    db.harvestEvent.findFirst.mockResolvedValue({ date: new Date('2026-12-12T00:00:00.000Z') });
+    const st = await getWeighInStatus(batch, at('2026-12-14'));
+    expect(st.afterHarvest).toBe(true);
+    expect(st.state).toBe('DUE_TODAY');
+    await expect(assertWeighInGate(batch, '2026-12-16', at('2026-12-16'), 'AM')).rejects.toMatchObject({ status: 409, appCode: 'WEIGH_IN_REQUIRED' });
+  });
+  it('only looks at partial harvests on or before the day being judged', async () => {
+    await getWeighInStatus(batch, at('2026-12-14'));
+    expect(db.harvestEvent.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ type: 'PARTIAL', date: { lte: at('2026-12-14') } }) }));
   });
 });

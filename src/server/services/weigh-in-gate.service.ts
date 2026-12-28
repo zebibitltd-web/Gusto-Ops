@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import { appError } from '@/lib/api-error';
 import { daysBetween } from '@/lib/utils/date';
-import { weighInStatus, weighInMessage, type WeighStatus } from '@/lib/automation/weigh-in-gate';
+import { weighInStatus, weighInMessage, harvestDayNumber, type WeighStatus } from '@/lib/automation/weigh-in-gate';
 
 export const WEIGH_OVERRIDE_ACTION = 'weigh_in_override';
 
@@ -11,7 +11,8 @@ type BatchLike = { id: string; stage: string; stockingDate: Date };
 export async function getWeighInStatus(batch: BatchLike, onDate: Date): Promise<WeighStatus> {
   const last = await prisma.growthCheck.findFirst({ where: { batchId: batch.id }, orderBy: { dayNumber: 'desc' }, select: { dayNumber: true } });
   const dayNumber = Math.max(1, daysBetween(batch.stockingDate, onDate) + 1);
-  return weighInStatus({ stage: batch.stage, dayNumber, lastCheckDay: last?.dayNumber ?? null });
+  const harvest = await prisma.harvestEvent.findFirst({ where: { batchId: batch.id, type: 'PARTIAL', date: { lte: onDate } }, orderBy: { date: 'desc' }, select: { date: true } });
+  return weighInStatus({ stage: batch.stage, dayNumber, lastCheckDay: last?.dayNumber ?? null, partialHarvestDay: harvest ? harvestDayNumber(batch.stockingDate, harvest.date) : null });
 }
 
 /** A Manager/Owner override exists for that calendar day (YYYY-MM-DD). Valid for that one day only. */
