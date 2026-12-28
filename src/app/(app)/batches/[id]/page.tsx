@@ -47,11 +47,25 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
   });
   if (!b || !scope.siteIds.includes(b.pond.siteId)) notFound();
 
-  // Feeding schedule + holds (AM/PM/both, open-ended holds) for the plan panel.
-  const [feedSchedules, feedHolds] = await Promise.all([
+  // Everything below depends only on the batch and the person, so it is read in one go instead of one round trip after another.
+  const isOpen = b.status === 'ACTIVE' || b.status === 'HARVESTING';
+  const canSeeCosts = scope.role !== 'FARM_HAND';
+  const [feedSchedules, feedHolds, liveBaseline, pelletLogs, feedState, perf, cost, projection, openingRecords] = await Promise.all([
     prisma.feedSchedule.findMany({ where: { batchId: b.id }, orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }] }),
     prisma.feedHold.findMany({ where: { batchId: b.id }, orderBy: { startedOn: 'desc' } }),
+    // After transfers/harvests a batch can be left with no fish but still open, so its pond keeps accruing rent/power.
+    isOpen ? getBatchBaseline(b.id) : Promise.resolve(null),
+    prisma.dailyLog.findMany({ where: { batchId: b.id, feedActualKg: { gt: 0 } }, select: { pelletSizeMm: true, feedActualKg: true, feedCost: true } }),
+    isOpen ? getBatchFeedState(b.id) : Promise.resolve(null),
+    isOpen ? getBatchPerformance(b.id) : Promise.resolve(null),
+    canSeeCosts ? getBatchCost(b.id) : Promise.resolve(null),
+    isOpen && canSeeCosts ? getProjection(b.id).catch(() => null) : Promise.resolve(null),
+    canSeeCosts
+      ? prisma.costRecord.findMany({ where: { batchId: b.id, category: { startsWith: 'OPENING_' } }, select: { category: true, amount: true } })
+      : Promise.resolve([] as { category: string; amount: number }[]),
   ]);
+  const noFishLeft = !!liveBaseline && liveBaseline.survivors <= 0;
+  // Feeding schedule + holds (AM/PM/both, open-ended holds) for the plan panel.
   const todayD = todayFarm();
   const curSched = scheduleInForce(feedSchedules, todayD);
   const curHold = holdState(feedHolds, todayD);
@@ -66,21 +80,6 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
       ...feedHolds.map(h => ({ kind: 'Hold', label: `${h.levelPct === 0 ? 'withheld' : `${h.levelPct}%`} · ${REASON_LABEL[h.reason as FeedReason] ?? h.reason}${h.endedOn ? ` · resumed ${ymd(h.endedOn)}` : ' · open'}`, when: ymd(h.startedOn) })),
     ].sort((a, c) => c.when.localeCompare(a.when)).slice(0, 8),
   };
-
-  // After transfers/harvests a batch can be left with no fish but still open, so its pond keeps accruing rent/power.
-  const liveBaseline = (b.status === 'ACTIVE' || b.status === 'HARVESTING') ? await getBatchBaseline(b.id) : null;
-  const noFishLeft = !!liveBaseline && liveBaseline.survivors <= 0;
-
-  const isOpen = b.status === 'ACTIVE' || b.status === 'HARVESTING';
-  const pelletLogs = await prisma.dailyLog.findMany({ where: { batchId: b.id, feedActualKg: { gt: 0 } }, select: { pelletSizeMm: true, feedActualKg: true, feedCost: true } });
-  const [feedState, perf] = isOpen ? await Promise.all([getBatchFeedState(b.id), getBatchPerformance(b.id)]) : [null, null];
-
-  const canSeeCosts = scope.role !== 'FARM_HAND';
-  const cost = canSeeCosts ? await getBatchCost(b.id) : null;
-  const projection = isOpen && canSeeCosts ? await getProjection(b.id).catch(() => null) : null;
-  const openingRecords = canSeeCosts
-    ? await prisma.costRecord.findMany({ where: { batchId: b.id, category: { startsWith: 'OPENING_' } }, select: { category: true, amount: true } })
-    : [];
   const opening = {
     feed: openingRecords.find(r => r.category === 'OPENING_FEED')?.amount ?? 0,
     fingerlings: openingRecords.find(r => r.category === 'OPENING_FINGERLINGS')?.amount ?? 0,

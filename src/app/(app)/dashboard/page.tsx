@@ -51,9 +51,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     include: {
       pond: { include: { site: true } },
       checks: { orderBy: { dayNumber: 'desc' }, take: 2 },
-      logs: { select: { deaths: true, feedActualKg: true } },
       harvests: { select: { fishCount: true, harvestMortalityCount: true, date: true, type: true } },
-      onboarding: { select: { priorDeaths: true } },
       feedSchedules: true,
       feedHolds: true,
       alerts: { where: { acknowledgedAt: null }, orderBy: { createdAt: 'desc' }, take: 5 },
