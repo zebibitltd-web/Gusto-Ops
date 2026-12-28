@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { computeSurvivors, onboardingLoss } from '@/lib/automation/survivors';
 import { pondDisplayStatus } from '@/lib/pond-status';
 import { TransferClient } from './TransferClient';
+import { getBatchBaseline } from '@/lib/automation/baseline';
 import { getFeedSettings } from '@/server/services/feed-settings.service';
 import { BackButton } from '@/app/components/ui/BackButton';
 
@@ -39,7 +40,8 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
   ]);
 
   // Same formula as the transfer action, so the number shown is the number the server will accept.
-  const available = computeSurvivors({
+  const baseline = await getBatchBaseline(id);
+  const available = baseline?.survivors ?? computeSurvivors({
     stocked: batch.fingerlingsStocked, transferredOut: batch.fishTransferredOut,
     deathsRecorded: (deathsAgg._sum.deaths ?? 0) + onboardingLoss(batch.fingerlingsStocked, batch.onboarding),
     harvestedFish: harvestAgg._sum.fishCount ?? 0, harvestMortality: harvestAgg._sum.harvestMortalityCount ?? 0,

@@ -14,6 +14,7 @@ const h = vi.hoisted(() => {
       $transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
     },
     settings: vi.fn(),
+    baseline: vi.fn(),
   };
 });
 vi.mock('@/lib/sites', () => ({ getSessionScope: () => h.scope() }));
@@ -22,6 +23,7 @@ vi.mock('@/lib/audit', () => ({ audit: vi.fn() }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@/server/services/cost.service', () => ({ getBatchCost: vi.fn(async () => ({ total: 0, recorded: 0, estimated: 0, items: [] })) }));
 vi.mock('@/server/services/batch-state.service', () => ({ getBatchFeedState: vi.fn(async () => ({ weight: { weightG: 0 } })) }));
+vi.mock('@/lib/automation/baseline', () => ({ getBatchBaseline: () => h.baseline() }));
 vi.mock('@/server/services/closeout.service', () => ({ computeCloseOut: vi.fn() }));
 vi.mock('@/server/services/task.service', () => ({ generateBatchTasks: vi.fn(async () => 0) }));
 vi.mock('@/server/services/feed-settings.service', () => ({ getFeedSettings: () => h.settings() }));
@@ -47,6 +49,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.scope.mockResolvedValue({ farmId: 'f', userId: 'u1', role: 'MANAGER', siteIds: ['s1'] });
   h.settings.mockResolvedValue({ targetWeightNurseryG: 60 });
+  h.baseline.mockResolvedValue({ survivors: 3000 });
   h.db.batch.findUnique.mockResolvedValue(source);
   h.db.pond.findUnique.mockResolvedValue(dest);
   h.db.dailyLog.aggregate.mockResolvedValue({ _sum: { deaths: 0 } });
@@ -74,5 +77,20 @@ describe('transferFish: lot and stage', () => {
     h.settings.mockResolvedValue({ targetWeightNurseryG: 30 });
     await transferFish(input(35));
     expect(h.tx.batch.create).toHaveBeenCalledWith({ data: expect.objectContaining({ stage: 'GROW_OUT' }) });
+  });
+});
+
+describe('transferFish: headcount', () => {
+  it('uses the counted headcount, so fish a recount found missing cannot be moved', async () => {
+    h.baseline.mockResolvedValue({ survivors: 40 });
+    const r = await transferFish(input(20));
+    expect(r).toMatchObject({ ok: false });
+    expect(h.tx.batch.create).not.toHaveBeenCalled();
+  });
+  it('takes off fish moved by another transfer since the headcount was read', async () => {
+    h.tx.batch.findUnique.mockResolvedValue({ fishTransferredOut: 2500 });
+    const r = await transferFish(input(20));
+    expect(r).toMatchObject({ ok: false });
+    expect(h.tx.batch.create).not.toHaveBeenCalled();
   });
 });

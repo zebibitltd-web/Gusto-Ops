@@ -12,6 +12,7 @@ import { audit } from '@/lib/audit';
 import { ok, err, type ActionResult } from '@/lib/types/action-result';
 import { generateBatchTasks } from '@/server/services/task.service';
 import { inheritLot } from '@/lib/automation/lot';
+import { getBatchBaseline } from '@/lib/automation/baseline';
 import { getFeedSettings } from '@/server/services/feed-settings.service';
 import { revalidatePath } from 'next/cache';
 
@@ -93,6 +94,12 @@ export async function transferFish(input: unknown): Promise<ActionResult<{ newBa
   // Fish-linked cost accumulated so far (feed, fingerlings, inputs, earlier transfers). Pond utilities are
   // location-bound: they stay with the pond, and the destination accrues its own from the transfer date.
   const basis = transferBasis(await getBatchCost(source.id));
+  const baseline = await getBatchBaseline(source.id);
+  const startAvailable = baseline?.survivors ?? computeSurvivors({
+    stocked: source.fingerlingsStocked, transferredOut: source.fishTransferredOut,
+    deathsRecorded: (deaths._sum.deaths ?? 0) + onboardingLoss(source.fingerlingsStocked, source.onboarding),
+    harvestedFish: harvested._sum.fishCount ?? 0, harvestMortality: harvested._sum.harvestMortalityCount ?? 0,
+  });
 
   try {
     const result = await prisma.$transaction(async (tx) => {
@@ -100,16 +107,10 @@ export async function transferFish(input: unknown): Promise<ActionResult<{ newBa
       await tx.$queryRaw`SELECT id FROM "Batch" WHERE id = ${source.id} FOR UPDATE`;
       await tx.$queryRaw`SELECT id FROM "Pond" WHERE id = ${dest.id} FOR UPDATE`;
 
-      // Recalculate inside the lock
+      // Recalculate inside the lock. The starting headcount is the farm's one headcount (growth-check counts included);
+      // fish moved out since it was read are taken off.
       const freshSource = await tx.batch.findUnique({ where: { id: source.id }, select: { fishTransferredOut: true } });
-      // Same rule as feed/alerts/projection: includes onboarding prior deaths and harvest mortality.
-      const available = computeSurvivors({
-        stocked: source.fingerlingsStocked,
-        transferredOut: freshSource?.fishTransferredOut ?? 0,
-        deathsRecorded: (deaths._sum.deaths ?? 0) + onboardingLoss(source.fingerlingsStocked, source.onboarding),
-        harvestedFish: harvested._sum.fishCount ?? 0,
-        harvestMortality: harvested._sum.harvestMortalityCount ?? 0,
-      });
+      const available = startAvailable - ((freshSource?.fishTransferredOut ?? 0) - source.fishTransferredOut);
 
       if (p.data.fishCount > available) {
         throw Object.assign(new Error(`Only ${available} fish available in source batch`), { status: 400 });

@@ -68,7 +68,12 @@ export default async function BatchesPage({
           <h1 className="page-title">Batches</h1>
           <p className="page-subtitle">Grow-out cycles across your ponds</p>
         </div>
-        {scope.role !== 'FARM_HAND' && <Link href="/batches/new" className="btn">+ New batch</Link>}
+        {scope.role !== 'FARM_HAND' && (
+          <div className="flex flex-wrap gap-2">
+            <Link href="/batches/sort" className="btn-secondary">Combined sort</Link>
+            <Link href="/batches/new" className="btn">+ New batch</Link>
+          </div>
+        )}
       </div>
 
       {scope.role !== 'FARM_HAND' && missingCodes > 0 && <AssignCodesButton count={missingCodes} />}

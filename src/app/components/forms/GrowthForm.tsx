@@ -2,6 +2,7 @@
 import { useMemo, useState } from 'react';
 import { useOnlineMutation } from '@/lib/offline/useMutation';
 import { summarizeWeights, summarizeBulk, RECOMMENDED_SAMPLE, type Rating } from '@/lib/automation/weigh-stats';
+import { recountDeaths } from '@/lib/automation/recount';
 
 const RATING_LABEL: Record<Rating, string> = { HIGH: 'High precision', OK: 'Acceptable', LOW: 'Low precision' };
 const RATING_STYLE: Record<Rating, string> = {
@@ -16,12 +17,19 @@ interface Result {
   precision: { n: number; marginPct: number; rating: Rating };
 }
 
-export function GrowthForm({ batchId, defaultDay, stage = 'GROW_OUT' }: { batchId: string; defaultDay: number; stage?: string }) {
+export function GrowthForm({ batchId, defaultDay, stage = 'GROW_OUT', fishAccountedFor = null, recordedAlive = null }: {
+  batchId: string; defaultDay: number; stage?: string;
+  /** Fish stocked less those moved out and harvested (so the rest are alive or dead). Enables the recount field. */
+  fishAccountedFor?: number | null; recordedAlive?: number | null;
+}) {
   const { submit, online, pending } = useOnlineMutation<Result>('/api/growth');
 
   const [dayNumber, setDayNumber] = useState(defaultDay);
   const [rawWeights, setRawWeights] = useState('');
   const [deathsToDate, setDeathsToDate] = useState('0');
+  const [counted, setCounted] = useState('');
+  const recount = useMemo(() => fishAccountedFor != null && recordedAlive != null && counted !== ''
+    ? recountDeaths({ fishAccountedFor, recordedAlive, counted: Number(counted) }) : null, [fishAccountedFor, recordedAlive, counted]);
   // Nursery fingerlings are too small to weigh one by one: weigh counted scoops together.
   const [mode, setMode] = useState<'INDIVIDUAL' | 'BULK'>(stage === 'NURSERY' ? 'BULK' : 'INDIVIDUAL');
   const [scoops, setScoops] = useState<{ count: string; totalG: string }[]>([{ count: '', totalG: '' }, { count: '', totalG: '' }]);
@@ -42,7 +50,8 @@ export function GrowthForm({ batchId, defaultDay, stage = 'GROW_OUT' }: { batchI
 
   async function send(confirm: boolean) {
     let payload: Record<string, unknown>;
-    const base = { batchId, dayNumber, deathsToDate: Number(deathsToDate) || 0, confirm: confirm || undefined };
+    if (recount?.status === 'IMPOSSIBLE') { setMsg(recount.message); return; }
+    const base = { batchId, dayNumber, deathsToDate: recount?.deathsToDate ?? (Number(deathsToDate) || 0), confirm: confirm || undefined };
     if (mode === 'BULK') {
       if (valid.length === 0) { setMsg('Enter count (20+) and total weight for at least one sample'); return; }
       payload = { ...base, bulkSamples: valid };
@@ -112,7 +121,14 @@ export function GrowthForm({ batchId, defaultDay, stage = 'GROW_OUT' }: { batchI
         </div>
       )}
 
-      <div><label className="label">Deaths to date</label><input type="number" min={0} value={deathsToDate} onChange={e => { setDeathsToDate(e.target.value); setWarn(null); }} className="input" /></div>
+      {fishAccountedFor != null && recordedAlive != null && (
+        <div>
+          <label className="label">Fish counted alive (optional)</label>
+          <input type="number" min={0} inputMode="numeric" value={counted} onChange={e => { setCounted(e.target.value); setWarn(null); }} className="input" placeholder={`Records say ${recordedAlive.toLocaleString('en-US')}`} />
+          {recount?.message && <p className={`mt-1 text-xs ${recount.status === 'IMPOSSIBLE' ? 'text-rose-700' : recount.status === 'MATCH' ? 'text-teal-700' : 'text-amber-800'}`}>{recount.message}</p>}
+        </div>
+      )}
+      <div><label className="label">Deaths to date</label><input type="number" min={0} value={recount?.deathsToDate ?? deathsToDate} disabled={recount?.deathsToDate != null} onChange={e => { setDeathsToDate(e.target.value); setWarn(null); }} className="input" />{recount?.deathsToDate != null && <p className="mt-1 text-xs text-slate-500">Worked out from your count. Clear the count to type it yourself.</p>}</div>
 
       {warn && (
         <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 space-y-2">
