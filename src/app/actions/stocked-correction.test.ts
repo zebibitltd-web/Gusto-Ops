@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const h = vi.hoisted(() => {
-  const tx = { $queryRaw: vi.fn(), batch: { findUnique: vi.fn(), update: vi.fn() } };
+  const tx = { $queryRaw: vi.fn(), batch: { findUnique: vi.fn(), update: vi.fn() }, batchOnboarding: { update: vi.fn() } };
   return { scope: vi.fn(), tx, db: { batch: { findUnique: vi.fn() }, $transaction: vi.fn() }, audit: vi.fn() };
 });
 vi.mock('@/lib/sites', () => ({ getSessionScope: () => h.scope() }));
@@ -54,6 +54,34 @@ describe('correctStockedCount', () => {
     expect(await correctStockedCount(input({ newStocked: 5000 }))).toMatchObject({ ok: false });
     expect(h.tx.batch.update).not.toHaveBeenCalled();
     expect(h.audit).not.toHaveBeenCalled();
+  });
+});
+
+describe('correctStockedCount: onboarding count', () => {
+  const ob = { actualDayNumber: 87, actualMeanWeightG: 350, actualSurvivors: 480, priorDeaths: 0 };
+  it('corrects the stocked count and the onboarding count together, and audits both', async () => {
+    as('MANAGER');
+    h.tx.batch.findUnique.mockResolvedValue(row({ fingerlingsStocked: 500, logs: [], onboarding: ob, checks: [{ dayNumber: 87, meanWeightG: 350, deathsToDate: 0 }] }));
+    const r = await correctStockedCount(input({ newStocked: 590, onboardingSurvivors: 590 }));
+    expect(r).toMatchObject({ ok: true });
+    expect(h.tx.batch.update).toHaveBeenCalledWith({ where: { id: 'b1' }, data: { fingerlingsStocked: 590 } });
+    expect(h.tx.batchOnboarding.update).toHaveBeenCalledWith({ where: { batchId: 'b1' }, data: { actualSurvivors: 590 } });
+    expect(h.audit).toHaveBeenCalledWith('Batch', 'b1', 'correct_stocked_count', 'u1',
+      expect.objectContaining({ fingerlingsStocked: 500, onboardingSurvivors: 480, survivors: 480 }),
+      expect.objectContaining({ fingerlingsStocked: 590, onboardingSurvivors: 590, survivors: 590 }), undefined, h.tx);
+  });
+  it('leaves the onboarding row alone when only the stocked count changes', async () => {
+    as('MANAGER');
+    h.tx.batch.findUnique.mockResolvedValue(row({ fingerlingsStocked: 500, logs: [], onboarding: ob }));
+    await correctStockedCount(input({ newStocked: 590 }));
+    expect(h.tx.batchOnboarding.update).not.toHaveBeenCalled();
+  });
+  it('writes nothing when the rules refuse', async () => {
+    as('MANAGER');
+    h.tx.batch.findUnique.mockResolvedValue(row({ fingerlingsStocked: 500, logs: [], onboarding: ob }));
+    expect(await correctStockedCount(input({ newStocked: 500, onboardingSurvivors: 600 }))).toMatchObject({ ok: false });
+    expect(h.tx.batchOnboarding.update).not.toHaveBeenCalled();
+    expect(h.tx.batch.update).not.toHaveBeenCalled();
   });
 });
 

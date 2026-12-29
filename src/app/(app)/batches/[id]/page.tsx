@@ -185,7 +185,7 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
       {projection && <ProjectionCard projection={projection} />}
       <LotAndGateCard
         batchId={b.id} stage={b.stage} open={!!isOpen} canEdit={scope.role !== 'FARM_HAND'} showCosts={canSeeCosts}
-        stocked={b.fingerlingsStocked} canCorrectStocked={!!isOpen && !b.parentBatchId}
+        stocked={b.fingerlingsStocked} canCorrectStocked={!!isOpen && !b.parentBatchId} onboardingSurvivors={b.onboarding?.actualSurvivors ?? null}
         lotId={b.lotId} hatchDate={b.hatchDate} supplierName={b.supplierName} purchasePricePerFish={b.purchasePricePerFish} stockingDate={b.stockingDate}
         meanWeightG={feedState?.weight.weightG ?? null} survivors={feedState?.survivors ?? null} totalCost={cost?.total ?? null} dayNumber={day}
         graduationG={feedState?.settings.targetWeightNurseryG ?? 60} nurseryExpectedDays={feedState?.settings.nurseryExpectedDays ?? 60}

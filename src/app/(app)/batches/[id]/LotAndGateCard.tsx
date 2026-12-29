@@ -9,7 +9,7 @@ const fmtDate = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', mon
 export function LotAndGateCard(p: {
   batchId: string; stage: string; open: boolean; canEdit: boolean; showCosts: boolean;
   /** Stocked count, and whether it can be corrected here (open batch not created by a transfer). */
-  stocked: number; canCorrectStocked: boolean;
+  stocked: number; canCorrectStocked: boolean; onboardingSurvivors: number | null;
   lotId: string | null; hatchDate: Date | null; supplierName: string | null; purchasePricePerFish: number | null; stockingDate: Date;
   meanWeightG: number | null; survivors: number | null; totalCost: number | null; dayNumber: number;
   graduationG: number; nurseryExpectedDays: number; sortTriggerG: number; juvenileBenchmark: number;
@@ -33,7 +33,7 @@ export function LotAndGateCard(p: {
           <p className="text-xs text-slate-500">Where these fish came from, how old they are, and when they move on.</p>
         </div>
         <div className="flex flex-wrap gap-2 justify-end">
-        {p.canEdit && p.canCorrectStocked && <StockedCountForm batchId={p.batchId} stocked={p.stocked} />}
+        {p.canEdit && p.canCorrectStocked && <StockedCountForm batchId={p.batchId} stocked={p.stocked} onboardingSurvivors={p.onboardingSurvivors} />}
         {p.canEdit && <LotForm batchId={p.batchId} lotId={p.lotId} hatchDate={p.hatchDate ? p.hatchDate.toISOString().slice(0, 10) : null} supplierName={p.supplierName} purchasePricePerFish={p.purchasePricePerFish} />}
         </div>
       </div>

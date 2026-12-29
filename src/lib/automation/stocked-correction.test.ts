@@ -10,6 +10,36 @@ const batch = (o: Partial<ScoreInput> = {}): ScoreInput => ({
 });
 const R = 'count was wrong';
 
+describe('an onboarded batch whose first count was wrong (Pond 009: stocked 500, onboarding 480, counted 590 later)', () => {
+  const ob = { actualDayNumber: 87, actualMeanWeightG: 350, actualSurvivors: 480, priorDeaths: 0 };
+  const pond9 = () => batch({ stocked: 500, logs: [], onboarding: ob, checks: [{ dayNumber: 87, meanWeightG: 350, deathsToDate: 0 }] });
+  it('correcting only the stocked count cannot raise the fish alive, and the preview says so', () => {
+    const p = planStockedCorrection(pond9(), 590, R, false);
+    expect(p).toMatchObject({ ok: true, survivorsBefore: 480, survivorsAfter: 480, earlyLossBefore: 20, earlyLossAfter: 110 });
+    expect(p.ok && p.notes.join(' ')).toContain('correct it above');
+  });
+  it('correcting the onboarding count too brings the fish alive to what was counted', () => {
+    const p = planStockedCorrection(pond9(), 590, R, false, 590);
+    expect(p).toMatchObject({ ok: true, survivorsBefore: 480, survivorsAfter: 590, earlyLossAfter: 0 });
+  });
+  it('deaths logged after the onboarding still come off the corrected count', () => {
+    const b = batch({ stocked: 500, logs: [{ date: d('2026-12-20'), deaths: 7 }], onboarding: ob, checks: [{ dayNumber: 87, meanWeightG: 350, deathsToDate: 0 }] });
+    expect(planStockedCorrection(b, 590, R, false, 590)).toMatchObject({ ok: true, survivorsAfter: 583 });
+  });
+  it('the onboarding count alone can be corrected, and the stocked count cannot sit below it', () => {
+    expect(planStockedCorrection(pond9(), 500, R, false, 495)).toMatchObject({ ok: true, survivorsAfter: 495 });
+    expect(planStockedCorrection(pond9(), 500, R, false, 600)).toMatchObject({ ok: false, code: 'validation' });
+  });
+  it('refuses an onboarding count on a batch without one, a bad count, and fish already sent on beyond it', () => {
+    expect(planStockedCorrection(batch(), 3200, R, false, 3000)).toMatchObject({ ok: false });
+    expect(planStockedCorrection(pond9(), 590, R, false, 0)).toMatchObject({ ok: false });
+    expect(planStockedCorrection({ ...pond9(), transferredOut: 300, harvestedFish: 200 }, 590, R, false, 400)).toMatchObject({ ok: false });
+  });
+  it('nothing changes: refused', () => {
+    expect(planStockedCorrection(pond9(), 500, R, false, 480)).toMatchObject({ ok: false });
+  });
+});
+
 describe('planStockedCorrection', () => {
   it('raising the count raises the fish alive by the same amount', () => {
     const p = planStockedCorrection(batch(), 3500, R, false);
