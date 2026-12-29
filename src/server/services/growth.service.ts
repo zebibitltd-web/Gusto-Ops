@@ -6,7 +6,7 @@ import { getBatchPerformance } from './performance.service';
 import { daysBetween, todayFarm } from '@/lib/utils/date';
 import { dateOfBatchDay, onboardingLoss } from '@/lib/automation/survivors';
 import { appError } from '@/lib/api-error';
-import { pickWeighTask } from '@/lib/automation/weigh-task';
+import { settleWeighTasks } from '@/lib/automation/weigh-task';
 import { summarizeWeights, summarizeBulk, plausibilityWarnings, sgrMarginPctPerDay, tCritical95, type WeighSummary } from '@/lib/automation/weigh-stats';
 
 export interface GrowthInput {
@@ -85,11 +85,19 @@ export async function submitGrowth(input: GrowthInput, userId: string, siteIds: 
       where: { batchId: input.batchId, type: 'WEIGH', status: { in: ['PENDING', 'OVERDUE', 'IN_PROGRESS'] } },
       select: { id: true, title: true, notes: true },
     });
-    const due = pickWeighTask(open, input.dayNumber);
-    if (due) {
+    const { completed, superseded } = settleWeighTasks(open, input.dayNumber);
+    const note = (t: { notes: string | null }, text: string) => `${t.notes ? t.notes + ' | ' : ''}${text}`;
+    for (const t of completed) {
       await tx.task.update({
-        where: { id: due.id },
-        data: { status: 'COMPLETED', completedAt: new Date(), completedById: userId, notes: `${due.notes ? due.notes + ' | ' : ''}Completed by the growth check for day ${input.dayNumber}` },
+        where: { id: t.id },
+        data: { status: 'COMPLETED', completedAt: new Date(), completedById: userId, notes: note(t, `Completed by the growth check for day ${input.dayNumber}`) },
+      });
+    }
+    // A weigh-in that came well after the due day closes the overdue task, but is not recorded as done on time.
+    for (const t of superseded) {
+      await tx.task.update({
+        where: { id: t.id },
+        data: { status: 'SKIPPED', completedAt: new Date(), completedById: userId, notes: note(t, `Late: closed by the growth check on day ${input.dayNumber}`) },
       });
     }
 

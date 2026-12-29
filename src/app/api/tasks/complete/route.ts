@@ -1,3 +1,4 @@
+import { weighInCoversTask } from '@/lib/automation/weigh-task';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getSessionScope } from '@/lib/sites';
@@ -54,7 +55,8 @@ export async function POST(req: Request) {
   if (task.type === 'WEIGH' && task.batchId) {
     const m = /Day (\d+)/.exec(task.title);
     const checks = await prisma.growthCheck.findMany({ where: { batchId: task.batchId }, select: { dayNumber: true } });
-    const recorded = m ? checks.some(c => Math.abs(c.dayNumber - Number(m[1])) <= 4) : checks.length > 0;
+    // A weigh-in on or after the due day (however late), or up to 4 days early, covers the task.
+    const recorded = m ? weighInCoversTask(checks.map(c => c.dayNumber), Number(m[1])) : checks.length > 0;
     if (!recorded) {
       return NextResponse.json({ error: 'Record the weight sample first (Growth check). The weigh task completes automatically once weights are saved. To drop it, use Skip.' }, { status: 409 });
     }
