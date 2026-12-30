@@ -22,7 +22,7 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
     include: { 
       buyer: true, 
       lines: true, 
-      payments: true, 
+      payments: { orderBy: [{ date: 'asc' }, { createdAt: 'asc' }] }, 
       batch: { 
         include: { 
           pond: { include: { site: true } }, 
@@ -63,7 +63,7 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
       lines: s.lines.map(l => ({ gradeCode: l.gradeCode, weightKg: l.weightKg, unitPrice: l.unitPrice, lineTotal: l.lineTotal, priceBasis: l.priceBasis, fishCount: l.fishCount })),
       trace,
     },
-    payments: s.payments.map(p => ({ id: p.id, date: iso(p.date), amount: p.amount, method: p.method, reference: p.reference })),
+    payments: s.payments.filter(p => !p.reversedAt).map(p => ({ id: p.id, date: iso(p.date), amount: p.amount, method: p.method, reference: p.reference })),
     notes: footers.map(f => f.body),
   } : null;
 
@@ -152,7 +152,7 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
 
       <section className="card p-6">
         <h2 className="font-semibold text-slate-900 mb-3">Payments</h2>
-        {doc ? <PaymentsTable data={doc} /> : <p className="text-sm text-slate-500">No payments yet.</p>}
+        {doc ? <PaymentsTable data={doc} canReverse={scope.role !== 'FARM_HAND'} reversed={s.payments.filter(p => p.reversedAt).map(p => ({ id: p.id, date: iso(p.date), amount: p.amount, method: p.method, reference: p.reference, reason: p.reverseReason ?? '', at: iso(p.reversedAt!) }))} /> : <p className="text-sm text-slate-500">No payments yet.</p>}
       </section>
 
       {s.status !== 'PENDING_APPROVAL' && s.status !== 'REJECTED' && outstanding > 0.01 && (

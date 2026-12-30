@@ -1,5 +1,6 @@
 'use client';
-import { confirmAction } from '@/lib/ui/dialogs';
+import { confirmAction, promptText, notify } from '@/lib/ui/dialogs';
+import { reverseInputPaymentAction } from '@/app/actions/payment-reversal';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Dialog } from '@/app/components/ui/Dialog';
@@ -13,6 +14,7 @@ export interface ReceiptRow {
   id: string; date: string; vendor: string; itemType: string; itemName: string;
   quantity: number; remaining: number; unit: string; unitPrice: number; total: number; paid: number;
   status: string; batch: string | null; voided: boolean; voidReason: string | null;
+  payments: { id: string; date: string; amount: number; method: string; reference: string | null; reversed: boolean; reason: string | null }[];
 }
 
 const naira = (n: number) => `₦${Math.round(n * 100) / 100 >= 1000 ? Math.round(n).toLocaleString('en-US') : (Math.round(n * 100) / 100).toLocaleString('en-US')}`;
@@ -44,6 +46,17 @@ export function ReceiptsTable({ receipts, today }: { receipts: ReceiptRow[]; tod
     const r = await fn();
     setBusy(false);
     if (r.ok) { setSel(null); router.refresh(); } else { setMsg(r.message ?? 'Failed'); setDupAsk(r.code === 'duplicate'); }
+  }
+
+  async function reversePay(id: string, amount: number) {
+    if (busy) return;
+    const reason = await promptText(`Why is this ${naira(amount)} payment being reversed? The record is kept and the amount becomes outstanding again.`, { title: 'Reverse payment', confirmLabel: 'Continue', required: true, placeholder: 'e.g. entered twice, wrong receipt' });
+    if (!reason || reason.trim().length < 3) return;
+    if (!(await confirmAction(`Reverse the ${naira(amount)} payment?`, { title: 'Reverse payment', confirmLabel: 'Reverse', danger: true }))) return;
+    setBusy(true); setMsg('');
+    const r = await reverseInputPaymentAction({ paymentId: id, reason: reason.trim() });
+    setBusy(false);
+    if (r.ok) { notify('Payment reversed.', 'success'); setSel(null); router.refresh(); } else setMsg(r.message);
   }
 
   const used = sel ? cleanQty(Math.max(sel.quantity - sel.remaining, 0)) : 0;
@@ -121,6 +134,21 @@ export function ReceiptsTable({ receipts, today }: { receipts: ReceiptRow[]; tod
                     </div>
                   </>
                 ) : <p className="text-sm text-emerald-700">Fully paid.</p>}
+                {sel.payments.length > 0 && (
+                  <div className="border-t border-slate-100 pt-3">
+                    <div className="text-xs font-medium text-slate-600 mb-1">Payments recorded</div>
+                    <ul className="space-y-1 text-xs">
+                      {sel.payments.map(p => p.reversed ? (
+                        <li key={p.id} className="text-slate-500"><span className="line-through">{naira(p.amount)} · {p.method} · {p.date}</span> · reversed: {p.reason}</li>
+                      ) : (
+                        <li key={p.id} className="flex items-center justify-between gap-2 text-slate-700">
+                          <span>{naira(p.amount)} · {p.method} · {p.date}{p.reference ? ` · ${p.reference}` : ''}</span>
+                          <button type="button" disabled={busy} onClick={() => reversePay(p.id, p.amount)} className="text-rose-600 hover:underline disabled:opacity-50 min-h-[36px]">Reverse</button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </form>
             )}
 

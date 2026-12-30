@@ -3,6 +3,7 @@ import { audit } from '@/lib/audit';
 import { SaleType } from '@prisma/client';
 import { appError } from '@/lib/api-error';
 import { checkSaleStock, isLikelyDuplicateSale, isLikelyDuplicatePayment, checkHarvestCount, creditCheck, harvestWeightCheck } from '@/lib/finance/sale-guards';
+import { canReversePayment, reasonOk, remainingPaid, saleAfterReversal, type SaleStatus } from '@/lib/finance/payment-reversal';
 import { getBatchBaseline } from '@/lib/automation/baseline';
 import { round2, lineAmount, sumAmounts, formatInvoiceNo } from '@/lib/finance/money';
 import { planJuvenileSale, JUVENILE_GRADE } from '@/lib/finance/juvenile-sale';
@@ -298,7 +299,7 @@ export async function recordPayment(
 
     if (!input.confirmDuplicate) {
       const earlier = await tx.payment.findMany({
-        where: { saleId: input.saleId },
+        where: { saleId: input.saleId, reversedAt: null },
         select: { amount: true, method: true, date: true, reference: true, createdAt: true },
       });
       const incoming = { amount: input.amount, method: input.method, date: new Date(input.date), reference: input.reference };
@@ -320,5 +321,50 @@ export async function recordPayment(
     await tx.sale.update({ where: { id: input.saleId }, data: { paidAmount: newPaid, status } });
     await audit('Payment', p.id, 'create', userId, null, p, undefined, tx);
     return p;
+  });
+}
+
+/**
+ * Reverse a recorded payment (entered wrongly, duplicated, bounced). The payment is kept, marked reversed with who/when/why,
+ * and the sale's paid amount and status are recomputed from the payments that still count.
+ */
+export async function reverseSalePayment(
+  paymentId: string, reason: string, userId: string, role: string, siteIds: string[],
+) {
+  const why = reasonOk(reason);
+  if (!why.ok) throw Object.assign(new Error(why.message), { status: 400 });
+  return prisma.$transaction(async (tx) => {
+    const pay = await tx.payment.findUnique({ where: { id: paymentId } });
+    if (!pay) throw Object.assign(new Error('Payment not found'), { status: 404 });
+    // Lock the sale first so a simultaneous payment or reversal cannot read a stale paid amount.
+    const rows = await tx.$queryRaw<Array<{ totalAmount: number; siteId: string | null; referralSiteId: string | null; status: SaleStatus }>>`
+      SELECT s."totalAmount", p."siteId", s."referralSiteId", s.status::text AS status
+      FROM "Sale" s
+      LEFT JOIN "Batch" b ON b.id = s."batchId"
+      LEFT JOIN "Pond" p ON p.id = b."pondId"
+      WHERE s.id = ${pay.saleId} FOR UPDATE OF s
+    `;
+    const sale = rows[0];
+    if (!sale) throw Object.assign(new Error('Sale not found'), { status: 404 });
+    const scopeSite = sale.siteId ?? sale.referralSiteId;
+    if (!scopeSite || !siteIds.includes(scopeSite)) throw Object.assign(new Error('Forbidden'), { status: 403 });
+
+    // Re-read after the lock: another request may have reversed it already.
+    const fresh = await tx.payment.findUnique({ where: { id: paymentId } });
+    const can = canReversePayment({ reversedAt: fresh?.reversedAt ?? null }, role);
+    if (!can.ok) throw Object.assign(new Error(can.message), { status: can.message.startsWith('Manager') ? 403 : 409 });
+
+    const all = await tx.payment.findMany({ where: { saleId: pay.saleId }, select: { id: true, amount: true, reversedAt: true } });
+    const plan = saleAfterReversal(sale.totalAmount, remainingPaid(all, paymentId), sale.status);
+    if (!plan.ok) throw Object.assign(new Error(plan.message), { status: 400 });
+
+    const updated = await tx.payment.update({
+      where: { id: paymentId },
+      data: { reversedAt: new Date(), reversedById: userId, reverseReason: reason.trim() },
+    });
+    await tx.sale.update({ where: { id: pay.saleId }, data: { paidAmount: plan.paidAmount, status: plan.status } });
+    await audit('Payment', paymentId, 'reverse', userId,
+      { amount: pay.amount, saleStatus: sale.status }, { reason: reason.trim(), paidAmount: plan.paidAmount, status: plan.status }, undefined, tx);
+    return { payment: updated, saleId: pay.saleId, paidAmount: plan.paidAmount, status: plan.status };
   });
 }

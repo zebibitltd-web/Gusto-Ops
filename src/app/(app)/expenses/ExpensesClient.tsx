@@ -2,8 +2,11 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Dialog } from '@/app/components/ui/Dialog';
-import { createExpense, updateExpense, decideExpense, reverseExpense, getExpenseHistory, type ExpenseEvent } from '@/app/actions/expenses';
+import { createExpense, updateExpense, decideExpense, reverseExpense, getExpenseHistory, attachExpenseReceipt, removeExpenseReceipt, type ExpenseEvent } from '@/app/actions/expenses';
 import { canEditExpense, canDecideExpense, canReverseExpense } from '@/lib/finance/expense-rules';
+import { canAttachReceipt } from '@/lib/finance/receipt-photo';
+import { ImageUploader } from '@/app/components/ui/ImageUploader';
+import { confirmAction } from '@/lib/ui/dialogs';
 import { DatePicker } from '@/app/components/ui/DatePicker';
 import { useListView, ListToolbar, ShowMore, CollapsibleCard } from '@/app/components/ui/ListView';
 import { todayLagos } from '@/lib/utils/date-input';
@@ -12,6 +15,7 @@ export interface ExpenseRow {
   id: string; category: string; amount: number; note: string | null; status: 'PENDING' | 'APPROVED' | 'REJECTED';
   date: string; createdAt: string; site: string | null; pondId: string | null; pond: string | null;
   recordedById: string; recordedBy: string; decidedBy: string | null; decidedAt: string | null; decisionNote: string | null;
+  receiptUrl: string | null;
 }
 const CATEGORIES = ['Diesel / Fuel', 'Electricity', 'Salaries', 'Pond Repairs', 'Transport', 'Other'];
 const naira = (n: number) => `₦${n.toLocaleString('en-US')}`;
@@ -21,8 +25,9 @@ const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { timeZone: 
 export function ExpensesClient({ initialExpenses, ponds, role, userId, approvedTotal, pendingCount }: { initialExpenses: ExpenseRow[]; ponds: { id: string; code: string }[]; role: string; userId: string; approvedTotal: number; pendingCount: number }) {
   const router = useRouter();
   const today = todayLagos();
-  const [form, setForm] = useState({ category: CATEGORIES[0], amount: '', note: '', date: today, pondId: '' });
+  const [form, setForm] = useState({ category: CATEGORIES[0], amount: '', note: '', date: today, pondId: '', receiptUrl: '' });
   const [busy, setBusy] = useState(false);
+  const [uploaderKey, setUploaderKey] = useState(0);
   const [msg, setMsg] = useState('');
   const [filter, setFilter] = useState<'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED'>('ALL');
 
@@ -42,9 +47,9 @@ export function ExpensesClient({ initialExpenses, ponds, role, userId, approvedT
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true); setMsg('');
-    const res = await createExpense({ ...form, amount: Number(form.amount), pondId: form.pondId || null });
+    const res = await createExpense({ ...form, amount: Number(form.amount), pondId: form.pondId || null, receiptUrl: form.receiptUrl || null });
     setBusy(false);
-    if (!res.ok) setMsg(res.message); else { setForm({ ...form, amount: '', note: '' }); router.refresh(); }
+    if (!res.ok) setMsg(res.message); else { setForm({ ...form, amount: '', note: '', receiptUrl: '' }); setUploaderKey(k => k + 1); router.refresh(); }
   }
 
   async function open(e: ExpenseRow) {
@@ -63,6 +68,7 @@ export function ExpensesClient({ initialExpenses, ponds, role, userId, approvedT
   const st = sel ? { status: sel.status, recordedById: sel.recordedById } : null;
   const mayEdit = st ? canEditExpense(st, actor).ok : false;
   const mayDecide = st ? canDecideExpense(st, actor).ok : false;
+  const mayAttach = sel ? canAttachReceipt({ status: sel.status, recordedById: sel.recordedById }, actor).ok : false;
   const mayReverse = st ? canReverseExpense(st, actor).ok : false;
 
   const Tab = ({ id, label, cls }: { id: typeof filter; label: string; cls: string }) =>
@@ -83,6 +89,7 @@ export function ExpensesClient({ initialExpenses, ponds, role, userId, approvedT
           <div><label className="label">Date</label><DatePicker value={form.date} max={today} className="input" required onChange={(v) => setForm({ ...form, date: v })} /></div>
           <div><label className="label">Pond Allocation</label><select value={form.pondId} onChange={e => setForm({ ...form, pondId: e.target.value })} className="input"><option value="">— Farm-wide —</option>{ponds.map(p => <option key={p.id} value={p.id}>Pond {p.code}</option>)}</select></div>
           <div className="md:col-span-2"><label className="label">Note</label><input placeholder="e.g. Filled generator" value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} className="input" /></div>
+          <div className="md:col-span-3"><ImageUploader key={uploaderKey} label="Receipt photo (optional)" onUploaded={(url) => setForm(f => ({ ...f, receiptUrl: url }))} /></div>
         </div>
         <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Add Expense'}</button>
         {msg && <p className="text-sm text-rose-600">{msg}</p>}
@@ -104,7 +111,7 @@ export function ExpensesClient({ initialExpenses, ponds, role, userId, approvedT
         {view.rows.map(e => (
           <button key={e.id} onClick={() => open(e)} className="card p-4 w-full text-left">
             <div className="flex justify-between items-start">
-              <div><div className="font-semibold text-slate-900">{e.category}</div><div className="text-xs text-slate-500">{e.pond ? `Pond ${e.pond}` : 'Farm-wide'} · {e.date}</div></div>
+              <div><div className="font-semibold text-slate-900">{e.category}{e.receiptUrl && <span title="Receipt photo attached" className="ml-1 text-teal-600">📎</span>}</div><div className="text-xs text-slate-500">{e.pond ? `Pond ${e.pond}` : 'Farm-wide'} · {e.date}</div></div>
               <span className={badge(e.status)}>{e.status}</span>
             </div>
             {e.note && <p className="text-xs text-slate-600 mt-2 line-clamp-2">{e.note}</p>}
@@ -119,7 +126,7 @@ export function ExpensesClient({ initialExpenses, ponds, role, userId, approvedT
           <tbody>
             {view.rows.map(e => (
               <tr key={e.id} onClick={() => open(e)} className="cursor-pointer hover:bg-slate-50">
-                <td>{e.date}</td><td className="font-medium">{e.category}</td>
+                <td>{e.date}</td><td className="font-medium">{e.category}{e.receiptUrl && <span title="Receipt photo attached" className="ml-1 text-teal-600">📎</span>}</td>
                 <td className="text-xs text-slate-500 max-w-[220px] truncate">{e.note ?? '—'}</td>
                 <td className="text-slate-500 text-xs">{e.pond ? `Pond ${e.pond}` : 'Farm-wide'}</td>
                 <td>{e.recordedBy}</td><td><span className={badge(e.status)}>{e.status}</span></td>
@@ -144,6 +151,17 @@ export function ExpensesClient({ initialExpenses, ponds, role, userId, approvedT
                   {sel.decidedBy && <div><dt className="text-xs text-slate-500">{sel.status === 'REJECTED' ? 'Rejected by' : 'Approved by'}</dt><dd>{sel.decidedBy}{sel.decidedAt && <span className="block text-xs text-slate-500">{when(sel.decidedAt)}</span>}</dd></div>}
                 </dl>
                 <div><div className="text-xs text-slate-500">Note</div><p className="text-sm text-slate-800 whitespace-pre-wrap">{sel.note || 'No note.'}</p></div>
+                <div>
+                  <div className="text-xs text-slate-500 mb-1">Receipt photo</div>
+                  {sel.receiptUrl ? (
+                    <div className="space-y-2">
+                      <a href={sel.receiptUrl} target="_blank" rel="noopener noreferrer"><img src={sel.receiptUrl} alt="Receipt" loading="lazy" className="w-full max-h-72 object-contain rounded-lg border border-slate-200 bg-slate-50" /></a>
+                      {isManager && <button type="button" disabled={busy} className="text-xs text-rose-600 hover:underline" onClick={async () => { if (await confirmAction('Remove this receipt photo? The change is recorded in the history.', { title: 'Remove photo', confirmLabel: 'Remove', danger: true })) run(() => removeExpenseReceipt({ id: sel.id })); }}>Remove photo</button>}
+                    </div>
+                  ) : mayAttach ? (
+                    <ImageUploader label="" onUploaded={(url) => { if (url) run(() => attachExpenseReceipt({ id: sel.id, url })); }} />
+                  ) : <p className="text-sm text-slate-500">No receipt photo.</p>}
+                </div>
                 {sel.decisionNote && <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-sm"><span className="text-xs text-slate-500 block">Decision note</span>{sel.decisionNote}</div>}
                 <div>
                   <div className="text-xs text-slate-500 mb-1">History</div>

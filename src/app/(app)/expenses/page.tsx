@@ -66,6 +66,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
           recordedById: e.recordedById, recordedBy: e.recordedBy?.name ?? 'System',
           decidedBy: e.approvedById ? (decider.get(e.approvedById) ?? null) : null,
           decidedAt: e.approvedAt ? e.approvedAt.toISOString() : null, decisionNote: e.decisionNote,
+          receiptUrl: e.receiptUrl,
         }))}
       />
       {pages > 1 && (

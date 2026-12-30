@@ -102,7 +102,7 @@ export async function getAnalytics(
   const [costData, sales, payments, expenses, shared, writeOffs, inputs, outstandingRows, feedStock, harvests] = await Promise.all([
     loadCostData(batches.map(b => b.id)),
     prisma.sale.findMany({ where: { ...liveSale, ...saleScope, date: dateIn }, select: { saleType: true, totalAmount: true, brokerageFee: true, date: true } }),
-    prisma.payment.findMany({ where: { date: dateIn, sale: { ...liveSale, ...saleScope } }, select: { amount: true, date: true } }),
+    prisma.payment.findMany({ where: { date: dateIn, reversedAt: null, sale: { ...liveSale, ...saleScope } }, select: { amount: true, date: true } }),
     prisma.expense.findMany({ where: { farmId: scope.farmId, status: 'APPROVED', date: dateIn, OR: [{ siteId: { in: siteIds } }, { siteId: null }] }, select: { amount: true, date: true } }),
     prisma.sharedExpense.findMany({ where: { siteId: { in: siteIds }, status: 'ACTIVE', date: dateIn }, select: { amount: true, allocatedAmount: true, date: true } }),
     prisma.feedConsumption.findMany({ where: { kind: 'WRITE_OFF', receipt: { siteId: { in: siteIds } }, createdAt: dateIn }, select: { quantityKg: true, unitCostPerKg: true, createdAt: true } }),

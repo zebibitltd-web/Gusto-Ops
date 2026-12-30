@@ -28,7 +28,7 @@ export default async function InputsPage({ searchParams }: { searchParams: Promi
     prisma.feedProduct.findMany({ where: { farmId: scope.farmId }, orderBy: { name: 'asc' } }),
     prisma.inputReceipt.findMany({ 
       where: receiptWhere,
-      include: { vendor: true, batch: { include: { pond: true } } },
+      include: { vendor: true, batch: { include: { pond: true } }, payments: { orderBy: [{ date: 'asc' }, { createdAt: 'asc' }] } },
       orderBy: [{ deliveryDate: 'desc' }, { id: 'desc' }],
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
@@ -64,6 +64,7 @@ export default async function InputsPage({ searchParams }: { searchParams: Promi
             id: r.id, date: r.deliveryDate.toISOString().slice(0, 10), vendor: r.vendor.name, itemType: r.itemType, itemName: r.itemName,
             quantity: r.quantity, remaining: r.remainingQty ?? r.quantity, unit: r.unit, unitPrice: r.unitPrice, total: r.totalAmount,
             paid: r.paidAmount, status: r.paymentStatus, batch: r.batch ? r.batch.pond.code : null, voided: !!r.voidedAt, voidReason: r.voidReason,
+            payments: r.payments.map(p => ({ id: p.id, date: p.date.toISOString().slice(0, 10), amount: p.amount, method: p.method, reference: p.reference, reversed: !!p.reversedAt, reason: p.reverseReason })),
           }))}
         />
       </section>
