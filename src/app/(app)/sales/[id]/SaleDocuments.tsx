@@ -1,7 +1,9 @@
 'use client';
 import { useEffect, useState } from 'react';
 import type jsPDF from 'jspdf';
-import { notify } from '@/lib/ui/dialogs';
+import { useRouter } from 'next/navigation';
+import { notify, promptText, confirmAction } from '@/lib/ui/dialogs';
+import { reverseSalePaymentAction } from '@/app/actions/payment-reversal';
 import { paymentsWithBalance, formatNgn, receiptNo } from '@/lib/documents/money';
 import { buildInvoicePdf, buildReceiptPdf, invoiceFileName, receiptFileName, loadLogo, type DocData } from '@/lib/documents/pdf';
 
@@ -71,30 +73,61 @@ export function InvoiceActions({ data }: { data: DocData }) {
   return <Group label="Invoice" busy={busy} canShare={canShare} onAction={a => run(l => buildInvoicePdf(data, l), invoiceFileName(data), `Invoice ${data.sale.invoiceNo}`, a)} />;
 }
 
-export function PaymentsTable({ data }: { data: DocData }) {
+export interface ReversedPayment { id: string; date: string; amount: number; method: string; reference: string | null; reason: string; at: string }
+
+export function PaymentsTable({ data, canReverse = false, reversed = [] }: { data: DocData; canReverse?: boolean; reversed?: ReversedPayment[] }) {
   const { run, busy, canShare } = useDocActions(data);
+  const router = useRouter();
+  const [working, setWorking] = useState(false);
   const rows = paymentsWithBalance(data.sale.totalAmount, data.payments);
-  if (rows.length === 0) return <p className="text-sm text-slate-500">No payments yet.</p>;
+
+  async function reverse(id: string, amount: number) {
+    if (working) return;
+    const reason = await promptText(`Why is this ${formatNgn(amount)} payment being reversed? The record is kept and the invoice balance goes back up.`, { title: 'Reverse payment', confirmLabel: 'Continue', required: true, placeholder: 'e.g. entered twice, transfer bounced' });
+    if (!reason || reason.trim().length < 3) return;
+    if (!(await confirmAction(`Reverse the ${formatNgn(amount)} payment? The invoice will show it as unpaid again.`, { title: 'Reverse payment', confirmLabel: 'Reverse', danger: true }))) return;
+    setWorking(true);
+    const r = await reverseSalePaymentAction({ paymentId: id, reason: reason.trim() });
+    setWorking(false);
+    if (r.ok) { notify('Payment reversed.', 'success'); router.refresh(); } else notify(r.message);
+  }
+
+  if (rows.length === 0 && reversed.length === 0) return <p className="text-sm text-slate-500">No payments yet.</p>;
   return (
-    <div className="overflow-x-auto w-full">
-      <table className="data-table">
-        <thead><tr><th>Date</th><th>Method</th><th>Reference</th><th className="text-right">Amount</th><th className="text-right">Balance</th><th className="text-right">Receipt</th></tr></thead>
-        <tbody>
-          {rows.map(p => (
-            <tr key={p.id}>
-              <td className="whitespace-nowrap">{p.date}</td>
-              <td>{p.method}</td>
-              <td>{p.reference ?? '—'}</td>
-              <td className="text-right font-medium whitespace-nowrap">{formatNgn(p.amount)}</td>
-              <td className="text-right text-slate-500 whitespace-nowrap">{formatNgn(p.balanceAfter)}</td>
-              <td className="text-right">
-                <Group label={`Receipt ${receiptNo(data.sale.invoiceNo, p.n)}`} busy={busy} canShare={canShare}
-                  onAction={a => run(l => buildReceiptPdf(data, p.id, l), receiptFileName(data, p.n), `Receipt ${receiptNo(data.sale.invoiceNo, p.n)}`, a)} />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="space-y-4">
+      {rows.length === 0 ? <p className="text-sm text-slate-500">No payments counted.</p> : (
+        <div className="overflow-x-auto w-full">
+          <table className="data-table">
+            <thead><tr><th>Date</th><th>Method</th><th>Reference</th><th className="text-right">Amount</th><th className="text-right">Balance</th><th className="text-right">Receipt</th>{canReverse && <th></th>}</tr></thead>
+            <tbody>
+              {rows.map(p => (
+                <tr key={p.id}>
+                  <td className="whitespace-nowrap">{p.date}</td>
+                  <td>{p.method}</td>
+                  <td>{p.reference ?? '—'}</td>
+                  <td className="text-right font-medium whitespace-nowrap">{formatNgn(p.amount)}</td>
+                  <td className="text-right text-slate-500 whitespace-nowrap">{formatNgn(p.balanceAfter)}</td>
+                  <td className="text-right">
+                    <Group label={`Receipt ${receiptNo(data.sale.invoiceNo, p.n)}`} busy={busy} canShare={canShare}
+                      onAction={a => run(l => buildReceiptPdf(data, p.id, l), receiptFileName(data, p.n), `Receipt ${receiptNo(data.sale.invoiceNo, p.n)}`, a)} />
+                  </td>
+                  {canReverse && <td className="text-right"><button type="button" disabled={working} onClick={() => reverse(p.id, p.amount)} className="text-xs text-rose-600 hover:underline disabled:opacity-50 min-h-[40px]">Reverse</button></td>}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {reversed.length > 0 && (
+        <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+          <div className="text-xs font-medium text-slate-600 mb-1">Reversed payments (not counted)</div>
+          <ul className="space-y-1 text-xs text-slate-600">
+            {reversed.map(r => (
+              <li key={r.id}><span className="line-through">{formatNgn(r.amount)} · {r.method} · {r.date}{r.reference ? ` · ${r.reference}` : ''}</span> · reversed {r.at}: {r.reason}</li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

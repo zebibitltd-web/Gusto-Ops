@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
 import { ok, err, type ActionResult } from '@/lib/types/action-result';
 import { revalidatePath } from 'next/cache';
+import { isValidReceiptUrl, canAttachReceipt, canRemoveReceipt } from '@/lib/finance/receipt-photo';
 import { canEditExpense, canDecideExpense, canReverseExpense, decisionNoteOk, canViewExpense } from '@/lib/finance/expense-rules';
 
 const refresh = () => { revalidatePath('/expenses'); revalidatePath('/dashboard'); revalidatePath('/analytics'); };
@@ -15,7 +16,10 @@ const fields = {
   note: z.string().max(500).optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   pondId: z.string().optional().nullable(),
+  receiptUrl: z.string().max(500).optional().nullable(),
 };
+
+const badPhoto = (url?: string | null) => !!url && !isValidReceiptUrl(url, process.env.CLOUDINARY_CLOUD_NAME);
 
 async function pondSite(scopeSiteIds: string[], pondId?: string | null) {
   if (!pondId) return { ok: true as const, siteId: null as string | null };
@@ -32,6 +36,8 @@ export async function createExpense(input: unknown): Promise<ActionResult<{ id: 
   const date = new Date(`${p.data.date}T12:00:00.000Z`);
   if (date.getTime() > Date.now() + 86_400_000) return err('validation', 'Date cannot be in the future');
 
+  if (badPhoto(p.data.receiptUrl)) return err('validation', 'That receipt photo is not valid. Upload it again.');
+
   try {
     const isHand = scope.role === 'FARM_HAND';
     if (p.data.siteId && !scope.siteIds.includes(p.data.siteId)) return err('forbidden', 'Wrong site');
@@ -45,6 +51,7 @@ export async function createExpense(input: unknown): Promise<ActionResult<{ id: 
         siteId: pond.siteId ?? (p.data.siteId || scope.siteId || scope.siteIds[0] || null),
         pondId: p.data.pondId || null,
         category: p.data.category, amount: p.data.amount, note: p.data.note ?? null, date,
+        receiptUrl: p.data.receiptUrl || null,
         recordedById: scope.userId,
         status: isHand ? 'PENDING' : 'APPROVED',
         // Manager entries are auto-approved: record that, so the approver is never blank.
@@ -80,12 +87,14 @@ export async function updateExpense(input: unknown): Promise<ActionResult<{ id: 
   if (date.getTime() > Date.now() + 86_400_000) return err('validation', 'Date cannot be in the future');
   const pond = await pondSite(scope.siteIds, p.data.pondId);
   if (!pond.ok) return err('forbidden', 'Wrong pond');
+  if (badPhoto(p.data.receiptUrl)) return err('validation', 'That receipt photo is not valid. Upload it again.');
   try {
     const updated = await prisma.expense.update({
       where: { id: l.e.id },
       data: {
         category: p.data.category, amount: p.data.amount, note: p.data.note ?? null, date,
         pondId: p.data.pondId || null, ...(pond.siteId ? { siteId: pond.siteId } : {}),
+        ...(p.data.receiptUrl !== undefined && (p.data.receiptUrl || canRemoveReceipt({ id: scope.userId, role: scope.role }).ok) ? { receiptUrl: p.data.receiptUrl || null } : {}),
       },
     });
     await audit('Expense', l.e.id, 'edit', scope.userId, l.e, updated);
@@ -134,6 +143,40 @@ export async function reverseExpense(input: { id: string; reason: string }): Pro
   } catch { return err('db_error', 'Internal error'); }
 }
 
+/** Attach or replace the receipt photo (author or manager, any status except rejected). */
+export async function attachExpenseReceipt(input: { id: string; url: string }): Promise<ActionResult<{ id: string }>> {
+  const scope = await getSessionScope();
+  if (!scope) return err('unauthorized', 'Sign in');
+  if (!isValidReceiptUrl(input.url, process.env.CLOUDINARY_CLOUD_NAME)) return err('validation', 'That receipt photo is not valid. Upload it again.');
+  const l = await loadFor(scope, input.id);
+  if (!l.ok) return err(l.code, l.message);
+  const can = canAttachReceipt({ status: l.e.status, recordedById: l.e.recordedById }, { id: scope.userId, role: scope.role });
+  if (!can.ok) return err('forbidden', can.reason);
+  try {
+    await prisma.expense.update({ where: { id: l.e.id }, data: { receiptUrl: input.url } });
+    await audit('Expense', l.e.id, l.e.receiptUrl ? 'receipt_replace' : 'receipt_add', scope.userId, { receiptUrl: l.e.receiptUrl }, { receiptUrl: input.url, note: 'Receipt photo' });
+    refresh();
+    return ok({ id: l.e.id });
+  } catch { return err('db_error', 'Internal error'); }
+}
+
+/** Remove the receipt photo (Manager or Owner). The audit log keeps the old link. */
+export async function removeExpenseReceipt(input: { id: string }): Promise<ActionResult<{ id: string }>> {
+  const scope = await getSessionScope();
+  if (!scope) return err('unauthorized', 'Sign in');
+  const can = canRemoveReceipt({ id: scope.userId, role: scope.role });
+  if (!can.ok) return err('forbidden', can.reason);
+  const l = await loadFor(scope, input.id);
+  if (!l.ok) return err(l.code, l.message);
+  if (!l.e.receiptUrl) return ok({ id: l.e.id });
+  try {
+    await prisma.expense.update({ where: { id: l.e.id }, data: { receiptUrl: null } });
+    await audit('Expense', l.e.id, 'receipt_remove', scope.userId, { receiptUrl: l.e.receiptUrl }, { receiptUrl: null, note: 'Receipt photo removed' });
+    refresh();
+    return ok({ id: l.e.id });
+  } catch { return err('db_error', 'Internal error'); }
+}
+
 // Kept for older callers.
 export async function approveExpense(id: string) { return decideExpense({ id, decision: 'APPROVE' }); }
 export async function rejectExpense(id: string, note = 'Rejected') { return decideExpense({ id, decision: 'REJECT', note }); }
@@ -149,7 +192,7 @@ export async function getExpenseHistory(id: string): Promise<ActionResult<{ even
   const rows = await prisma.auditLog.findMany({ where: { entity: 'Expense', entityId: id }, orderBy: { createdAt: 'asc' } });
   const users = await prisma.user.findMany({ where: { id: { in: [...new Set(rows.map(r => r.userId).filter((x): x is string => !!x))] } }, select: { id: true, name: true } });
   const name = new Map(users.map(u => [u.id, u.name]));
-  const label: Record<string, string> = { create: 'Logged', edit: 'Edited', approve: 'Approved', reject: 'Rejected', reverse: 'Reversed' };
+  const label: Record<string, string> = { create: 'Logged', edit: 'Edited', approve: 'Approved', reject: 'Rejected', reverse: 'Reversed', receipt_add: 'Receipt photo added', receipt_replace: 'Receipt photo replaced', receipt_remove: 'Receipt photo removed' };
   const events = rows.map(r => {
     const after = (r.afterJson ?? {}) as Record<string, unknown>;
     const detail = typeof after.note === 'string' ? after.note : typeof after.reason === 'string' ? after.reason : null;

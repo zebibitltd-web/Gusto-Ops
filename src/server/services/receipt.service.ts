@@ -4,6 +4,7 @@ import { round2 } from '@/lib/finance/money';
 import { computeCloseOut } from './closeout.service';
 import type { Prisma } from '@prisma/client';
 import { isLikelyDuplicatePayment } from '@/lib/finance/sale-guards';
+import { canReversePayment, reasonOk, remainingPaid, receiptAfterReversal } from '@/lib/finance/payment-reversal';
 import { planReceiptEdit, planPayment, planVoid, type ReceiptState } from '@/lib/finance/receipt-edit';
 
 type Tx = Prisma.TransactionClient;
@@ -98,7 +99,7 @@ export async function recordReceiptPayment(
     if (Number.isNaN(date.getTime())) throw fail(400, 'Invalid payment date');
     if (date.getTime() > Date.now() + 36 * 3_600_000) throw fail(400, 'The payment date cannot be in the future.');
     if (!pay.confirmDuplicate) {
-      const earlier = await tx.inputPayment.findMany({ where: { inputId: id }, select: { amount: true, method: true, date: true, reference: true, createdAt: true } });
+      const earlier = await tx.inputPayment.findMany({ where: { inputId: id, reversedAt: null }, select: { amount: true, method: true, date: true, reference: true, createdAt: true } });
       if (earlier.some(e => isLikelyDuplicatePayment({ amount: pay.amount, method: pay.method, date, reference: pay.reference }, e))) {
         throw Object.assign(new Error('This looks like a payment that was already recorded (same reference, or the same amount just now). If it is a different payment, confirm below.'), { status: 409, code: 'DUPLICATE' });
       }
@@ -139,4 +140,29 @@ export async function voidReceipt(id: string, reason: string, userId: string, si
   const r = await voidReceiptCore(id, reason, userId, siteIds);
   await refreshClosedSnapshot(r.batchId, userId, siteIds);
   return r;
+}
+
+/** Reverse a recorded vendor payment. Kept for audit; paid amount and status are recomputed from the payments that still count. */
+export async function reverseReceiptPayment(paymentId: string, reason: string, userId: string, role: string, siteIds: string[]) {
+  const why = reasonOk(reason);
+  if (!why.ok) throw fail(400, why.message);
+  return prisma.$transaction(async (tx) => {
+    const pay = await tx.inputPayment.findUnique({ where: { id: paymentId } });
+    if (!pay) throw fail(404, 'Payment not found');
+    await tx.$queryRaw`SELECT id FROM "InputReceipt" WHERE id = ${pay.inputId} FOR UPDATE`;
+    const r = await tx.inputReceipt.findUnique({ where: { id: pay.inputId }, select: { id: true, siteId: true, batchId: true, totalAmount: true, paidAmount: true, paymentStatus: true } });
+    if (!r) throw fail(404, 'Receipt not found');
+    if (!siteIds.includes(r.siteId)) throw fail(403, 'Forbidden');
+    const fresh = await tx.inputPayment.findUnique({ where: { id: paymentId }, select: { reversedAt: true } });
+    const can = canReversePayment({ reversedAt: fresh?.reversedAt ?? null }, role);
+    if (!can.ok) throw fail(can.message.startsWith('Manager') ? 403 : 409, can.message);
+
+    const all = await tx.inputPayment.findMany({ where: { inputId: pay.inputId }, select: { id: true, amount: true, reversedAt: true } });
+    const plan = receiptAfterReversal(r.totalAmount, remainingPaid(all, paymentId));
+    await tx.inputPayment.update({ where: { id: paymentId }, data: { reversedAt: new Date(), reversedById: userId, reverseReason: reason.trim() } });
+    await tx.inputReceipt.update({ where: { id: r.id }, data: { paidAmount: plan.paidAmount, paymentStatus: plan.status } });
+    await audit('InputReceipt', r.id, 'payment_reverse', userId,
+      { paidAmount: r.paidAmount, status: r.paymentStatus, paymentId, amount: pay.amount }, { reason: reason.trim(), paidAmount: plan.paidAmount, status: plan.status }, undefined, tx);
+    return { receiptId: r.id };
+  });
 }
