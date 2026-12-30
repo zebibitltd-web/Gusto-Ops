@@ -58,22 +58,24 @@ export function loadLogo(url: string | null | undefined): Promise<Logo | null> {
   return p;
 }
 
-/** Letterhead: logo (aspect ratio kept, boxed to 42 x 18 mm) beside the farm name and location. Returns the y below it. */
-function letterhead(doc: jsPDF, farm: DocFarm, logo: Logo | null, maxRight: number, y = 14): number {
-  let x = M;
+/** Letterhead: the logo on its own row (aspect ratio kept, boxed to 56 x 22 mm), with the farm name and location stacked beneath it. Returns the y below it. */
+function letterhead(doc: jsPDF, farm: DocFarm, logo: Logo | null, maxRight: number, y = 12): number {
+  let cy = y + 5;
   if (logo) {
-    const k = Math.min(42 / logo.w, 18 / logo.h);
+    const k = Math.min(56 / logo.w, 22 / logo.h);
     const w = logo.w * k, h = logo.h * k;
-    try { doc.addImage(logo.dataUrl, 'PNG', M, y + (18 - h) / 2, w, h); x = M + w + 5; } catch { /* name only */ }
+    try { doc.addImage(logo.dataUrl, 'PNG', M, y, w, h); cy = y + h + 6; } catch { /* name only */ }
   }
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.setTextColor(...INK);
-  const nameLines = (doc.splitTextToSize(farm.name || 'Farm', Math.max(maxRight - x, 30)) as string[]).slice(0, 2);
-  doc.text(nameLines, x, y + 7);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(...INK);
+  const nameLines = (doc.splitTextToSize(farm.name || 'Farm', Math.max(maxRight - M, 30)) as string[]).slice(0, 2);
+  doc.text(nameLines, M, cy);
+  let bottom = cy + (nameLines.length - 1) * 5.5;
   if (farm.location) {
     doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...MUTED);
-    doc.text((doc.splitTextToSize(farm.location, Math.max(maxRight - x, 30)) as string[])[0], x, y + 7 + nameLines.length * 5.5);
+    bottom += 5;
+    doc.text((doc.splitTextToSize(farm.location, Math.max(maxRight - M, 30)) as string[])[0], M, bottom);
   }
-  return y + 24;
+  return bottom + 5;
 }
 
 function statusPill(doc: jsPDF, status: string, right: number, y: number) {
