@@ -24,6 +24,7 @@ import { DensityNote } from '@/app/components/DensityNote';
 import { LotAndGateCard } from './LotAndGateCard';
 import { FeedByPelletCard } from '@/app/components/FeedByPelletCard';
 import { feedByPellet } from '@/lib/finance/feed-by-pellet';
+import { HarvestsCard } from './HarvestsCard';
 import { weighInStatus, harvestDayNumber } from '@/lib/automation/weigh-in-gate';
 import { hasWeighInOverride } from '@/server/services/weigh-in-gate.service';
 import { watDateKey } from '@/lib/utils/date';
@@ -40,7 +41,7 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
       pond: { include: { site: true } },
       logs: { orderBy: { date: 'desc' }, take: 10 },
       checks: { orderBy: { dayNumber: 'asc' } },
-      harvests: true,
+      harvests: { include: { sales: { where: { status: { notIn: ['PENDING_APPROVAL', 'REJECTED'] } }, select: { lines: { select: { weightKg: true } } } } }, orderBy: { date: 'asc' } },
       closeOut: true,
       onboarding: true,
     },
@@ -191,6 +192,7 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
         graduationG={feedState?.settings.targetWeightNurseryG ?? 60} nurseryExpectedDays={feedState?.settings.nurseryExpectedDays ?? 60}
         sortTriggerG={feedState?.settings.sortTriggerWeightG ?? 300} juvenileBenchmark={feedState?.settings.juvenilePriceBenchmark ?? 300}
       />
+      <HarvestsCard canEdit={scope.role !== 'FARM_HAND'} rows={b.harvests.map(h => ({ id: h.id, date: h.date.toISOString().slice(0, 10), type: h.type, method: h.method, fishCount: h.fishCount, liveWeightKg: h.liveWeightKg, avgWeightG: h.avgWeightG, sold: h.sales.reduce((a, s) => a + s.lines.reduce((x, l) => x + l.weightKg, 0), 0) }))} />
       <FeedByPelletCard bands={feedByPellet(pelletLogs)} />
       {feedState && <BatchFeedingCard state={feedState} perf={perf} canEdit={scope.role !== 'FARM_HAND'} batchId={b.id} targetWeightG={b.targetWeightG} rationFactor={b.rationFactor} />}
 

@@ -8,6 +8,9 @@ import { InvoiceActions, PaymentsTable } from './SaleDocuments';
 import { DEFAULT_SPECIES, type DocData, type DocTrace } from '@/lib/documents/pdf';
 import { LinkHarvestForm } from './LinkHarvestForm';
 import { CorrectFishCount } from './CorrectFishCount';
+import { VoidSaleButton } from './VoidSaleButton';
+import { CorrectHarvestWeight } from '@/app/components/CorrectHarvestWeight';
+import { isVoided } from '@/lib/finance/sale-void';
 import { BackButton } from '@/app/components/ui/BackButton';
 import { TraceabilityTimeline } from '@/app/components/TraceabilityTimeline';
 import { describeLine } from '@/lib/finance/juvenile-sale';
@@ -96,6 +99,13 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
         <CorrectFishCount harvestId={harvest.id} fishCount={harvest.fishCount} estimated={(harvest.notes ?? '').includes('estimated from the latest average weight')} />
       )}
 
+      {harvest && scope.role !== 'FARM_HAND' && s.status !== 'REJECTED' && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm">
+          <span className="text-slate-700">Harvest weight: <strong>{harvest.liveWeightKg.toLocaleString('en-US')} kg</strong></span>
+          <CorrectHarvestWeight harvestId={harvest.id} liveWeightKg={harvest.liveWeightKg} fishCount={harvest.fishCount} />
+        </div>
+      )}
+
       {traceGaps.length > 0 && s.status !== 'REJECTED' && scope.role !== 'FARM_HAND' && (
         <div role="status" className="rounded-lg bg-amber-50 border border-amber-200 px-4 py-3 text-sm text-amber-900">
           <strong>Traceability incomplete:</strong> missing {traceGaps.join(' and ')}. The invoice will print "Not recorded" for these.
@@ -104,7 +114,7 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
 
       {s.status === 'REJECTED' && (
         <div className="rounded-lg bg-rose-50 border border-rose-200 p-4 text-sm text-rose-800">
-          <strong>Rejected by Manager:</strong> {s.rejectionReason}
+          {isVoided(s) ? <><strong>Voided:</strong> {s.rejectionReason!.replace(/^Voided: /, '')}. This invoice no longer counts. Enter a new sale if it needs correcting.</> : <><strong>Rejected by Manager:</strong> {s.rejectionReason}</>}
         </div>
       )}
 
@@ -157,6 +167,10 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
 
       {s.status !== 'PENDING_APPROVAL' && s.status !== 'REJECTED' && outstanding > 0.01 && (
         <section><h2 className="font-semibold text-slate-900 mb-3">Record payment</h2><PaymentForm saleId={s.id} outstanding={outstanding} /></section>
+      )}
+
+      {scope.role !== 'FARM_HAND' && ['UNPAID', 'PARTIAL', 'PAID', 'OVERDUE'].includes(s.status) && (
+        <VoidSaleButton saleId={s.id} invoiceNo={s.invoiceNo} hasPayments={s.payments.some(p => !p.reversedAt)} />
       )}
 
       {footers.length > 0 && (
