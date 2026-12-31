@@ -3,7 +3,6 @@ import { audit } from '@/lib/audit';
 import { SaleType } from '@prisma/client';
 import { appError } from '@/lib/api-error';
 import { checkSaleStock, isLikelyDuplicateSale, isLikelyDuplicatePayment, checkHarvestCount, creditCheck, harvestWeightCheck } from '@/lib/finance/sale-guards';
-import { paymentDateProblem } from '@/lib/finance/payment-date';
 import { allocatePayment } from '@/lib/finance/allocate-payment';
 import { canReversePayment, reasonOk, remainingPaid, saleAfterReversal, type SaleStatus } from '@/lib/finance/payment-reversal';
 import { getBatchBaseline } from '@/lib/automation/baseline';
@@ -270,8 +269,6 @@ export async function recordPayment(
   userId: string,
   siteIds: string[],
 ) {
-  const dateIssue = paymentDateProblem(input.date, watDateKey());
-  if (dateIssue) throw appError(400, 'BAD_DATE', dateIssue);
   return await prisma.$transaction(async (tx) => {
     // A retried (offline-queued) payment must return the original, not fail the balance check below.
     if (input.clientId) {
@@ -382,8 +379,6 @@ export async function recordBuyerPayment(
   input: { clientId?: string; buyerId: string; date: string; amount: number; method: string; reference?: string; confirmDuplicate?: boolean },
   userId: string, farmId: string, siteIds: string[],
 ) {
-  const dateIssue = paymentDateProblem(input.date, watDateKey());
-  if (dateIssue) throw appError(400, 'BAD_DATE', dateIssue);
   return prisma.$transaction(async (tx) => {
     if (input.clientId) {
       const prior = await tx.payment.findMany({ where: { clientId: { startsWith: `${input.clientId}:` } }, orderBy: { createdAt: 'asc' } });
