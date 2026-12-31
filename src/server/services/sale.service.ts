@@ -3,6 +3,7 @@ import { audit } from '@/lib/audit';
 import { SaleType } from '@prisma/client';
 import { appError } from '@/lib/api-error';
 import { checkSaleStock, isLikelyDuplicateSale, isLikelyDuplicatePayment, checkHarvestCount, creditCheck, harvestWeightCheck } from '@/lib/finance/sale-guards';
+import { allocatePayment } from '@/lib/finance/allocate-payment';
 import { canReversePayment, reasonOk, remainingPaid, saleAfterReversal, type SaleStatus } from '@/lib/finance/payment-reversal';
 import { getBatchBaseline } from '@/lib/automation/baseline';
 import { round2, lineAmount, sumAmounts, formatInvoiceNo } from '@/lib/finance/money';
@@ -367,4 +368,62 @@ export async function reverseSalePayment(
       { amount: pay.amount, saleStatus: sale.status }, { reason: reason.trim(), paidAmount: plan.paidAmount, status: plan.status }, undefined, tx);
     return { payment: updated, saleId: pay.saleId, paidAmount: plan.paidAmount, status: plan.status };
   });
+}
+
+/**
+ * One payment from a buyer covering several invoices (oldest due first). Each invoice gets its own payment row and receipt.
+ * The buyer and every open invoice are locked, so a payment recorded at the same moment cannot be allocated twice.
+ * Resending the same clientId returns what was saved the first time.
+ */
+export async function recordBuyerPayment(
+  input: { clientId?: string; buyerId: string; date: string; amount: number; method: string; reference?: string; confirmDuplicate?: boolean },
+  userId: string, farmId: string, siteIds: string[],
+) {
+  return prisma.$transaction(async (tx) => {
+    if (input.clientId) {
+      const prior = await tx.payment.findMany({ where: { clientId: { startsWith: `${input.clientId}:` } }, orderBy: { createdAt: 'asc' } });
+      if (prior.length > 0) return { payments: prior, allocations: prior.map(p => ({ saleId: p.saleId, amount: p.amount })) };
+    }
+    const buyer = await tx.buyer.findUnique({ where: { id: input.buyerId }, select: { id: true, farmId: true } });
+    if (!buyer || buyer.farmId !== farmId) throw Object.assign(new Error('Buyer not found'), { status: 404 });
+    await tx.$queryRaw`SELECT id FROM "Buyer" WHERE id = ${buyer.id} FOR UPDATE`;
+
+    const rows = await tx.$queryRaw<Array<{ id: string; invoiceNo: string; totalAmount: number; paidAmount: number; dueDate: Date; date: Date; siteId: string | null; referralSiteId: string | null }>>`
+      SELECT s.id, s."invoiceNo", s."totalAmount", s."paidAmount", s."dueDate", s.date, p."siteId", s."referralSiteId"
+      FROM "Sale" s
+      LEFT JOIN "Batch" b ON b.id = s."batchId"
+      LEFT JOIN "Pond" p ON p.id = b."pondId"
+      WHERE s."buyerId" = ${buyer.id} AND s.status::text IN ('UNPAID','PARTIAL','OVERDUE')
+      FOR UPDATE OF s
+    `;
+    const open = rows.filter(r => { const site = r.siteId ?? r.referralSiteId; return !!site && siteIds.includes(site); });
+    const plan = allocatePayment(input.amount, open.map(r => ({
+      id: r.id, invoiceNo: r.invoiceNo, balance: round2(r.totalAmount - r.paidAmount),
+      dueDate: new Date(r.dueDate).toISOString().slice(0, 10), date: new Date(r.date).toISOString().slice(0, 10),
+    })));
+    if (!plan.ok) throw Object.assign(new Error(plan.message), { status: 400 });
+
+    const ref = (input.reference ?? '').trim();
+    if (!input.confirmDuplicate && ref) {
+      const same = await tx.payment.findFirst({ where: { reversedAt: null, reference: { equals: ref, mode: 'insensitive' }, sale: { buyerId: buyer.id } }, select: { id: true } });
+      if (same) throw appError(409, 'DUPLICATE', 'A payment with this reference was already recorded for this buyer. If it is a different payment, confirm below.');
+    }
+
+    const byId = new Map(open.map(r => [r.id, r]));
+    const created = [];
+    for (const a of plan.allocations) {
+      const sale = byId.get(a.saleId)!;
+      const p = await tx.payment.create({
+        data: {
+          clientId: input.clientId ? `${input.clientId}:${a.saleId}` : null, saleId: a.saleId,
+          date: new Date(input.date), amount: a.amount, method: input.method, reference: input.reference, recordedById: userId,
+        },
+      });
+      const newPaid = round2(sale.paidAmount + a.amount);
+      await tx.sale.update({ where: { id: a.saleId }, data: { paidAmount: newPaid, status: newPaid >= sale.totalAmount - 0.01 ? 'PAID' : 'PARTIAL' } });
+      await audit('Payment', p.id, 'create', userId, null, { ...p, note: 'part of a lump-sum buyer payment' }, undefined, tx);
+      created.push(p);
+    }
+    return { payments: created, allocations: plan.allocations };
+  }, { timeout: 20_000, maxWait: 10_000 });
 }

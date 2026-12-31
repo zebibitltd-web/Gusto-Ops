@@ -2,7 +2,8 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Dialog } from '@/app/components/ui/Dialog';
-import { createExpense, updateExpense, decideExpense, reverseExpense, getExpenseHistory, attachExpenseReceipt, removeExpenseReceipt, type ExpenseEvent } from '@/app/actions/expenses';
+import { useOnlineMutation } from '@/lib/offline/useMutation';
+import { updateExpense, decideExpense, reverseExpense, getExpenseHistory, attachExpenseReceipt, removeExpenseReceipt, type ExpenseEvent } from '@/app/actions/expenses';
 import { canEditExpense, canDecideExpense, canReverseExpense } from '@/lib/finance/expense-rules';
 import { canAttachReceipt } from '@/lib/finance/receipt-photo';
 import { ImageUploader } from '@/app/components/ui/ImageUploader';
@@ -26,6 +27,7 @@ export function ExpensesClient({ initialExpenses, ponds, role, userId, approvedT
   const router = useRouter();
   const today = todayLagos();
   const [form, setForm] = useState({ category: CATEGORIES[0], amount: '', note: '', date: today, pondId: '', receiptUrl: '' });
+  const { submit } = useOnlineMutation<{ id: string }>('/api/expenses');
   const [busy, setBusy] = useState(false);
   const [uploaderKey, setUploaderKey] = useState(0);
   const [msg, setMsg] = useState('');
@@ -47,9 +49,12 @@ export function ExpensesClient({ initialExpenses, ponds, role, userId, approvedT
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true); setMsg('');
-    const res = await createExpense({ ...form, amount: Number(form.amount), pondId: form.pondId || null, receiptUrl: form.receiptUrl || null });
+    const res = await submit({ ...form, amount: Number(form.amount), pondId: form.pondId || null, receiptUrl: form.receiptUrl || null });
     setBusy(false);
-    if (!res.ok) setMsg(res.message); else { setForm({ ...form, amount: '', note: '', receiptUrl: '' }); setUploaderKey(k => k + 1); router.refresh(); }
+    if (res.error) { setMsg(res.error === 'session_expired' ? 'Sign in again' : res.error); return; }
+    setForm({ ...form, amount: '', note: '', receiptUrl: '' }); setUploaderKey(k => k + 1);
+    if (res.queued) setMsg('Saved on this phone. It will be sent when the signal returns (see Sync).');
+    router.refresh();
   }
 
   async function open(e: ExpenseRow) {
@@ -92,7 +97,7 @@ export function ExpensesClient({ initialExpenses, ponds, role, userId, approvedT
           <div className="md:col-span-3"><ImageUploader key={uploaderKey} label="Receipt photo (optional)" onUploaded={(url) => setForm(f => ({ ...f, receiptUrl: url }))} /></div>
         </div>
         <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Add Expense'}</button>
-        {msg && <p className="text-sm text-rose-600">{msg}</p>}
+        {msg && <p className={`text-sm ${msg.startsWith('Saved') ? 'text-emerald-700' : 'text-rose-600'}`}>{msg}</p>}
       </form>
       </CollapsibleCard>
 

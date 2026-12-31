@@ -3,6 +3,7 @@ import { runOncePerDay } from '@/lib/cron-claim';
 import { isInvoiceOverdue } from '@/lib/finance/sale-guards';
 import { prisma } from '@/lib/prisma';
 import { watDateKey, todayFarm } from '@/lib/utils/date';
+import { raiseCronAlerts } from '@/server/services/cron-watch.service';
 import { drainQueue } from '@/server/services/whatsapp.service';
 import { generateUpcomingTasks, sendTaskReminders, markOverdueTasks } from '@/server/services/task.service';
 import { checkLowStockAlerts } from '@/server/services/inventory.service';
@@ -72,6 +73,7 @@ results.lowStockAlerts = lowStockAlerts;
   if (nightly.value) Object.assign(results, nightly.value);
   if (nightly.error) results.billsError = nightly.error;
 
+  results.cronWatch = await raiseCronAlerts().catch(() => null);
   results.whatsapp = await drainQueue(25);
   return NextResponse.json({ ok: true, ...results });
 }

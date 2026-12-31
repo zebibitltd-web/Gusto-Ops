@@ -16,6 +16,7 @@ export default async function AlertsPage() {
       OR: [
         { batch: { pond: { site: { id: { in: scope.siteIds } } } } },
         { batchId: null, type: 'OVERDUE_RECEIVABLE' },
+        { batchId: null, type: 'SYSTEM_CHECK', farmId: scope.farmId },
       ],
     },
     orderBy: { createdAt: 'desc' },

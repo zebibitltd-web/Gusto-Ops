@@ -483,6 +483,8 @@ model Expense {
   decisionNote String?
   /// Photo of the supplier receipt / invoice (Cloudinary https URL).
   receiptUrl   String?
+  /// Idempotency key from the device, so an expense queued offline and resent is never saved twice.
+  clientId     String?       @unique
 
   @@index([farmId, date])
 }
@@ -745,6 +747,7 @@ enum AlertType {
   LOW_FEED_STOCK
   HARVEST_PRICE_DEVIATION
   FEED_HOLD_PROLONGED
+  SYSTEM_CHECK
   TEMP_OUT_OF_RANGE
 }
 

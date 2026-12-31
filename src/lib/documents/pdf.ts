@@ -21,13 +21,13 @@ export const DEFAULT_SPECIES = 'African catfish (Clarias gariepinus)';
 export interface DocData { farm: DocFarm; sale: DocSale; payments: PaymentLike[]; notes: string[] }
 export interface Logo { dataUrl: string; w: number; h: number }
 
-const TEAL: [number, number, number] = [13, 148, 136];
-const INK: [number, number, number] = [15, 23, 42];
-const MUTED: [number, number, number] = [100, 116, 139];
-const LINE: [number, number, number] = [226, 232, 240];
-const M = 15; // page margin, mm
+export const TEAL: [number, number, number] = [13, 148, 136];
+export const INK: [number, number, number] = [15, 23, 42];
+export const MUTED: [number, number, number] = [100, 116, 139];
+export const LINE: [number, number, number] = [226, 232, 240];
+export const M = 15; // page margin, mm
 
-const day = (iso: string) => new Date(`${iso.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-GB', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' });
+export const day = (iso: string) => new Date(`${iso.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-GB', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' });
 const kg = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 });
 const METHOD: Record<string, string> = { CASH: 'Cash', TRANSFER: 'Bank transfer', POS: 'POS', CHEQUE: 'Cheque', MOBILE: 'Mobile money' };
 const methodLabel = (m: string) => METHOD[m] ?? m.charAt(0) + m.slice(1).toLowerCase().replace(/_/g, ' ');
@@ -59,7 +59,7 @@ export function loadLogo(url: string | null | undefined): Promise<Logo | null> {
 }
 
 /** Letterhead: the logo on its own row (aspect ratio kept, boxed to 56 x 22 mm), with the farm name and location stacked beneath it. Returns the y below it. */
-function letterhead(doc: jsPDF, farm: DocFarm, logo: Logo | null, maxRight: number, y = 12): number {
+export function letterhead(doc: jsPDF, farm: DocFarm, logo: Logo | null, maxRight: number, y = 12): number {
   let cy = y + 5;
   if (logo) {
     const k = Math.min(56 / logo.w, 22 / logo.h);
@@ -90,7 +90,7 @@ function statusPill(doc: jsPDF, status: string, right: number, y: number) {
   doc.setTextColor(...s.c); doc.text(s.t, right - w / 2, y + 4.2, { align: 'center' });
 }
 
-function pageFooters(doc: jsPDF, farm: DocFarm, label: string) {
+export function pageFooters(doc: jsPDF, farm: DocFarm, label: string) {
   const n = doc.getNumberOfPages(), W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
   for (let i = 1; i <= n; i++) {
     doc.setPage(i);
