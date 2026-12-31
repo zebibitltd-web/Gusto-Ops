@@ -243,3 +243,8 @@ Stage C2: per-site kWh meter log (Manager/Owner only, audited, void+re-enter cor
 - The QR is drawn as vector squares (`src/lib/documents/qr.ts`, library `qrcode-generator`) from the browser's own address, so it points at whichever domain the invoice was downloaded from. Download invoices from the live site, not a preview URL. Invoices downloaded before this release have no QR.
 - Fixed: with no logo the invoice number crossed the divider and the status pill overlapped the date (letterhead from Release 39). The divider now stays below them.
 - No migration. New dependency: `qrcode-generator`.
+
+## Release 44: payment date check, buyer page scoped to the user's sites
+- A payment date must be a real day, not more than one day in the future, and not more than 3 years back (`src/lib/finance/payment-date.ts`), for single and lump-sum payments (`BAD_DATE`, 400). Before this a typo like 2062 was saved and distorted statements and cash reports.
+- The buyer page (invoice list, totals, open invoices, statement) now shows only invoices at the user's own sites, the same rule as the invoice page, so the lump-sum form plans against the same invoices the server will pay.
+- Field validation, 2026-12-31 (read-only checks on production): sale paid amounts equal their live payments; statuses, totals vs lines, invoice numbers, fish balance per batch and feed stock vs receipts all consistent; no oversells. Findings: daily logging covers roughly half of the days on ponds 008, 009 and 005, feed write-offs (about 52 kg, N84k) absorb the unlogged feeding, the weigh-in gate can block logging after a missed weigh-in (by design), and no credit notes or advance payments exist.
