@@ -1,3 +1,4 @@
+import { drawQr } from './qr';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { describeLine } from '@/lib/finance/juvenile-sale';
@@ -10,6 +11,8 @@ export interface DocSale {
   buyer: { name: string; phone: string | null };
   lines: { gradeCode: string; weightKg: number; unitPrice: number; lineTotal: number; priceBasis?: string | null; fishCount?: number | null }[];
   trace: DocTrace;
+  /** Signed code for the public verification page (see verify-code.ts). Without it no QR is printed. */
+  verifyCode?: string;
 }
 /** Where the fish came from. `null` fields mean "not recorded" and are printed as such, never left blank. */
 export interface DocTrace {
@@ -139,13 +142,13 @@ function traceBlock(doc: jsPDF, sale: DocSale, y: number): number {
   return y + H + 8;
 }
 
-export function buildInvoicePdf(d: DocData, logo: Logo | null): jsPDF {
+export function buildInvoicePdf(d: DocData, logo: Logo | null, origin?: string): jsPDF {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const W = doc.internal.pageSize.getWidth(), R = W - M;
   const { sale, farm } = d;
   const balance = Math.max(sale.totalAmount - sale.paidAmount, 0);
 
-  let y = letterhead(doc, farm, logo, R - 55);
+  let y = Math.max(letterhead(doc, farm, logo, R - 55), 38); // keep the divider below the title, number and status pill even with no logo
   doc.setFont('helvetica', 'bold'); doc.setFontSize(22); doc.setTextColor(...TEAL); doc.text('INVOICE', R, 22, { align: 'right' });
   doc.setFontSize(10); doc.setTextColor(...INK); doc.text(sale.invoiceNo, R, 28.5, { align: 'right' });
   statusPill(doc, sale.status, R, 30);
@@ -195,6 +198,7 @@ export function buildInvoicePdf(d: DocData, logo: Logo | null): jsPDF {
   y += 28;
 
   y = traceBlock(doc, sale, y);
+  if (sale.verifyCode && origin) y = verifyStrip(doc, `${origin.replace(/\/$/, '')}/verify/${sale.verifyCode}`, y);
 
   if (d.payments.length) {
     const rows = paymentsWithBalance(sale.totalAmount, d.payments);
@@ -225,6 +229,18 @@ export function buildInvoicePdf(d: DocData, logo: Logo | null): jsPDF {
 }
 
 /** One payment receipt on A5, showing what was received and what is still owed. */
+/** QR so a buyer or inspector can check the invoice and its origin on the farm's own website. */
+function verifyStrip(doc: jsPDF, url: string, y: number): number {
+  const R = doc.internal.pageSize.getWidth() - M, S = 26;
+  if (y + S + 4 > doc.internal.pageSize.getHeight() - 20) { doc.addPage(); y = 20; }
+  doc.setDrawColor(...LINE); doc.setLineWidth(0.3); doc.rect(M, y, S, S, 'S');
+  drawQr(doc, url, M, y, S);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...INK); doc.text('Scan to verify this invoice', M + S + 5, y + 8);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...MUTED);
+  doc.text(doc.splitTextToSize('Confirms the invoice is genuine and shows the farm, pond, batch and harvest the fish came from. No prices or personal details are shown.', R - M - S - 5), M + S + 5, y + 13.5);
+  return y + S + 8;
+}
+
 export function buildReceiptPdf(d: DocData, paymentId: string, logo: Logo | null): jsPDF | null {
   const rows = paymentsWithBalance(d.sale.totalAmount, d.payments);
   const p = rows.find(r => r.id === paymentId);
