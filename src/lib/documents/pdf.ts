@@ -235,9 +235,7 @@ function verifyStrip(doc: jsPDF, url: string, y: number): number {
   if (y + S + 4 > doc.internal.pageSize.getHeight() - 20) { doc.addPage(); y = 20; }
   doc.setDrawColor(...LINE); doc.setLineWidth(0.3); doc.rect(M, y, S, S, 'S');
   drawQr(doc, url, M, y, S);
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...INK); doc.text('Scan to verify this invoice', M + S + 5, y + 8);
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...MUTED);
-  doc.text(doc.splitTextToSize('Confirms the invoice is genuine and shows the farm, pond, batch and harvest the fish came from. No prices or personal details are shown.', R - M - S - 5), M + S + 5, y + 13.5);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...INK); doc.text('Scan to verify this invoice', M + S + 5, y + S / 2 + 1);
   return y + S + 8;
 }
 
