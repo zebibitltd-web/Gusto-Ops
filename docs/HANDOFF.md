@@ -237,7 +237,7 @@ Stage C2: per-site kWh meter log (Manager/Owner only, audited, void+re-enter cor
 - Still open: backup retention (confirm the Neon history window covers what you need); task creation offline; the statement is not saved server-side (it is rebuilt each time).
 
 ## Release 42: QR code on invoices for the traceability check
-- Invoices print a QR ("Scan to verify this invoice") under the traceability box. It opens `/verify/<code>`, a public page (outside the login; `/verify` is excluded in `src/middleware.ts`, `noindex`).
+- Invoices print a QR ("Scan to verify this invoice", no further text) under the traceability box. It opens `/verify/<code>`, a public page (outside the login; `/verify` is excluded in `src/middleware.ts`, `noindex`).
 - The code is `<saleId>.<HMAC signature>` signed with `AUTH_SECRET` (`src/lib/verify-code.ts`), so it cannot be guessed or built for another invoice, and no migration is needed. If `AUTH_SECRET` were ever rotated, QR codes on invoices already printed would stop verifying.
 - The page shows only: farm, invoice number and date, species, quantity, and where the fish came from (site, pond, batch code, stocked, harvest date and weight; "Not recorded" where missing; external sales say they were not produced on the farm). Never prices, payments or buyer details. Voided or rejected invoices show "This invoice has been voided"; pending approval shows not verified.
 - The QR is drawn as vector squares (`src/lib/documents/qr.ts`, library `qrcode-generator`) from the browser's own address, so it points at whichever domain the invoice was downloaded from. Download invoices from the live site, not a preview URL. Invoices downloaded before this release have no QR.
