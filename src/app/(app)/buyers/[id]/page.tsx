@@ -16,12 +16,14 @@ export default async function BuyerDetail({ params }: { params: Promise<{ id: st
 
   const buyer = await prisma.buyer.findUnique({
     where: { id, farmId: scope.farmId },
-    include: { sales: { orderBy: { date: 'desc' }, include: { payments: { where: { reversedAt: null }, orderBy: { date: 'asc' } } } } },
+    include: { sales: { orderBy: { date: 'desc' }, include: { batch: { select: { pond: { select: { siteId: true } } } }, payments: { where: { reversedAt: null }, orderBy: { date: 'asc' } } } } },
   });
   if (!buyer) notFound();
 
   // Only approved invoices count: sales waiting for approval, rejected or voided ones are not money owed.
-  const live = buyer.sales.filter(s => s.status !== 'PENDING_APPROVAL' && s.status !== 'REJECTED');
+  // Only invoices at the user's own sites (same rule as the invoice page, which opens nothing else).
+  const mine = buyer.sales.filter(s => { const site = s.batch?.pond.siteId ?? s.referralSiteId; return !!site && scope.siteIds.includes(site); });
+  const live = mine.filter(s => s.status !== 'PENDING_APPROVAL' && s.status !== 'REJECTED');
   const totalSpent = live.reduce((a, s) => a + s.totalAmount, 0);
   const outstanding = live.reduce((a, s) => a + (s.totalAmount - s.paidAmount), 0);
   const isManager = scope.role !== 'FARM_HAND';
@@ -64,7 +66,7 @@ export default async function BuyerDetail({ params }: { params: Promise<{ id: st
         <div className="overflow-x-auto w-full"><table className="data-table">
           <thead><tr><th>Invoice</th><th>Date</th><th className="text-right">Amount</th><th className="text-right">Paid</th><th>Status</th></tr></thead>
           <tbody>
-            {buyer.sales.map(s => (
+            {mine.map(s => (
               <tr key={s.id}>
                 <td><Link href={`/sales/${s.id}`} className="text-teal-700 hover:underline">{s.invoiceNo}</Link></td>
                 <td>{new Date(s.date).toLocaleDateString('en-GB')}</td>

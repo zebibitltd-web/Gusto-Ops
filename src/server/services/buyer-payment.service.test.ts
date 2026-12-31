@@ -38,6 +38,11 @@ describe('recordBuyerPayment', () => {
     expect(r.allocations).toEqual([{ saleId: 'a', amount: 500 }]);
     expect(tx.payment.create).not.toHaveBeenCalled();
   });
+  it('rejects a mistyped or future payment date before touching anything', async () => {
+    await expect(recordBuyerPayment({ ...input, date: '2062-12-30' }, 'u1', 'f1', ['s1'])).rejects.toMatchObject({ status: 400, appCode: 'BAD_DATE' });
+    await expect(recordBuyerPayment({ ...input, date: '2026-02-31' }, 'u1', 'f1', ['s1'])).rejects.toMatchObject({ status: 400 });
+    expect(m.prisma.$transaction).not.toHaveBeenCalled();
+  });
   it('rejects a buyer from another farm', async () => {
     tx.buyer.findUnique.mockResolvedValue({ id: 'b1', farmId: 'other' });
     await expect(recordBuyerPayment(input, 'u1', 'f1', ['s1'])).rejects.toMatchObject({ status: 404 });
