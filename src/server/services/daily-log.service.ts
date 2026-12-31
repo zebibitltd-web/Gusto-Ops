@@ -9,7 +9,6 @@ import { dailyRation } from '@/lib/automation/ration';
 import { getBatchFeedState } from './batch-state.service';
 import { appError } from '@/lib/api-error';
 import { checkDeaths } from '@/lib/automation/deaths-check';
-import { assertWeighInGate } from './weigh-in-gate.service';
 
 export interface LogInput {
   batchId: string; date: string; meal: 'AM' | 'PM';
@@ -38,8 +37,6 @@ export async function submitLog(input: LogInput, userId: string, siteIds: string
   if (safeDate.getTime() > Date.now() + 36 * 3_600_000) throw Object.assign(new Error('A log cannot be dated in the future.'), { status: 400 });
   if (safeDate.getTime() < batch.stockingDate.getTime() - 86_400_000) throw Object.assign(new Error('A log cannot be dated before the batch was stocked.'), { status: 400 });
 
-  // Weigh-in gate: a batch overdue for its growth check cannot take new feed logs until weighed or overridden (Manager/Owner, audited).
-  await assertWeighInGate(batch, input.date, safeDate, input.meal);
 
   // Deaths sanity check: a typing slip silently removes fish from every later ration and projection.
   if (!input.confirmDeaths && input.deaths > 0) {

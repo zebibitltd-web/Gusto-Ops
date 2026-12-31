@@ -749,6 +749,7 @@ enum AlertType {
   FEED_HOLD_PROLONGED
   SYSTEM_CHECK
   TEMP_OUT_OF_RANGE
+  WEIGH_IN_OVERDUE
 }
 
 enum Severity {

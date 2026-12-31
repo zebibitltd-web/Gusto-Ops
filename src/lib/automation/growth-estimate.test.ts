@@ -47,3 +47,16 @@ describe('expectedSgrFromRation', () => {
     expect(expectedSgrFromRation(2, 0)).toBe(0);
   });
 });
+
+describe('estimateWeightNow horizon', () => {
+  const base = { points: [{ day: 10, weightG: 50 }], expectedSgrPct: 4, freshDays: 3 };
+  it('stops growing at the horizon: a weigh-in that is far overdue does not keep raising the ration', () => {
+    const at7 = estimateWeightNow({ ...base, todayDay: 17, maxHorizonDays: 7 }).weightG;
+    const at20 = estimateWeightNow({ ...base, todayDay: 30, maxHorizonDays: 7 }).weightG;
+    expect(at20).toBeCloseTo(at7, 6);
+    expect(estimateWeightNow({ ...base, todayDay: 30, maxHorizonDays: 7 }).estimated).toBe(true);
+  });
+  it('a longer horizon keeps growing', () => {
+    expect(estimateWeightNow({ ...base, todayDay: 30, maxHorizonDays: 14 }).weightG).toBeGreaterThan(estimateWeightNow({ ...base, todayDay: 30, maxHorizonDays: 7 }).weightG);
+  });
+});

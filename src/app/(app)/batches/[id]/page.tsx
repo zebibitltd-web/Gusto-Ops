@@ -26,8 +26,6 @@ import { FeedByPelletCard } from '@/app/components/FeedByPelletCard';
 import { feedByPellet } from '@/lib/finance/feed-by-pellet';
 import { HarvestsCard } from './HarvestsCard';
 import { weighInStatus, harvestDayNumber } from '@/lib/automation/weigh-in-gate';
-import { hasWeighInOverride } from '@/server/services/weigh-in-gate.service';
-import { watDateKey } from '@/lib/utils/date';
 import { scheduleInForce, holdState, REASON_LABEL, type FeedReason } from '@/lib/automation/feed-plan';
 
 export default async function BatchDetail({ params }: { params: Promise<{ id: string }> }) {
@@ -101,14 +99,13 @@ export default async function BatchDetail({ params }: { params: Promise<{ id: st
   const progressPct = Math.min((day / cycleDays) * 100, 100);
   const latestPartial = b.harvests.filter(h => h.type === 'PARTIAL').sort((x, y) => y.date.getTime() - x.date.getTime())[0];
   const weighStatus = isOpen ? weighInStatus({ stage: b.stage, dayNumber: day, lastCheckDay: latestCheck?.dayNumber ?? null, partialHarvestDay: latestPartial ? harvestDayNumber(b.stockingDate, latestPartial.date) : null }) : null;
-  const weighOverridden = weighStatus?.blocksFeedLog ? await hasWeighInOverride(b.id, watDateKey()) : false;
   const daysRemaining = Math.max(cycleDays - day, 0);
 
   return (
     <div className="space-y-6 animate-fade-in">
       <BackButton href={"/batches"} label="Batches" />
       {feedState && (b.status === 'ACTIVE' || b.status === 'HARVESTING') && <DensityNote stage={feedState.stage} count={feedState.survivors} />}
-      {weighStatus && <WeighInBanner batchId={b.id} status={weighStatus} canOverride={scope.role !== 'FARM_HAND'} overridden={weighOverridden} />}
+      {weighStatus && <WeighInBanner batchId={b.id} status={weighStatus} />}
       
       <div className="page-header flex-col sm:flex-row items-start sm:items-center gap-4">
         <div>
