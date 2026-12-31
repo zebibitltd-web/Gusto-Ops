@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { runOncePerDay } from '@/lib/cron-claim';
 import { prisma } from '@/lib/prisma';
 import { watDateKey, todayFarm } from '@/lib/utils/date';
+import { raiseCronAlerts } from '@/server/services/cron-watch.service';
 import { drainQueue } from '@/server/services/whatsapp.service';
 import { generateUpcomingTasks, sendTaskReminders, markOverdueTasks } from '@/server/services/task.service';
 import { checkLowStockAlerts } from '@/server/services/inventory.service';
@@ -39,6 +40,7 @@ results.lowStockAlerts = lowStockAlerts;
   if (am.value) { results.amChecked = am.value.checked; results.holdAlerts = am.value.holds; }
   if (am.error) results.amError = am.error;
 
+  results.cronWatch = await raiseCronAlerts().catch(() => null);
   results.whatsapp = await drainQueue(25);
   return NextResponse.json({ ok: true, ...results });
 }

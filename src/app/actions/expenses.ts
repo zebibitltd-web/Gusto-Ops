@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { audit } from '@/lib/audit';
 import { ok, err, type ActionResult } from '@/lib/types/action-result';
 import { revalidatePath } from 'next/cache';
+import { recordExpense } from '@/server/services/expense.service';
 import { isValidReceiptUrl, canAttachReceipt, canRemoveReceipt } from '@/lib/finance/receipt-photo';
 import { canEditExpense, canDecideExpense, canReverseExpense, decisionNoteOk, canViewExpense } from '@/lib/finance/expense-rules';
 
@@ -33,35 +34,16 @@ export async function createExpense(input: unknown): Promise<ActionResult<{ id: 
   if (!scope) return err('unauthorized', 'Sign in');
   const p = z.object({ ...fields, siteId: z.string().optional().nullable() }).safeParse(input);
   if (!p.success) return err('validation', p.error.issues[0].message);
-  const date = new Date(`${p.data.date}T12:00:00.000Z`);
-  if (date.getTime() > Date.now() + 86_400_000) return err('validation', 'Date cannot be in the future');
-
   if (badPhoto(p.data.receiptUrl)) return err('validation', 'That receipt photo is not valid. Upload it again.');
-
   try {
-    const isHand = scope.role === 'FARM_HAND';
-    if (p.data.siteId && !scope.siteIds.includes(p.data.siteId)) return err('forbidden', 'Wrong site');
-    const pond = await pondSite(scope.siteIds, p.data.pondId);
-    if (!pond.ok) return err('forbidden', 'Wrong pond');
-
-    const expense = await prisma.expense.create({
-      data: {
-        farmId: scope.farmId,
-        // A pond-tagged expense belongs to that pond's site (previously it could be filed under a different site).
-        siteId: pond.siteId ?? (p.data.siteId || scope.siteId || scope.siteIds[0] || null),
-        pondId: p.data.pondId || null,
-        category: p.data.category, amount: p.data.amount, note: p.data.note ?? null, date,
-        receiptUrl: p.data.receiptUrl || null,
-        recordedById: scope.userId,
-        status: isHand ? 'PENDING' : 'APPROVED',
-        // Manager entries are auto-approved: record that, so the approver is never blank.
-        ...(isHand ? {} : { approvedById: scope.userId, approvedAt: new Date() }),
-      },
-    });
-    await audit('Expense', expense.id, 'create', scope.userId, null, expense);
+    const expense = await recordExpense(scope, p.data);
     refresh();
     return ok({ id: expense.id });
-  } catch { return err('db_error', 'Internal error'); }
+  } catch (e) {
+    const st = (e as { status?: number })?.status;
+    if (st && st < 500) return err(st === 403 ? 'forbidden' : 'validation', (e as Error).message);
+    return err('db_error', 'Internal error');
+  }
 }
 
 async function loadFor(scope: NonNullable<Awaited<ReturnType<typeof getSessionScope>>>, id: string) {
