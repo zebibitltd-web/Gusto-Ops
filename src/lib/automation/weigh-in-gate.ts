@@ -1,11 +1,12 @@
 /**
- * Weigh-in schedule and the feed-log gate.
- * A batch is weighed every `intervalDays` (nursery weekly, grow-out every two weeks). Two days after the
- * due day with no growth check, new feed logs for the batch are refused until a weigh-in is recorded or a
- * Manager/Owner overrides for that day (audited). Feeding itself is never blocked, only the record.
+ * Weigh-in schedule. A batch is weighed every `intervalDays` (nursery weekly, grow-out every two weeks).
+ * Logging is never refused: the weigh-in is chased instead. Late by 1 to 4 days the batch is OVERDUE (banner, Manager alert);
+ * from 5 days late it is STALE (red, Owner-level alert). While late, rations rest on an estimated weight that stops growing
+ * at the weigh-in due day (see batch-state.service), so the ration cannot keep climbing on old data.
  */
 export const WEIGH_INTERVAL_DAYS: Record<string, number> = { NURSERY: 7, GROW_OUT: 14 };
-export const WEIGH_GRACE_DAYS = 2;
+/** From this many days late the weigh-in is STALE. */
+export const WEIGH_STALE_DAYS = 5;
 /** The "due soon" banner starts this many days before the due day. */
 export const WEIGH_WARN_DAYS = 2;
 /**
@@ -14,7 +15,7 @@ export const WEIGH_WARN_DAYS = 2;
  */
 export const POST_HARVEST_WEIGH_DAYS = 2;
 
-export type WeighState = 'OK' | 'DUE_SOON' | 'DUE_TODAY' | 'OVERDUE' | 'BLOCKED';
+export type WeighState = 'OK' | 'DUE_SOON' | 'DUE_TODAY' | 'OVERDUE' | 'STALE';
 
 export interface WeighStatus {
   state: WeighState;
@@ -26,8 +27,6 @@ export interface WeighStatus {
   lastCheckDay: number | null;
   /** The due day was brought forward because fish were harvested after the last weigh-in. */
   afterHarvest: boolean;
-  /** True when new feed logs for this batch are refused (unless overridden). */
-  blocksFeedLog: boolean;
 }
 
 export function weighInterval(stage: string): number {
@@ -44,12 +43,12 @@ export function weighInStatus(o: { stage: string; dayNumber: number; lastCheckDa
   const dueDay = afterHarvest ? (o.partialHarvestDay as number) + POST_HARVEST_WEIGH_DAYS : regularDue;
   const daysToDue = dueDay - o.dayNumber;
   let state: WeighState;
-  if (daysToDue < -(WEIGH_GRACE_DAYS - 1)) state = 'BLOCKED';
+  if (daysToDue <= -WEIGH_STALE_DAYS) state = 'STALE';
   else if (daysToDue < 0) state = 'OVERDUE';
   else if (daysToDue === 0) state = 'DUE_TODAY';
   else if (daysToDue <= WEIGH_WARN_DAYS) state = 'DUE_SOON';
   else state = 'OK';
-  return { state, dueDay, daysToDue, intervalDays, lastCheckDay: o.lastCheckDay, afterHarvest, blocksFeedLog: state === 'BLOCKED' };
+  return { state, dueDay, daysToDue, intervalDays, lastCheckDay: o.lastCheckDay, afterHarvest };
 }
 
 /** Batch day of a harvest date (stocking day = 1). */
@@ -60,18 +59,34 @@ export function harvestDayNumber(stockingDate: Date, harvestDate: Date): number 
 }
 
 export function weighInMessage(s: WeighStatus): string {
+  const late = -s.daysToDue;
+  const lateText = `${late} day${late === 1 ? '' : 's'}`;
   if (s.afterHarvest && s.state !== 'OK') {
     const lead = 'Fish were harvested since the last weigh-in, so the fish left need weighing (the biggest were sold). ';
-    if (s.state === 'BLOCKED') return lead + `Overdue by ${-s.daysToDue} days. Record a growth check, or ask a Manager or Owner to override for today.`;
-    if (s.state === 'OVERDUE') return lead + `Overdue by ${-s.daysToDue} day${s.daysToDue === -1 ? '' : 's'}. Feed logging stops after ${WEIGH_GRACE_DAYS} days.`;
+    if (s.state === 'STALE') return lead + `Overdue by ${lateText}. Weigh 20 of the remaining fish now. Rations are held until then.`;
+    if (s.state === 'OVERDUE') return lead + `Overdue by ${lateText}. Weigh 20 of the remaining fish. Keep logging feed as usual.`;
     if (s.state === 'DUE_TODAY') return lead + 'Weigh 20 of the remaining fish today.';
     return lead + `Weigh 20 of the remaining fish within ${s.daysToDue} day${s.daysToDue === 1 ? '' : 's'}.`;
   }
   switch (s.state) {
-    case 'BLOCKED': return `Weigh-in overdue by ${-s.daysToDue} days. Record a growth check, or ask a Manager or Owner to override for today.`;
-    case 'OVERDUE': return `Weigh-in overdue by ${-s.daysToDue} day${s.daysToDue === -1 ? '' : 's'}. Feed logging stops after ${WEIGH_GRACE_DAYS} days.`;
+    case 'STALE': return `Weigh-in overdue by ${lateText}. Weigh 20 fish now. Rations are held at the last estimate until you do. Keep logging feed as usual.`;
+    case 'OVERDUE': return `Weigh-in overdue by ${lateText}. Weigh 20 fish. Keep logging feed as usual.`;
     case 'DUE_TODAY': return 'Weigh-in due today.';
     case 'DUE_SOON': return `Weigh-in due in ${s.daysToDue} day${s.daysToDue === 1 ? '' : 's'}.`;
     default: return `Next weigh-in on day ${s.dueDay}.`;
   }
+}
+
+export type WeighAlertAction = 'CREATE_WARNING' | 'CREATE_CRITICAL' | 'NONE' | 'CLEAR';
+
+/**
+ * What the daily job should do about a batch's weigh-in alerts.
+ * `open` = severities of this batch's unacknowledged WEIGH_IN_OVERDUE alerts.
+ * OVERDUE raises one Warning, STALE one Critical (even when the Warning is still open), never the same one twice;
+ * a weigh-in back on schedule clears whatever is open.
+ */
+export function weighAlertAction(state: WeighState, open: ('WARNING' | 'CRITICAL' | 'INFO')[]): WeighAlertAction {
+  if (state === 'OVERDUE') return open.length === 0 ? 'CREATE_WARNING' : 'NONE';
+  if (state === 'STALE') return open.includes('CRITICAL') ? 'NONE' : 'CREATE_CRITICAL';
+  return open.length > 0 ? 'CLEAR' : 'NONE';
 }

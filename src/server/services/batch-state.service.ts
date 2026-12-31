@@ -4,6 +4,7 @@ import { daysBetween } from '@/lib/utils/date';
 import { dailyRation, faoRationPct, bandKey, typicalPelletMm, type Ration } from '@/lib/automation/ration';
 import { estimateWeightNow, expectedSgrFromRation, type WeightEstimate, type WeightPoint } from '@/lib/automation/growth-estimate';
 import { fcrTargetFor, rationFactorFor, type FeedSettings } from '@/lib/automation/feed-settings';
+import { weighInterval } from '@/lib/automation/weigh-in-gate';
 import { getFeedSettings } from './feed-settings.service';
 
 const DAY = 86_400_000;
@@ -64,7 +65,7 @@ export async function getBatchFeedState(batchId: string, date: Date = new Date()
   const factor = rationFactorFor(b.stage, b.rationFactor, settings);
 
   const expectedSgr = expectedSgrFromRation(faoRationPct(last.weightG, tempC) * factor, fcrTargetFor(b.stage, settings));
-  const weight = estimateWeightNow({ points, todayDay: dayNumber, expectedSgrPct: expectedSgr, freshDays: settings.staleWeightDays });
+  const weight = estimateWeightNow({ points, todayDay: dayNumber, expectedSgrPct: expectedSgr, freshDays: settings.staleWeightDays, maxHorizonDays: weighInterval(b.stage) });
   const survivors = baseline?.survivors ?? 0;
   const biomassKg = (survivors * weight.weightG) / 1000;
   const ration = dailyRation({ biomassKg, weightG: weight.weightG, tempC, factor });

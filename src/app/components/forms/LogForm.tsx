@@ -6,7 +6,6 @@ import { FEED_REASONS, REASON_LABEL, SHIFT_LABEL, type FeedReason } from '@/lib/
 import { DatePicker } from '@/app/components/ui/DatePicker';
 import { todayLagos } from '@/lib/utils/date-input';
 import Link from 'next/link';
-import { WeighInOverride } from '@/app/components/WeighInOverride';
 import { pelletAdvice } from '@/lib/automation/ration';
 
 interface FeedProduct {
@@ -29,7 +28,7 @@ export interface LogPlan {
   };
 }
 
-export function LogForm({ batchId, feeds, plan, canOverride = false }: { batchId: string; feeds: FeedProduct[]; plan?: LogPlan; canOverride?: boolean }) {
+export function LogForm({ batchId, feeds, plan }: { batchId: string; feeds: FeedProduct[]; plan?: LogPlan }) {
   const { submit, pending, online } = useOnlineMutation<any>('/api/logs');
   const [form, setForm] = useState({
     date: todayLagos(),
@@ -47,7 +46,6 @@ export function LogForm({ batchId, feeds, plan, canOverride = false }: { batchId
   // Set when the server asks the person to confirm an unusual number of deaths.
   const [deathsAsk, setDeathsAsk] = useState<string | null>(null);
   // Set when the server refuses the log because the batch's weigh-in is overdue.
-  const [weighAsk, setWeighAsk] = useState<string | null>(null);
 
   async function onPhoto(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]; if (!file) return;
@@ -70,7 +68,7 @@ export function LogForm({ batchId, feeds, plan, canOverride = false }: { batchId
     if (busy) return;
     if (needsReason && !form.feedReason) { setMsg('Feed is below plan: choose a reason.'); return; }
     if (fed > 0 && feeds.length > 0 && !form.feedProductId) { setMsg('Choose which feed was used (or "Not tracking stock").'); return; }
-    setBusy(true); setMsg(null); setWeighAsk(null);
+    setBusy(true); setMsg(null);
     const res = await submit(
       {
         confirmDeaths: confirmDeaths || undefined,
@@ -83,7 +81,6 @@ export function LogForm({ batchId, feeds, plan, canOverride = false }: { batchId
       photo ? { blob: photo.blob, fieldName: 'photoUrl' } : undefined,
     );
     setBusy(false);
-    if (res.code === 'WEIGH_IN_REQUIRED') { setWeighAsk(res.error ?? 'Weigh-in overdue.'); return; }
     if (res.code === 'DEATHS_CHECK') { setDeathsAsk(res.error ?? 'Check the number of deaths.'); return; }
     setDeathsAsk(null);
     if (photo && !res.queued) { URL.revokeObjectURL(photo.preview); setPhoto(null); }
@@ -93,16 +90,6 @@ export function LogForm({ batchId, feeds, plan, canOverride = false }: { batchId
   return (
     <form onSubmit={onSubmit} className="card p-6 space-y-3">
       <div className="text-xs text-slate-500">{online ? 'Online' : 'Offline. Entries will sync later.'}</div>
-      {weighAsk && (
-        <div role="alert" className="rounded-lg border-2 border-rose-300 bg-rose-50 p-3 space-y-2 text-sm text-rose-900">
-          <div>{weighAsk}</div>
-          <div className="flex flex-col sm:flex-row gap-2">
-            <Link href={`/batches/${batchId}/growth`} className="btn text-center">Record weigh-in</Link>
-            {canOverride && <WeighInOverride batchId={batchId} onDone={() => setWeighAsk(null)} />}
-          </div>
-          {!canOverride && <div className="text-xs">Ask a Manager or Owner to allow logging for today. Keep feeding as planned and log it afterwards.</div>}
-        </div>
-      )}
       {plan && (
         <div className="space-y-2">
           {plan.hold.state === 'HOLD' && <div className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 border border-amber-200"><strong>Feed hold</strong>{plan.hold.reason ? `: ${REASON_LABEL[plan.hold.reason as FeedReason] ?? plan.hold.reason}` : ''}. Record kg fed (0 if withheld).</div>}

@@ -42,7 +42,7 @@ export default async function VerifyPage({ params }: { params: Promise<{ code: s
     },
   });
   if (!s || s.status === 'PENDING_APPROVAL') return bad;
-  const farm = await prisma.farm.findUnique({ where: { id: s.buyer.farmId }, select: { name: true, location: true, logoUrl: true } });
+  const farm = await prisma.farm.findUnique({ where: { id: s.buyer.farmId }, select: { name: true, location: true } });
 
   if (s.status === 'REJECTED') {
     return <Shell tone="bad" title={isVoided(s) ? 'This invoice has been voided' : 'This invoice is not valid'}>
@@ -59,12 +59,8 @@ export default async function VerifyPage({ params }: { params: Promise<{ code: s
     : [['Supply route', s.referralSite ? `Supplied through ${s.referralSite.name}` : 'Traded product, not produced on the farm'], ['Farm of origin', null]];
 
   return (
-    <Shell tone="ok" title="Original Invoice">
+    <Shell tone="ok" title="Genuine invoice">
       <section className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
-        {farm?.logoUrl && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={farm.logoUrl} alt={farm.name} className="h-14 w-auto max-w-[200px] object-contain" />
-        )}
         <div>
           <p className="text-xs text-slate-500">Issued by</p>
           <p className="font-semibold text-slate-900">{farm?.name}</p>
