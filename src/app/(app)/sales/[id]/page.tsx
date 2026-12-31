@@ -1,3 +1,4 @@
+import { makeVerifyCode } from '@/lib/verify-code';
 import { getSessionScope } from '@/lib/sites';
 import { prisma } from '@/lib/prisma';
 import { notFound, redirect } from 'next/navigation';
@@ -64,7 +65,7 @@ export default async function SaleDetail({ params }: { params: Promise<{ id: str
       totalAmount: s.totalAmount, paidAmount: s.paidAmount,
       buyer: { name: s.buyer.name, phone: s.buyer.phone },
       lines: s.lines.map(l => ({ gradeCode: l.gradeCode, weightKg: l.weightKg, unitPrice: l.unitPrice, lineTotal: l.lineTotal, priceBasis: l.priceBasis, fishCount: l.fishCount })),
-      trace,
+      trace, verifyCode: makeVerifyCode(s.id) ?? undefined,
     },
     payments: s.payments.filter(p => !p.reversedAt).map(p => ({ id: p.id, date: iso(p.date), amount: p.amount, method: p.method, reference: p.reference })),
     notes: footers.map(f => f.body),

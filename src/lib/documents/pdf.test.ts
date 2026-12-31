@@ -55,3 +55,13 @@ describe('pdf documents', () => {
     expect(buildInvoicePdf(many, null).getNumberOfPages()).toBeGreaterThan(1);
   });
 });
+
+describe('invoice QR', () => {
+  const withCode = { ...data, sale: { ...data.sale, verifyCode: 'abc123.sig' } };
+  const text = (d: DocData, origin?: string) => Buffer.from(buildInvoicePdf(d, null, origin).output('arraybuffer')).toString('latin1');
+  it('prints the QR block only when there is a code and an origin', () => {
+    expect(text(withCode, 'https://ops.example.com')).toContain('Scan to verify this invoice');
+    expect(text(withCode)).not.toContain('Scan to verify');
+    expect(text(data, 'https://ops.example.com')).not.toContain('Scan to verify');
+  });
+});

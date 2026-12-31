@@ -70,7 +70,7 @@ function Group({ busy, canShare, onAction, label }: { busy: boolean; canShare: b
 
 export function InvoiceActions({ data }: { data: DocData }) {
   const { run, busy, canShare } = useDocActions(data);
-  return <Group label="Invoice" busy={busy} canShare={canShare} onAction={a => run(l => buildInvoicePdf(data, l), invoiceFileName(data), `Invoice ${data.sale.invoiceNo}`, a)} />;
+  return <Group label="Invoice" busy={busy} canShare={canShare} onAction={a => run(l => buildInvoicePdf(data, l, window.location.origin), invoiceFileName(data), `Invoice ${data.sale.invoiceNo}`, a)} />;
 }
 
 export interface ReversedPayment { id: string; date: string; amount: number; method: string; reference: string | null; reason: string; at: string }
